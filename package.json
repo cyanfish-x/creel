@@ -7,6 +7,7 @@
     "dev": "bun --port=1420 ./index.html",
     "build": "bun run check && bun build ./index.html --minify --outdir=dist --production",
     "check": "tsc --noEmit",
+    "verify": "bun run check && bun test && cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri"
   },
   "dependencies": {

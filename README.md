@@ -19,9 +19,10 @@ bun tauri dev
 ## 验证与构建
 
 ```powershell
-bun run check
-cargo test --manifest-path src-tauri/Cargo.toml
+bun run verify
 bun tauri build --no-bundle
 ```
 
-最后一条命令生成 src-tauri/target/release/creel.exe。单独运行 bun run dev 仅供浏览器预览。前端使用 Bun 原生 HTML 入口，开发端口 1420。
+日常运行 `bun run verify`，依次检查 TypeScript、Bun 测试和 Rust 测试，无需登录 CLI。单项复现与桌面验收见[测试维护](docs/testing.md)。
+
+发布构建使用第二条命令，生成 src-tauri/target/release/creel.exe。单独运行 bun run dev 仅供浏览器预览。前端使用 Bun 原生 HTML 入口，开发端口 1420。

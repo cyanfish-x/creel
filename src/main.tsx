@@ -2,18 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
-type Agent = "codex" | "agy";
-type Project = { id: number; path: string };
-type Turn = { question: string; reply: string; notice: string };
-type Chat = {
-  id: string;
-  project: Project;
-  agent: Agent;
-  turns: Turn[];
-  draft: string;
-  status: string;
-};
-type Event = { delta?: string; notice?: string };
+import { changeTurn, receive, type Agent, type Project, type Chat, type Event } from "./chat";
 
 const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
@@ -85,12 +74,6 @@ function App({ initial }: { initial: Project }) {
     if (turns.length) create(selected);
     else patch(active, (c) => ({ ...c, project: selected }));
   }
-  function changeTurn(id: string, index: number, update: (t: Turn) => Turn) {
-    patch(id, (c) => ({
-      ...c,
-      turns: c.turns.map((t, i) => (i === index ? update(t) : t)),
-    }));
-  }
   async function submit() {
     const params = { agent, project: project.id, chat: active };
     if (status) {
@@ -109,25 +92,17 @@ function App({ initial }: { initial: Project }) {
     }));
     const events = new Channel<Event>();
     events.onmessage = (event) => {
-      if (event.notice === "生成中") {
-        patch(active, (c) => ({
-          ...c,
-          status: c.status === "连接中" ? "生成中" : c.status,
-        }));
-      } else
-        changeTurn(active, index, (t) => ({
-          ...t,
-          reply: t.reply + (event.delta ?? ""),
-          notice: event.notice ?? t.notice,
-        }));
+      setChats((prev) => receive(prev, active, index, event));
     };
     try {
       await invoke("send", { ...params, text: draft, events });
     } catch (error) {
-      changeTurn(active, index, (t) => ({
-        ...t,
-        notice: [t.notice, String(error)].filter(Boolean).join(" · "),
-      }));
+      setChats((prev) =>
+        changeTurn(prev, active, index, (t) => ({
+          ...t,
+          notice: [t.notice, String(error)].filter(Boolean).join(" · "),
+        })),
+      );
     } finally {
       patch(active, (c) => ({ ...c, status: "" }));
     }

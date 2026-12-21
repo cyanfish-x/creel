@@ -6,8 +6,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{ChildStdin, Command},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
+    process::Command,
     sync::oneshot,
     time::timeout,
 };
@@ -39,7 +39,7 @@ fn executable(name: &str) -> Result<PathBuf> {
     Err(format!("找不到 {name}，请检查 CLI 安装路径"))
 }
 
-async fn write(stdin: &mut ChildStdin, mut msg: Value) -> Result<()> {
+async fn write(stdin: &mut (impl AsyncWrite + Unpin), mut msg: Value) -> Result<()> {
     msg["jsonrpc"] = json!("2.0");
     let mut bytes = msg.to_string().into_bytes();
     bytes.push(b'\n');
@@ -124,8 +124,25 @@ pub async fn run(
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut input = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let outcome = exchange(name, cwd, native, text, stop, emit, pipes).await;
+    if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
+        let _ = child.kill().await;
+    }
+    outcome
+}
+
+async fn exchange(
+    name: &str,
+    cwd: &Path,
+    native: &mut Option<String>,
+    text: &str,
+    stop: oneshot::Receiver<()>,
+    emit: impl Fn(Value) -> Result<()>,
+    (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
+) -> Result<()> {
+    let agy = name == "agy";
+    let mut lines = BufReader::new(output).lines();
     let info = json!({"name":"creel","version":env!("CARGO_PKG_VERSION")});
     let init = if agy {
         json!({"protocolVersion":1,"clientInfo":info,"clientCapabilities":{}})
@@ -143,7 +160,7 @@ pub async fn run(
     let mut stop = stop;
     let mut interrupted = false;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    let outcome = loop {
+    loop {
         let next = tokio::select! {
             _=&mut stop,if !stopping=>{
                 stopping=true;
@@ -237,45 +254,8 @@ pub async fn run(
             write(&mut input, cancel).await?;
             interrupted = true;
         }
-    };
-    drop(input);
-    if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
-        let _ = child.kill().await;
     }
-    outcome
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn replay_and_delta_types() {
-        assert_eq!(
-            delta(
-                &json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"private"}}}})
-            ),
-            None
-        );
-        assert_eq!(
-            delta(&json!({"method":"item/agentMessage/delta","params":{"delta":"中文"}})),
-            Some("中文")
-        );
-    }
-    #[test]
-    fn native_ids_and_permissions() {
-        let cwd = Path::new("demo");
-        assert_eq!(
-            session(true, cwd, &Some("x".into()))["method"],
-            "session/load"
-        );
-        assert_eq!(session(false, cwd, &None)["params"]["sandbox"], "read-only");
-        assert_eq!(
-            deny(&json!({"id":7,"method":"session/request_permission"}))["result"]["outcome"]
-                ["outcome"],
-            "cancelled"
-        );
-        assert!(deny(&json!({"id":8,"method":"unknown"}))
-            .get("error")
-            .is_some());
-    }
-}
+mod tests;

@@ -1,0 +1,227 @@
+use super::*;
+#[test]
+fn replay_and_delta_types() {
+    assert_eq!(
+        delta(
+            &json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"private"}}}})
+        ),
+        None
+    );
+    assert_eq!(
+        delta(&json!({"method":"item/agentMessage/delta","params":{"delta":"中文"}})),
+        Some("中文")
+    );
+}
+#[test]
+fn native_ids_and_permissions() {
+    let cwd = Path::new("demo");
+    assert_eq!(
+        session(true, cwd, &Some("x".into()))["method"],
+        "session/load"
+    );
+    assert_eq!(session(false, cwd, &None)["params"]["sandbox"], "read-only");
+    assert_eq!(
+        deny(&json!({"id":7,"method":"session/request_permission"}))["result"]["outcome"]
+            ["outcome"],
+        "cancelled"
+    );
+    assert!(deny(&json!({"id":8,"method":"unknown"}))
+        .get("error")
+        .is_some());
+}
+
+use std::cell::RefCell;
+use tokio::io::duplex;
+
+#[tokio::test]
+async fn agy_resume_filters_history_and_refuses_permission() {
+    let frames = [
+        json!({"id":1,"result":{}}),
+        json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"旧答案"}}}}),
+        json!({"id":2,"result":{"sessionId":"saved"}}),
+        json!({"id":"perm","method":"session/request_permission"}),
+        json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"新答案"}}}}),
+        json!({"id":3,"result":{"stopReason":"end_turn"}}),
+    ];
+    let input = frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    let events = RefCell::new(Vec::new());
+    let (_tx, rx) = oneshot::channel();
+    let mut native = Some("saved".to_string());
+    exchange(
+        "agy",
+        Path::new("demo"),
+        &mut native,
+        "继续",
+        rx,
+        |event| {
+            events.borrow_mut().push(event);
+            Ok(())
+        },
+        (&mut output, input.as_bytes()),
+    )
+    .await
+    .unwrap();
+    let requests: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[0]["method"], "initialize");
+    assert_eq!(requests[1]["method"], "session/load");
+    assert_eq!(requests[1]["params"]["sessionId"], "saved");
+    assert_eq!(requests[2]["method"], "session/prompt");
+    assert_eq!(
+        requests[2]["params"],
+        json!({"sessionId":"saved","prompt":[{"type":"text","text":"继续"}]})
+    );
+    assert_eq!(
+        requests[3],
+        json!({"jsonrpc":"2.0","id":"perm","result":{"outcome":{"outcome":"cancelled"}}})
+    );
+    assert_eq!(
+        events.into_inner(),
+        [
+            json!({"notice":"生成中"}),
+            json!({"notice":"未授权，已拒绝 session/request_permission"}),
+            json!({"delta":"新答案"}),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn codex_stop_waits_for_started() {
+    let (client, server) = duplex(4096);
+    let (reader, writer) = tokio::io::split(client);
+    let (incoming, mut outgoing) = tokio::io::split(server);
+    let mut lines = BufReader::new(incoming).lines();
+    let (tx, rx) = oneshot::channel();
+    let mut native = None;
+    let task = exchange(
+        "codex",
+        Path::new("demo"),
+        &mut native,
+        "hello",
+        rx,
+        |_| Ok(()),
+        (writer, reader),
+    );
+    tokio::pin!(task);
+    // 每步先让协议循环消费全部就绪输入，直到等待下一帧。无需休眠或依赖调度速度。
+    macro_rules! drain {
+        () => {
+            tokio::select! {
+                biased;
+                result = &mut task => panic!("协议提前结束 {result:?}"),
+                _ = std::future::ready(()) => {}
+            }
+        };
+    }
+    macro_rules! request {
+        () => {{
+            let line = tokio::select! {
+                biased;
+                line = lines.next_line() => line.unwrap().expect("管道提前关闭"),
+                _ = std::future::ready(()) => panic!("缺少请求"),
+            };
+            serde_json::from_str::<Value>(&line).unwrap()
+        }};
+    }
+    write(&mut outgoing, json!({"id":1,"result":{}}))
+        .await
+        .unwrap();
+    write(
+        &mut outgoing,
+        json!({"id":2,"result":{"thread":{"id":"thread-A"}}}),
+    )
+    .await
+    .unwrap();
+    write(
+        &mut outgoing,
+        json!({"id":3,"result":{"turn":{"id":"early"}}}),
+    )
+    .await
+    .unwrap();
+    drain!();
+    assert_eq!(request!()["method"], "initialize");
+    assert_eq!(request!()["method"], "initialized");
+    assert_eq!(request!()["method"], "thread/start");
+    assert_eq!(request!()["method"], "turn/start");
+    tx.send(()).unwrap();
+    drain!();
+    tokio::select! {
+        biased;
+        line = lines.next_line() => panic!("过早中断 {line:?}"),
+        _ = std::future::ready(()) => {}
+    }
+    write(
+        &mut outgoing,
+        json!({"method":"turn/started","params":{"turn":{"id":"turn-B"}}}),
+    )
+    .await
+    .unwrap();
+    drain!();
+    assert_eq!(
+        request!(),
+        json!({"jsonrpc":"2.0","id":4,"method":"turn/interrupt","params":{"threadId":"thread-A","turnId":"turn-B"}})
+    );
+    write(&mut outgoing, json!({"id":4,"result":{}}))
+        .await
+        .unwrap();
+    write(
+        &mut outgoing,
+        json!({"method":"turn/completed","params":{"turn":{"id":"turn-B","status":"interrupted"}}}),
+    )
+    .await
+    .unwrap();
+    outgoing.shutdown().await.unwrap();
+    assert_eq!(task.await.unwrap_err(), "已停止");
+    assert_eq!(lines.next_line().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn broken_stream_never_reports_success() {
+    for (input, expected) in [
+        ("", "codex 已断开，请检查 CLI 版本和登录状态"),
+        ("bad json", "CLI 返回无效 JSON"),
+        (r#"{"id":2,"result":{}}"#, "缺少原生会话 ID"),
+        (
+            r#"{"id":2,"error":{"message":"resume failed"}}"#,
+            "resume failed",
+        ),
+    ] {
+        let (_tx, rx) = oneshot::channel();
+        let mut native = Some("original".to_string());
+        let error = exchange(
+            "codex",
+            Path::new("demo"),
+            &mut native,
+            "hello",
+            rx,
+            |event| panic!("意外事件 {event}"),
+            (Vec::new(), input.as_bytes()),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error, expected, "输入 {input:?}");
+        assert_eq!(native.as_deref(), Some("original"));
+    }
+}
+
+#[test]
+fn codex_refuses_commands_and_file_changes() {
+    for method in [
+        "item/commandExecution/requestApproval",
+        "item/fileChange/requestApproval",
+    ] {
+        assert_eq!(
+            deny(&json!({"id":42,"method":method})),
+            json!({"id":42,"result":{"decision":"decline"}})
+        );
+    }
+}
