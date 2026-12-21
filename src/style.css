@@ -1,0 +1,270 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    14px/1.65 "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+}
+.app {
+  --bg: #fff;
+  --panel: #f6f7f8;
+  --soft: #f1f4f5;
+  --line: #e2e6e8;
+  --muted: #68747e;
+  --active: #dfeeea;
+  --accent: #087969;
+  --ink: #242a30;
+  display: flex;
+  height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+}
+.dark {
+  color-scheme: dark;
+  --bg: #1b1e24;
+  --panel: #171a20;
+  --soft: #292f38;
+  --line: #363d47;
+  --muted: #a0aab7;
+  --active: #1c3937;
+  --accent: #67d7bf;
+  --ink: #e0e5eb;
+}
+button,
+input,
+textarea {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover {
+  background: var(--soft);
+}
+button:disabled {
+  cursor: default;
+}
+aside,
+main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+aside {
+  width: clamp(210px, 22vw, 266px);
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 0 13px;
+}
+main,
+nav,
+article {
+  flex: 1;
+}
+nav,
+article {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+header,
+.brand,
+.row,
+footer,
+.context {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand {
+  height: 68px;
+  font-weight: 700;
+  font-size: 22px;
+  padding-left: 9px;
+}
+.brand button,
+header button {
+  font-size: 21px;
+}
+.push {
+  margin-left: auto;
+}
+.new,
+.menu,
+.box,
+.empty button {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 6px #17263808;
+}
+input {
+  margin: 9px 0;
+}
+nav button,
+.menu button {
+  width: 100%;
+}
+.clip {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+h4 {
+  margin: 16px 10px 6px;
+  overflow-wrap: anywhere;
+}
+header {
+  padding: 0 18px;
+  height: 59px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+header,
+small,
+footer,
+.context {
+  color: var(--muted);
+  white-space: nowrap;
+}
+strong {
+  color: var(--ink);
+}
+.wrap {
+  width: min(790px, 100% - 48px);
+  margin: auto;
+}
+.empty {
+  text-align: center;
+  padding: clamp(25px, 15vh, 200px) 0 30px;
+}
+.empty button {
+  padding: 10px 16px;
+  margin: 5px;
+}
+button.selected {
+  background: var(--active);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.agy {
+  color: #5682ec;
+}
+.codex,
+.agy {
+  font-size: 18px;
+}
+article section {
+  margin: 30px 0;
+  font-size: 15px;
+}
+.question,
+.reply,
+.error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.question {
+  background: var(--soft);
+  width: fit-content;
+  max-width: 86%;
+  padding: 12px 17px;
+  margin: 0 0 22px auto;
+  border-radius: 17px 17px 4px 17px;
+}
+.reply {
+  margin-top: 10px;
+  line-height: 1.85;
+}
+.error {
+  color: #cc6e44;
+}
+.composer {
+  padding: 10px 0 16px;
+}
+.context {
+  margin: 0 12px -20px;
+  padding: 0 16px 20px;
+  height: 61px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 17px 17px 0 0;
+  font-size: 13px;
+}
+.context button {
+  color: var(--ink);
+  min-width: 0;
+}
+.context button:hover {
+  background: var(--bg);
+}
+.box {
+  position: relative;
+  padding: 12px;
+  border-radius: 18px;
+  box-shadow: 0 3px 14px #2039330b;
+}
+.box:focus-within {
+  border-color: #70a69d;
+}
+textarea {
+  display: block;
+  resize: none;
+  width: 100%;
+  font-size: 15px;
+  padding: 2px 6px;
+  outline: none;
+  min-height: 57px;
+}
+.agent {
+  background: var(--soft);
+  font-size: 13px;
+}
+.menu {
+  position: absolute;
+  bottom: 58px;
+  padding: 8px;
+  border-radius: 12px;
+  min-width: 175px;
+}
+.send {
+  background: #087969;
+  color: white;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  justify-content: center;
+  font-size: 19px;
+}
+.send:hover {
+  background: #0c9280;
+}
+.send:disabled {
+  background: #84979b66;
+}
+footer {
+  padding: 8px 6px 0;
+  font-size: 12px;
+}
+aside footer {
+  border-top: 1px solid var(--line);
+  padding: 16px 6px;
+}
+@media (max-width: 820px) {
+  .wrap {
+    width: calc(100% - 28px);
+  }
+  .row {
+    gap: 5px;
+  }
+}
