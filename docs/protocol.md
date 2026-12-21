@@ -30,3 +30,11 @@
 授权通过及写入 Diff、原生桌面端既有历史互通、同一提供方多会话并行、意外崩溃后恢复、原生规则实际生效、MCP 与 Skills 执行、会员额度归属与扣减。下一次验证在一次性 Git 仓库只修改一个哨兵文件，对照审批前后工作区和 git diff，分别记录拒绝与允许结果。不得修改真实项目来验证权限。
 
 协议依据见 [Codex App Server](https://developers.openai.com/codex/app-server/)、[Antigravity ACP](https://antigravity.google/docs/cli/acp/) 和 [ACP 会话加载](https://agentclientprotocol.com/protocol/session-setup)。升级时重跑表内场景，比较能力字段、事件顺序与最终结果，样本不保存令牌、用户路径或私有提示。
+
+## 桌面端回归
+
+适用：Windows x64、M1、上述 CLI 版本 | 性质：本机观察 | 重评：改动分帧、恢复或取消流程时
+
+在 WebView2 开发窗口分别给两个 Agent 不同测试码，切换会话后确认内容不串流。第二轮不提供码，要求复述，各自只回传本会话的码一次。再分别在生成中停止，两边均显示已停止。退出开发服务器后运行 Release EXE，两个新会话并发发送并分别收到了正确测试码。该测试未评估长历史、冷启动和内存上限。
+
+复测时检查前端会话归属、[Rust 适配器](../src-tauri/src/agent.rs)与原生端三处，尤其注意 ACP 加载期回放。当前只将正文增量和拒绝提示送进界面。协议探针捕获到的工具事件、模型配置与额度等能力仍待接入。

@@ -1,0 +1,5 @@
+# Creel 开发入口
+
+- 开工先看 [docs/index.md](docs/index.md)，按任务读取对应文档。按 living-context 在原处维护非显然决策、证据和重评条件，区分产品目标和实现现状。
+- 前端用 Bun 与 bun.lock，Rust 用 Cargo 与 Cargo.lock。命令见 [README](README.md)。
+- prototype 是交互基准。验证桌面 IPC 必须运行真实 Tauri 窗口，浏览器预览不能代替。真实 CLI 请求会消耗账户用量。
