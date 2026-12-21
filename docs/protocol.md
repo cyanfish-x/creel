@@ -1,0 +1,32 @@
+# 原生 CLI 接入实测
+
+2026-12-21，Windows，Node.js 22.20.0。测试对象是本机 CLI，未接入 [HTML 原型](../prototype/index.html)。两套进程可并行处理独立的真实请求。结论只覆盖本次版本和账户。
+
+## 复测方法
+
+在临时目录创建只含随机测试码的 sample.txt。用 Node 子进程通过标准输入输出逐行收发 JSON-RPC，stderr 单独处理。两端使用相同目录，各自只接收任务指令，不传另一方输出。每次新起客户端进程，保存自己的原生会话 ID。实测工具调用均限定在测试任务，权限请求只拒绝。真实提示会消耗账户用量，并可能在 CLI 留下测试历史。
+
+| 步骤 | Codex CLI 0.179.0 | Antigravity CLI 1.6.1 |
+| --- | --- | --- |
+| 发现 | PATH 中优先找到 npm 启动器，另有桌面版 exe。本次用 Node 运行 npm 包入口，等价命令为 codex app-server --stdio | PATH 未命中，使用 %LOCALAPPDATA% 下 agy/bin/agy.exe acp。未修改 PATH |
+| 握手 | initialize → initialized。account/read 返回 chatgpt、plus，account/rateLimits/read 返回数据 | initialize 协议版本 1 → session/new，传绝对 cwd 与空 mcpServers。未重新登录即完成真实请求。未确认具体扣费账户或套餐 |
+| 读取 sample.txt | thread/start 指定 read-only、on-request，turn/start 后有 item/agentMessage/delta、item/commandExecution/outputDelta 和 turn/completed | session/prompt 后收到 tool_call、tool_call_update、agent_message_chunk，响应 end_turn |
+| 核对结果 | 前置说明和最终答案都产生增量，最终得到 PINE-738 | 正文得到 PINE-738。还收到 available_commands_update、usage_update 和 agent_thought_chunk 类型事件 |
+| 重启、查找、续聊 | thread/list 命中该 ID，thread/resume 返回已有轮次 | session/list 命中该 ID，session/load 通过 session/update 回放，能看到旧答案 |
+| 不提供原码，要求不用工具复述 | 返回 PINE-738 | 返回 PINE-738 |
+| 要求执行 echo CREEL，拒绝审批 | read-only、untrusted 下收到 item/commandExecution/requestApproval，回复 decline，收到 serverRequest/resolved。正文反馈被拒绝，轮次仍 completed | 收到 session/request_permission，返回 cancelled，随后 end_turn，无新增正文 |
+| 打断计数任务，另发只回复 OK | 等 turn/started 后调用 turn/interrupt，收到 interrupted，再发返回 OK | 发出 session/prompt 约 600 ms 后通知 session/cancel，原请求返回 cancelled，再发返回 OK |
+
+**停止竞态**。一次在 turn/start 响应后立即发 turn/interrupt，得到 -32600 和 no active turn to interrupt。改为监听匹配的 turn/started 再中断后通过。发请求前就要监听事件，用户提前点击停止时记录意图，轮次已结束就清除，不能误停下一轮。600 ms 仅是试验时机，不应写成产品延时。
+
+## 模型与原生配置
+
+- Codex 的 model/list 返回 9 项。gpt-6.3-astra 暴露 low、medium、high、xhigh、max、ultra、persistent，gpt-6.2-sol 暴露前六项。本次在 turn/start 指定 gpt-6.2-sol 和 medium，收到 OK。thread/read 的最后一轮没有 model 和 effort 字段，重新启动并 thread/resume 后在响应顶层读回 model 和 reasoningEffort。未逐档验证特殊模式。
+- Agy 的 models.availableModels 有 23 项，configOptions 中 model 有 8 项，另有 thought_level 和 mode。以会话配置为选择依据，不拼接两份列表。session/set_config_option 将 thought_level 从 high 改为 medium 再恢复，收到回执。切 gemini-4-neon → gemini-4-carbon → gemini-4-neon 时可选档位为 4 → 3 → 4。验证了配置回读，未在 Carbon 上发生成请求。
+- Codex 的 skills/list 返回 74 项、mcpServerStatus/list 返回 4 项。枚举成功不能证明工具均可执行。收到 configWarning 和 deprecationNotice 等事件，未逐项解析。Agy 声明支持图片、音频和嵌入上下文，未实发附件。
+
+## 尚未覆盖
+
+授权通过及写入 Diff、原生桌面端既有历史互通、同一提供方多会话并行、意外崩溃后恢复、原生规则实际生效、MCP 与 Skills 执行、会员额度归属与扣减。下一次验证在一次性 Git 仓库只修改一个哨兵文件，对照审批前后工作区和 git diff，分别记录拒绝与允许结果。不得修改真实项目来验证权限。
+
+协议依据见 [Codex App Server](https://developers.openai.com/codex/app-server/)、[Antigravity ACP](https://antigravity.google/docs/cli/acp/) 和 [ACP 会话加载](https://agentclientprotocol.com/protocol/session-setup)。升级时重跑表内场景，比较能力字段、事件顺序与最终结果，样本不保存令牌、用户路径或私有提示。

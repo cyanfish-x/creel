@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creel · 会话原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#242a30;font:14px/1.65 "Segoe UI","Microsoft YaHei UI",sans-serif;display:flex;height:100dvh;--muted:#717982;--line:#e6e9ea;--teal:#087969}
+button,input,textarea{font:inherit;color:inherit;border:none;background:none;outline:none}button{display:inline-flex;align-items:center;gap:8px;cursor:pointer;border-radius:8px;padding:6px 9px;white-space:nowrap}button:hover{background:#192a3710}button:focus-visible,input:focus-visible{outline:2px solid #68baa9}svg{width:17px;height:17px;flex:none;vertical-align:middle}aside{width:266px;background:#f6f7f8;border-right:1px solid var(--line);padding:0 13px;display:flex;flex-direction:column;flex:none}header,.brand,.row,footer,.tools,.by{display:flex;align-items:center;gap:10px}.brand{height:68px;padding:0 10px;font:bold 22px "Segoe UI";letter-spacing:-.8px}.brand svg{width:29px;height:29px}.push{margin-left:auto}.new{background:white;border:1px solid #dde1e3;box-shadow:0 1px 2px #00000008;padding:9px 11px;font-weight:500}.new:hover{background:#fcfcfc}kbd,time,.faint{color:var(--muted);font:12px "Segoe UI","Microsoft YaHei UI",sans-serif}.search{display:flex;align-items:center;gap:9px;padding:11px;color:var(--muted)}input{min-width:0;width:100%}nav{overflow:auto;flex:1}.label{font-size:12px;color:var(--muted);margin:22px 10px 8px}.folder,.thread{width:100%;font-size:13px;text-align:left}.folder{font-weight:600;margin-top:7px}.thread{padding:8px 10px 8px 21px;gap:9px}.thread span{overflow:hidden;text-overflow:ellipsis}.thread.active{background:#dfeeea;color:#125e53;font-weight:600}.thread svg{width:16px}.folder svg:last-child{width:13px;color:#818891}footer{padding:15px 6px;border-top:1px solid var(--line)}.avatar{border-radius:50%;display:grid;place-items:center;width:29px;height:29px;background:#d7ebe7;color:#106956;font-weight:600}
+main{flex:1;min-width:0;display:flex;flex-direction:column}header{height:59px;flex:none;border-bottom:1px solid var(--line);padding:0 22px;font-size:13px}header strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header button{color:#626971}.slash{color:#bec4c7}.badge{font-size:12px;color:#707880;display:flex;align-items:center;gap:6px;white-space:nowrap}.badge:before{content:"";background:#53ad94;border-radius:50%;width:7px;height:7px}
+#stream{overflow:auto;flex:1;scrollbar-width:thin}.wrap{width:min(790px,100% - 72px);margin:auto}article{padding:35px 0 22px;overflow-wrap:anywhere}.question{background:#f1f3f5;padding:12px 17px;border-radius:17px 17px 4px 17px;width:fit-content;margin:0 0 26px auto;max-width:86%;white-space:pre-wrap;font-size:15px}.by{font-weight:600;margin-bottom:10px}.by svg{width:23px;height:23px}.by time{font-weight:400}.answer{font-size:15px;line-height:1.85;margin-bottom:18px}.answer p{margin:10px 0}code,pre{font:13px/1.85 Consolas,monospace}code{background:#f2f4f5;border-radius:4px;padding:2px 5px}summary{cursor:pointer;display:flex;align-items:center;gap:9px;font-size:13px;color:#68717b;list-style:none;padding:5px 0}summary:hover{color:#222}summary svg:last-child{width:13px}details[open]>summary svg:last-child{transform:rotate(90deg)}pre{overflow:auto;margin:0;padding:9px 14px;background:#fafbfc}.diff{border:1px solid #dfe4e7;border-radius:10px;overflow:hidden;margin:14px 0}.diff summary{padding:9px 14px;background:#f9fafb;color:#373e46}.diff pre{padding:7px 0;background:white}.diff pre span{display:block;min-width:max-content;padding:0 14px}.del{background:#fff0ef}.add{background:#e7f8ef}.green{color:#168356}.red{color:#c95048}i{display:inline-block;color:#8c969f;font-style:normal;width:36px;user-select:none}.actions{display:flex;align-items:center;gap:4px;color:#838b94;font-size:12px}.actions button{padding:6px}.actions svg{width:15px}
+.bottom{padding:12px 0 16px;position:relative}.box{border:1px solid #d8dfe0;border-radius:18px;box-shadow:0 3px 14px #2039330b,0 1px 3px #00000005;padding:12px}.box:focus-within{border-color:#80b7af}textarea{display:block;width:100%;resize:none;min-height:57px;padding:2px 6px;font-size:15px}.tools{gap:5px;font-size:13px}.tools button{padding:6px 9px}.tools button:first-child{background:#f1f4f5;font-weight:600}.tools .send{background:var(--teal);color:white;border-radius:50%;height:34px;width:34px;justify-content:center}.tools .send:disabled{background:#cbd3d4;cursor:default}.hint{margin:9px 5px 0;display:flex;align-items:center;gap:6px;color:#838b92;font-size:12px}.hint svg{width:14px}.menu{position:absolute;bottom:92px;left:10px;padding:6px;background:white;border:1px solid var(--line);box-shadow:0 6px 26px #253e461a;border-radius:12px;z-index:1}.menu button{width:100%;display:flex}.menu small{display:block;color:#767d86;padding:5px 9px}.empty{text-align:center;padding-top:15vh}.empty>svg{width:46px;height:46px}.empty h2{font-size:24px;margin:10px}.choice{border:1px solid var(--line);margin:6px;padding:10px 18px}.choice.on{border-color:#63aa9e;background:#eff9f6}.approval{border:1px solid #ddd;padding:12px;border-radius:12px}.yes{background:#087969;color:white}.yes:hover{background:#075f52}body.hide aside,[hidden]{display:none!important}
+@media(max-width:800px){aside{position:absolute;inset:0 auto 0 0;z-index:3;box-shadow:10px 0 25px #0001}.wrap{width:calc(100% - 32px)}header{padding:0 10px}.badge,header .faint,.slash,.hideSmall{display:none}.tools{gap:0}.tools button{padding:5px}.question{max-width:95%}article{padding-top:20px}}
+</style>
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="theme.css">
+<script>
+try {
+  if(localStorage.getItem('creel.theme')==='dark') document.documentElement.classList.add('dark')
+} catch {}
+</script>
+<aside>
+<div class="brand"><b data-i="logo"></b>Creel<button class="push" id="theme"></button></div>
+<button class="new" id="create"><b data-i="plus"></b>新建对话<kbd class="push">Ctrl K</kbd></button>
+<label class="search"><b data-i="search"></b><input id="search" placeholder="搜索对话" aria-label="搜索对话"></label>
+<nav id="nav"></nav>
+<footer><div class="avatar">S</div>Spring<span class="push faint">本地原型</span></footer>
+</aside>
+<main>
+<header><button title="切换侧栏" id="toggle" data-i="panel"></button><span id="project" class="faint"></span><span class="slash">/</span><strong id="title"></strong><span class="push badge" id="status"></span><button id="fresh" title="新建对话" data-i="plus"></button><button id="showDock" title="打开工具栏" data-i="panel"></button></header>
+<section id="stream"><article class="wrap" id="chat"></article></section>
+<div class="wrap bottom">
+<div id="menu" class="menu" hidden></div>
+<div class="context-bar">
+  <span class="device"><b data-i="screen"></b>此计算机</span>
+  <button id="workspace"></button>
+</div>
+<div class="box">
+<textarea id="prompt" rows="2" aria-label="发送消息"></textarea>
+<div class="tools"><button id="agent"></button><button class="push" id="effort" aria-controls="menu"></button><button class="send" id="send" title="发送"></button></div>
+</div>
+<div class="hint">模拟消息<span class="push">Enter 发送<span class="hideSmall">　Shift + Enter 换行</span></span></div>
+</div>
+</main>
+<section id="dock" hidden>
+  <div id="grip" title="拖动调整宽度"></div>
+  <div class="bar"><div id="tabs"></div><button id="more" title="添加工具" data-i="plus"></button>
+    <button id="hideDock" class="push" title="收起工具栏" data-i="panel"></button>
+  </div>
+  <div id="picker" hidden></div>
+  <div id="pane"></div>
+  <div id="branch"></div>
+</section>
+<script>
+const $=id=>document.getElementById(id)
+const paths={plus:'M12 5v14M5 12h14',panel:'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',folder:'M2 7V5q0-1 2-1h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',up:'M12 20V4m-7 7 7-7 7 7',screen:'M2 4h20v13H2zM12 17v4m-5 0h10',file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6',term:'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',check:'M4 12l5 5L20 6',copy:'M9 9h12v12H9zM15 6V3H3v12h3',stop:'M7 7h10v10H7z'}
+paths.moon='M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z'
+paths.sun='M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4'
+function updateThemeButton(){
+ const dark=document.documentElement.classList.contains('dark')
+ const button=$('theme')
+ button.innerHTML=icon(dark?'sun':'moon')
+ button.title=dark?'切换到浅色主题':'切换到深色主题'
+ button.setAttribute('aria-label',button.title)
+}
+updateThemeButton()
+function icon(k){
+let inner='<path d="'+paths[k]+'"/>'
+if(k==='logo')inner='<path fill="#087c70" stroke="none" d="M2 7 12 1l10 6-5 3-5-3-5 3v5l5 3 10-6v6l-10 6L2 18Z"/><path fill="#4ebba1" stroke="none" d="m8 12 5-3 5 3-5 3Z"/>'
+if(k==='agy')inner='<path stroke="none" fill="#4775ee" d="M12 0C13.5 8 16 10.5 24 12 16 13.5 13.5 16 12 24 10.5 16 8 13.5 0 12 8 10.5 10.5 8 12 0"/>'
+if(k==='codex')inner='<g stroke="#202a32" stroke-width="1.8">'+Array.from({length:6},(_,n)=>'<path transform="rotate('+n*60+' 12 12)" d="M8 14.3V6.9a5 5 0 0 1 9.4-2.4L18 5.7M8 9.7l4-2.3"/>').join('')+'</g>'
+return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+inner+'</svg>'
+}
+document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i))
+const names={codex:'Codex',agy:'Antigravity'},projects=['creel','three-dynamic-sky','tellux']
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const detail=(i,t,v)=>'<details><summary>'+icon(i)+t+icon('right')+'</summary><pre>'+esc(v)+'</pre></details>'
+const example=`<p>我找到了原因。切换会话时，消息列表重新挂载，滚动位置被重置到了顶部。</p>
+${detail('file','已读取 3 个文件','ChatView.tsx\nMessageList.tsx\nuseScroll.ts')}
+${detail('term','已执行 1 条命令','rg -n "scrollTop" src/\nsrc/hooks/useScroll.ts:24')}
+<div class="diff"><details open><summary>${icon('file')} useScroll.ts <span class="push green">+2</span><span class="red">−1</span>${icon('right')}</summary><pre><span><i>23</i>  useLayoutEffect(() => {</span><span class="del"><i>24</i>−   list.scrollTop = 0</span><span class="add"><i>24</i>+   const saved = positions.get(sessionId)</span><span class="add"><i>25</i>+   list.scrollTop = saved ?? list.scrollHeight</span><span><i>26</i>  }, [sessionId])</span></pre></details></div>
+${detail('check','测试通过 · 4 / 4','✓ 首次打开定位到最新消息\n✓ 恢复上次阅读位置\n✓ 保留顶部位置 0\n✓ 不同会话独立保存')}
+<p>现在切回会话时，会恢复到上次阅读的位置。首次打开的会话仍会显示最新消息。</p>`
+const sessions=[]
+const levels=['低','中','高','超高']
+const models={
+ codex:['GPT-6.3 Astra','GPT-6.2 Astra','GPT-6.2 Sol','GPT-6.1 Terra','GPT-6.1 Sol','GPT-6 Astra','GPT-6 Sol','GPT-6 Luna','GPT-5.6 Luna'],
+ agy:['Gemini Helium','Gemini Hydrogen','Gemini Neon','Gemini Carbon']
+}
+const modelName=()=>models[current.a][current.model]
+function updateEffort(){
+ const button=$('effort')
+ button.innerHTML='<span>'+modelName()+'</span><b>'+levels[current.level]+'</b>'
+ button.title=modelName()+' · 推理强度 '+levels[current.level]
+ button.setAttribute('aria-label',button.title)
+}
+function make(p,a,t,q,r,when){let s={p,a,t,when,model:0,level:1,items:q?[{q,r}]:[],draft:''};sessions.push(s);return s}
+let current=make(0,'codex','修复会话滚动位置','切换会话后，消息列表总是跳回顶部。帮我修一下，保留上次阅读的位置。',example,'14:32')
+make(0,'agy','评审消息渲染方案','流式回复时，怎么避免 Markdown 反复重排？','<p>建议把回复拆成已经完成的块和仍在生成的末尾块。每次收到新内容，只重新解析末尾块。</p>'+detail('file','已读取 MessageList.tsx','src/components/MessageList.tsx')+'<p>代码围栏闭合前先显示纯文本，闭合后再高亮。这样能减少长代码块造成的闪烁。</p>','13:06')
+make(0,'codex','初始化桌面项目','先看看当前的目录结构。',detail('term','已执行目录检查','src/\n  components/\n  hooks/')+'<p>界面组件和会话逻辑已经分目录存放。</p>','昨天')
+make(1,'agy','大气散射性能分析','应该先测哪一部分？','<p>建议先固定视角，分别测量天空查找表更新和全屏采样的 GPU 耗时。</p>','昨天')
+make(1,'codex','云层边缘闪烁','如何定位云层边缘闪烁？','<p>先固定相机，依次关闭时间抖动和历史帧混合，比较边缘变化。</p>','周五')
+make(2,'codex','运行渲染测试','跑一下渲染测试。','<div class="approval">允许执行 <code>pnpm test</code> 吗？<p><button class="yes" data-ok="1">允许一次</button><button data-ok="0">拒绝</button></p></div>','周四')
+make(2,'agy','相机控制器设计','怎么处理相机惯性？','<p>使用随时间指数衰减的速度，保持不同帧率下的操作手感一致。</p>','周三')
+const folded=new Set(),mobile=()=>innerWidth<=800
+function sidebar(){
+let html='<div class="label">项目</div>'
+projects.forEach((name,p)=>{
+const rows=sessions.filter(s=>s.p===p&&s.t.toLowerCase().includes($('search').value.toLowerCase()))
+if(!rows.length)return
+html+='<button class="folder" data-p="'+p+'">'+icon('folder')+name+'<span class="push">'+icon(folded.has(p)?'right':'down')+'</span></button>'
+if(!folded.has(p))for(let s of rows)html+='<button data-s="'+sessions.indexOf(s)+'" class="thread '+(s===current?'active':'')+'">'+icon(s.a)+'<span>'+esc(s.t)+'</span><time class="push">'+(s.timer?'•••':s.when)+'</time></button>'
+})
+$('nav').innerHTML=html.includes('button')?html:'<p class="label">未找到对话</p>'
+}
+function controls(){
+let s=current
+$('send').innerHTML=icon(s.timer?'stop':'up');$('send').title=s.timer?'停止':'发送'
+$('send').disabled=!s.timer&&!$('prompt').value.trim()
+$('status').textContent=s.timer?'生成中':s.items.some(m=>m.r.includes('data-ok'))?'等待审批':names[s.a]
+}
+function render(){
+window.refreshDock?.()
+let s=current
+$('menu').hidden=true;sidebar()
+$('project').textContent=projects[s.p];$('title').textContent=s.t
+$('agent').innerHTML=icon(s.a)+names[s.a]+icon('down')
+$('agent').title=names[s.a]
+updateEffort()
+$('workspace').title=projects[s.p]
+$('workspace').innerHTML=icon('folder')+'<span>'+projects[s.p]+'</span>'+icon('down')
+$('prompt').value=s.draft;$('prompt').placeholder='给 '+names[s.a]+' 发送消息…'
+$('chat').innerHTML=s.items.length?s.items.map((m,n)=>`<div class="question">${esc(m.q)}</div><div class="by">${icon(s.a)}${names[s.a]}<time>${m.when||s.when}</time></div><div class="answer"><div id="reply${n}">${m.r}</div><div class="actions"><button title="复制回复" data-copy="${n}">${icon('copy')}</button>${m.note||''}</div></div>`).join(''):`<div class="empty">${icon('logo')}<h2>选择对话助手</h2>${Object.keys(names).map(a=>'<button class="choice '+(a===s.a?'on':'')+'" data-a="'+a+'">'+icon(a)+names[a]+'</button>').join('')}</div>`
+controls();$('stream').scrollTop=s.scroll||0
+}
+function select(s){
+current.scroll=$('stream').scrollTop;current=s;folded.delete(s.p);$('search').value='';render()
+if(mobile())document.body.classList.add('hide')
+}
+function start(a=current.a,p=current.p){
+let s=make(p,a,'新建对话',null,null,'刚刚');sessions.unshift(sessions.pop());select(s);$('prompt').focus()
+}
+function pick(a,p){
+if(current.items.length&&(a!==current.a||p!==current.p))start(a,p)
+else{if(current.a!==a)current.model=0;current.a=a;current.p=p;folded.delete(p);render()}
+}
+function modelPanel(list=false){
+ const m=$('menu')
+ m.dataset.view=list?'models':'strength'
+ if(list){
+  m.innerHTML='<button id="back">‹　选择模型</button>'+models[current.a].map((name,i)=>
+   `<button data-model="${i}" aria-pressed="${current.model===i}">${name}${current.model===i?icon('check'):''}</button>`).join('')
+  m.querySelector('[aria-pressed=true]').focus()
+  return
+ }
+ m.innerHTML=`<output id="value" for="strength"></output>
+ <button id="choose">${modelName()}${icon('right')}</button>
+ <input id="strength" type="range" min="0" max="${levels.length-1}" value="${current.level}" aria-label="推理强度">
+ <div class="ticks">${levels.map((l,i)=>`<button data-level="${i}">${l}</button>`).join('')}</div>`
+ setLevel(current.level)
+ $('strength').focus()
+}
+function setLevel(level){
+ current.level=level
+ $('strength').value=level
+ $('strength').setAttribute('aria-valuetext',levels[level])
+ $('strength').style.setProperty('--fill',level/(levels.length-1)*100+'%')
+ $('value').textContent=levels[level]
+ document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level))
+ updateEffort()
+}
+$('menu').oninput=e=>{if(e.target.id==='strength')setLevel(e.target.valueAsNumber)}
+function popup(type){
+let isAgent=type==='agent',m=$('menu')
+if(!m.hidden&&m.dataset.type===type){m.hidden=true;return}
+m.dataset.type=type;m.hidden=false
+delete m.dataset.view
+if(type==='effort')return modelPanel()
+m.innerHTML='<small>'+(current.items.length?'切换将新建独立对话':'选择'+(isAgent?'助手':'项目'))+'</small>'+(isAgent?Object.keys(names).map(a=>'<button data-a="'+a+'">'+icon(a)+names[a]+'</button>'):projects.map((p,i)=>'<button data-project="'+i+'">'+icon('folder')+p+'</button>')).join('')
+}
+function send(){
+let s=current,q=s.draft.trim()
+if(s.timer){clearInterval(s.timer);s.timer=null;s.items.at(-1).note='已停止';s.scroll=$('stream').scrollTop;render();return}
+if(!q)return
+if(!s.items.length)s.t=q.slice(0,22)
+let m={q,r:'',model:modelName(),level:s.level,when:new Date().toTimeString().slice(0,5)}
+s.items.push(m);s.draft='';s.when=m.when
+const reply='这是 '+m.model+' 的模拟回复。本次推理强度为「'+levels[m.level]+'」，当前项目为 '+projects[s.p]+'。'
+let pos=0
+s.timer=setInterval(()=>{
+m.r=reply.slice(0,++pos)
+if(s===current){$('reply'+(s.items.length-1)).textContent=m.r;$('stream').scrollTop=$('stream').scrollHeight}
+if(pos===reply.length){clearInterval(s.timer);s.timer=null;sidebar();controls()}
+},48)
+render();$('stream').scrollTop=$('stream').scrollHeight
+}
+document.addEventListener('click',async e=>{
+const b=e.target.closest('button'),d=b?.dataset
+if(!e.target.closest('#agent,#workspace,#effort,#menu[data-type=effort]'))$('menu').hidden=true
+if(!b)return
+if(b.id==='toggle')document.body.classList.toggle('hide')
+if(b.id==='theme'){
+ const dark=document.documentElement.classList.toggle('dark')
+ updateThemeButton()
+ try{localStorage.setItem('creel.theme',dark?'dark':'light')}catch{}
+}
+if(['fresh','create'].includes(b.id))start()
+if(['agent','workspace','effort'].includes(b.id))popup(b.id)
+if(b.id==='choose')modelPanel(true)
+if(b.id==='back')modelPanel()
+if(d.model!=null){current.model=Number(d.model);modelPanel()}
+if(d.level!=null)setLevel(Number(d.level))
+if(b.id==='send')send()
+if(d.s!=null)select(sessions[d.s])
+if(d.p!=null){let p=+d.p;folded.has(p)?folded.delete(p):folded.add(p);sidebar()}
+if(d.a)pick(d.a,current.p)
+if(d.project!=null)pick(current.a,+d.project)
+if(d.ok!=null){current.items.find(m=>m.r.includes('data-ok')).r=d.ok==='1'?'已允许本次执行。模拟测试通过。':'已拒绝执行。';render()}
+if(d.copy!=null){try{await navigator.clipboard.writeText($('reply'+d.copy).innerText);b.innerHTML=icon('check');setTimeout(()=>b.innerHTML=icon('copy'),1400)}catch{b.textContent='无法访问剪贴板'}}
+})
+$('search').oninput=sidebar
+$('prompt').oninput=e=>{current.draft=e.target.value;controls()}
+document.onkeydown=e=>{
+if(e.key==='Escape'&&!$('menu').hidden){
+ if($('menu').dataset.view==='models')return modelPanel()
+ $('menu').hidden=true;$($('menu').dataset.type).focus()
+}
+if(e.key==='Escape'&&mobile())document.body.classList.add('hide')
+if(e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();start()}
+if(e.target===$('prompt')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!current.timer)send()}
+}
+if(mobile())document.body.classList.add('hide')
+render()
+</script>
+<script src="panel.js"></script>
+</html>
