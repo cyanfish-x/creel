@@ -56,6 +56,7 @@ dialog::backdrop {
   --ink: #242a30;
   --scroll-thumb: #9aa7b259;
   --scroll-thumb-hover: #68747e99;
+  --side-w: clamp(210px, 22vw, 266px);
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -77,6 +78,24 @@ dialog::backdrop {
 .titlebar.mac {
   padding-left: 78px;
 }
+.tbLeft {
+  display: flex;
+  align-items: center;
+  width: var(--side-w);
+  flex: none;
+  padding-right: 8px;
+  box-sizing: border-box;
+  margin-left: -12px;
+  padding-left: 12px;
+}
+.titlebar.mac .tbLeft {
+  width: auto;
+  margin-left: 0;
+  padding-left: 0;
+}
+.titlebar.sideClosed .tbLeft {
+  width: auto;
+}
 .tbBrand {
   display: flex;
   align-items: center;
@@ -90,6 +109,40 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: none;
+}
+.tbContext {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding-left: 2px;
+  font-size: 13px;
+}
+.titlebar.sideClosed .tbContext {
+  margin-left: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tbLeft {
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+.tbBreadcrumb {
+  color: var(--muted);
+  max-width: 18vw;
+  min-width: 0;
+  font-weight: 500;
+}
+.tbSlash {
+  color: var(--muted);
+  opacity: 0.55;
+  flex: none;
+}
+.tbTitle {
+  color: var(--ink);
+  font-weight: 600;
+  max-width: 34vw;
+  min-width: 0;
 }
 .tbSpacer {
   flex: 1;
@@ -145,7 +198,6 @@ dialog::backdrop {
   background: #e81123;
 }
 .workspaceShell {
-  --side-w: clamp(210px, 22vw, 266px);
   display: flex;
   flex: 1;
   min-height: 0;
@@ -156,22 +208,32 @@ dialog::backdrop {
 .stageCard {
   display: flex;
   flex: 1;
+  gap: 4px;
   min-width: 0;
   min-height: 0;
   position: relative;
   margin: 0 8px 8px 0;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--bg);
+  background: var(--panel);
   box-shadow: 0 1px 3px #10182008;
   overflow: hidden;
+}
+.stageCard > main {
+  background: var(--bg);
 }
 .workspaceShell.sideClosed .stageCard {
   margin-left: 8px;
 }
+.workspaceShell.dockClosed .stageCard,
+.workspaceShell.dockMax .stageCard {
+  gap: 0;
+}
 @media (prefers-reduced-motion: no-preference) {
   .stageCard {
-    transition: margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      gap 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 .dark {

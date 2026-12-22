@@ -826,32 +826,67 @@ function App({ initial }: { initial: Project }) {
   return (
     <div className={dark ? "app dark" : "app"} onClick={() => setMenu("")}>
       <div
-        className={platform === "macos" ? "titlebar mac" : "titlebar"}
+        className={
+          platform === "macos"
+            ? !side
+              ? "titlebar mac sideClosed"
+              : "titlebar mac"
+            : !side
+              ? "titlebar sideClosed"
+              : "titlebar"
+        }
         data-tauri-drag-region
       >
-        <div className="tbBrand" data-tauri-drag-region>
-          <img src={logo} width="18" alt="" data-tauri-drag-region />
-          <strong data-tauri-drag-region>Creel</strong>
+        <div className="tbLeft" data-tauri-drag-region>
+          <div className="tbBrand" data-tauri-drag-region>
+            <img src={logo} width="18" alt="" data-tauri-drag-region />
+            <strong data-tauri-drag-region>Creel</strong>
+          </div>
+          <div className="tbLeftTools">
+            <button
+              className="tbIcon"
+              title={side ? "收起左侧栏" : "打开左侧栏"}
+              aria-label={side ? "收起左侧栏" : "打开左侧栏"}
+              aria-pressed={side}
+              onClick={() => setSide(!side)}
+            >
+              <Icon name={side ? "panelOpen" : "panel"} />
+            </button>
+            <button
+              className="tbIcon"
+              title="搜索对话 (Ctrl P)"
+              aria-label="搜索对话"
+              aria-pressed={searchOpen}
+              onClick={() => setSearchOpen(true)}
+            >
+              <Icon name="search" />
+            </button>
+            {!side && (
+              <button
+                className="tbIcon"
+                title="新建对话 (Ctrl K)"
+                aria-label="新建对话"
+                onClick={openNewChat}
+              >
+                <Icon name="plus" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className="tbLeftTools">
-          <button
-            className="tbIcon"
-            title={side ? "收起左侧栏" : "打开左侧栏"}
-            aria-label={side ? "收起左侧栏" : "打开左侧栏"}
-            aria-pressed={side}
-            onClick={() => setSide(!side)}
+        <div className="tbContext" data-tauri-drag-region>
+          <span
+            className="clip tbBreadcrumb"
+            title={project.path}
+            data-tauri-drag-region
           >
-            <Icon name={side ? "panelOpen" : "panel"} />
-          </button>
-          <button
-            className="tbIcon"
-            title="搜索对话 (Ctrl P)"
-            aria-label="搜索对话"
-            aria-pressed={searchOpen}
-            onClick={() => setSearchOpen(true)}
-          >
-            <Icon name="search" />
-          </button>
+            {projectName(project)}
+          </span>
+          <span className="tbSlash" data-tauri-drag-region>
+            /
+          </span>
+          <strong className="clip tbTitle" title={title} data-tauri-drag-region>
+            {title}
+          </strong>
         </div>
         <div className="tbSpacer" data-tauri-drag-region />
         <div className="tbTools">
@@ -1182,19 +1217,6 @@ function App({ initial }: { initial: Project }) {
       )}
       <div className="stageCard">
       <main>
-        <header>
-          <span className="clip breadcrumb" title={project.path}>
-            {projectName(project)}
-          </span>
-          <span className="slash">/</span>
-          <strong className="clip">{title}</strong>
-          <span className="push badge">{status || names[agent]}</span>
-          {!side && (
-            <button title="新建对话" onClick={openNewChat}>
-              <Icon name="plus" />
-            </button>
-          )}
-        </header>
         <article
           ref={stream}
           onClickCapture={(e) => {
