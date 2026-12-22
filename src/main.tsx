@@ -18,6 +18,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import {
@@ -428,7 +429,10 @@ function App({ initial }: { initial: Project }) {
     setRefreshing(true);
     void Promise.allSettled(
       agents.map((a) =>
-        invoke<SessionSummary[]>("list_sessions", { agent: a }).then((items) => {
+        invoke<SessionSummary[]>("list_sessions", {
+          agent: a,
+          force: true,
+        }).then((items) => {
           setChats((prev) => mergeRemoteSessions(prev, items));
         }),
       ),
@@ -444,8 +448,17 @@ function App({ initial }: { initial: Project }) {
         })
         .catch(console.error);
     }
+    const unlistenPromise = listen<{ agent: Agent; items: SessionSummary[] }>(
+      "sessions-updated",
+      (event) => {
+        if (alive && event.payload?.items) {
+          setChats((prev) => mergeRemoteSessions(prev, event.payload.items));
+        }
+      },
+    );
     return () => {
       alive = false;
+      void unlistenPromise.then((unlisten) => unlisten());
     };
   }, [native]);
   useEffect(() => {

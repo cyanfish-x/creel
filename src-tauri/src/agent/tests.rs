@@ -754,3 +754,60 @@ async fn model_cache_persists_disk_marks_stale_and_switches_locally() {
     assert_eq!(fallback["stale"], true);
     assert_eq!(fallback["model"], "m1");
 }
+
+#[tokio::test]
+async fn history_cache_persists_lists_and_incremental_agy_texts() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = history_cache::HistoryCache::with_dir(dir.path().to_path_buf());
+    let summaries = vec![
+        json!({"nativeId": "a1", "cwd": "demo", "updatedAt": 100}),
+        json!({"nativeId": "a2", "cwd": "demo", "updatedAt": 200}),
+    ];
+    cache.store_list("agy", summaries.clone());
+
+    let mut fetched = HashMap::new();
+    fetched.insert("a1".to_owned(), "hello one".to_owned());
+    let mut updated_map = HashMap::new();
+    updated_map.insert("a1".to_owned(), 100);
+    let valid_ids: std::collections::HashSet<String> =
+        ["a1", "a2"].into_iter().map(str::to_owned).collect();
+    cache.store_agy_texts(fetched, &updated_map, &valid_ids);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let reloaded = history_cache::HistoryCache::with_dir(dir.path().to_path_buf());
+    assert_eq!(reloaded.cached_list("agy").unwrap().len(), 2);
+    assert_eq!(reloaded.agy_text_map().get("a1").map(String::as_str), Some("hello one"));
+
+    // a1 未变动跳过，a2 缺失以及 a1 时间戳变化会触发重新索引。
+    let stale = reloaded.stale_agy_sessions(&summaries, |_| None);
+    assert_eq!(stale.len(), 1);
+    assert_eq!(stale[0].0, "a2");
+
+    let changed = vec![json!({"nativeId": "a1", "cwd": "demo", "updatedAt": 150})];
+    let stale_after = reloaded.stale_agy_sessions(&changed, |_| None);
+    assert_eq!(stale_after.len(), 1);
+    assert_eq!(stale_after[0].0, "a1");
+}
+
+#[test]
+fn history_cache_replay_lru_caps_at_ten_and_checks_updated_at() {
+    let cache = history_cache::HistoryCache::default();
+    for i in 0..12 {
+        cache.put_replay("agy", &format!("s{i}"), i, json!({"turns": [i]}));
+    }
+    assert_eq!(cache.replay_len(), history_cache::MAX_REPLAY_CACHE);
+    // 最早的 s0、s1 已被淘汰。
+    assert!(cache.get_replay("agy", "s0", 0).is_none());
+    assert!(cache.get_replay("agy", "s1", 1).is_none());
+    // 命中 s2 后将其移到队尾，再写入 s12 时应淘汰 s3 而非 s2。
+    assert_eq!(cache.get_replay("agy", "s2", 2).unwrap()["turns"][0], 2);
+    cache.put_replay("agy", "s12", 12, json!({"turns": [12]}));
+    assert!(cache.get_replay("agy", "s3", 3).is_none());
+    assert!(cache.get_replay("agy", "s2", 2).is_some());
+    // updated_at 变化视为过期并自动剔除。
+    assert!(cache.get_replay("agy", "s2", 999).is_none());
+    assert!(cache.get_replay("agy", "s2", 2).is_none());
+    // codex 搜索缓存大小写不敏感。
+    cache.put_codex_search("Hello", vec![json!({"id": "c1"})]);
+    assert_eq!(cache.get_codex_search("hello").unwrap().len(), 1);
+}

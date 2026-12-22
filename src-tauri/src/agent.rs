@@ -76,9 +76,11 @@ fn session(agy: bool, cwd: &Path, old: &Option<String>, mode: Option<&str>) -> V
 
 mod approval;
 mod history;
+mod history_cache;
 mod models;
 use approval::deny;
 pub use history::{cache_agy_texts, list, load, search_agy_cache, search_codex};
+pub use history_cache::HistoryCache;
 pub use models::ModelCache;
 
 fn initialize(agy: bool) -> Value {

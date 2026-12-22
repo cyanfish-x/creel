@@ -4,8 +4,12 @@ mod fs;
 mod git;
 
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
-use tauri::{ipc::Channel, Manager, State};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Mutex,
+};
+use tauri::{ipc::Channel, Emitter, Manager, State};
 use tokio::sync::{mpsc, oneshot};
 
 #[derive(Default)]
@@ -20,9 +24,19 @@ struct Session {
 struct Store {
     folders: Vec<PathBuf>,
     sessions: HashMap<(usize, String, String), Session>,
-    agy_summaries: Vec<Value>,
     agy_sources: HashMap<String, String>,
-    agy_cache: HashMap<String, String>,
+}
+
+fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut [Value]) {
+    for item in items.iter_mut() {
+        if let Some(raw_cwd) = item["cwd"].as_str() {
+            let project_id = intern_folder(store, PathBuf::from(raw_cwd));
+            item["project"] = json!(project_id);
+        }
+    }
+    if agent == "agy" {
+        record_agy_sources(store, items);
+    }
 }
 
 fn record_agy_sources(store: &mut Store, items: &[Value]) {
@@ -74,77 +88,105 @@ async fn pick_folder(state: State<'_, Shared>) -> Result<Option<Value>, String> 
     Ok(Some(json!({"id":id,"path":path})))
 }
 
-#[tauri::command]
-async fn list_sessions(state: State<'_, Shared>, agent: String) -> Result<Value, String> {
-    let cwd = state.lock().unwrap().folders[0].clone();
-    let mut items = agent::list(&agent, &cwd).await?;
+async fn fetch_and_store_list(
+    state: &Shared,
+    history_cache: &agent::HistoryCache,
+    agent: &str,
+    cwd: &std::path::Path,
+) -> Result<Vec<Value>, String> {
+    let mut items = agent::list(agent, cwd).await?;
+    history_cache.store_list(agent, items.clone());
     let mut store = state.lock().unwrap();
-    for item in &mut items {
-        if let Some(raw_cwd) = item["cwd"].as_str() {
-            let project_id = intern_folder(&mut store, PathBuf::from(raw_cwd));
-            item["project"] = json!(project_id);
+    hydrate_summaries(&mut store, agent, &mut items);
+    Ok(items)
+}
+
+#[tauri::command]
+async fn list_sessions(
+    state: State<'_, Shared>,
+    history_cache: State<'_, agent::HistoryCache>,
+    agent: String,
+    force: Option<bool>,
+) -> Result<Value, String> {
+    let force = force.unwrap_or(false);
+    if !force {
+        if let Some(mut cached) = history_cache.cached_list(&agent) {
+            let mut store = state.lock().unwrap();
+            hydrate_summaries(&mut store, &agent, &mut cached);
+            return Ok(json!(cached));
         }
     }
-    if agent == "agy" {
-        record_agy_sources(&mut store, &items);
-        store.agy_summaries = items.clone();
+    let lock = history_cache.list_lock(&agent);
+    let _guard = lock.lock().await;
+    if !force {
+        if let Some(mut cached) = history_cache.cached_list(&agent) {
+            let mut store = state.lock().unwrap();
+            hydrate_summaries(&mut store, &agent, &mut cached);
+            return Ok(json!(cached));
+        }
     }
+    let cwd = state.lock().unwrap().folders[0].clone();
+    let items = fetch_and_store_list(state.inner(), history_cache.inner(), &agent, &cwd).await?;
     Ok(json!(items))
 }
 
 #[tauri::command]
-async fn search_sessions(state: State<'_, Shared>, query: String) -> Result<Value, String> {
+async fn search_sessions(
+    state: State<'_, Shared>,
+    history_cache: State<'_, agent::HistoryCache>,
+    query: String,
+) -> Result<Value, String> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Ok(json!([]));
     }
-    let (cwd, mut agy_summaries) = {
-        let store = state.lock().unwrap();
-        (store.folders[0].clone(), store.agy_summaries.clone())
+    let cwd = state.lock().unwrap().folders[0].clone();
+    let mut agy_summaries = history_cache.cached_list("agy").unwrap_or_default();
+    let codex_fut = async {
+        if let Some(cached) = history_cache.get_codex_search(trimmed) {
+            return Ok(cached);
+        }
+        let items = agent::search_codex(&cwd, trimmed).await?;
+        history_cache.put_codex_search(trimmed, items.clone());
+        Ok::<Vec<Value>, String>(items)
     };
-    let codex_fut = agent::search_codex(&cwd, trimmed);
     let agy_fut = async {
         if agy_summaries.is_empty() {
-            if let Ok(mut list) = agent::list("agy", &cwd).await {
-                let mut store = state.lock().unwrap();
-                for item in &mut list {
-                    if let Some(raw_cwd) = item["cwd"].as_str() {
-                        let pid = intern_folder(&mut store, PathBuf::from(raw_cwd));
-                        item["project"] = json!(pid);
-                    }
-                }
-                record_agy_sources(&mut store, &list);
-                store.agy_summaries = list.clone();
+            let lock = history_cache.list_lock("agy");
+            let _guard = lock.lock().await;
+            if let Some(cached) = history_cache.cached_list("agy") {
+                agy_summaries = cached;
+            } else if let Ok(list) =
+                fetch_and_store_list(state.inner(), history_cache.inner(), "agy", &cwd).await
+            {
                 agy_summaries = list;
             }
         }
-        let to_fetch: Vec<(String, String, Option<String>)> = {
-            let store = state.lock().unwrap();
-            agy_summaries
-                .iter()
-                .filter_map(|s| {
-                    let id = s["nativeId"].as_str()?;
-                    let scwd = s["cwd"].as_str()?;
-                    if store.agy_cache.contains_key(id) {
-                        None
-                    } else {
-                        let source = s["appDataDir"]
-                            .as_str()
-                            .map(str::to_owned)
-                            .or_else(|| store.agy_sources.get(id).cloned());
-                        Some((id.to_owned(), scwd.to_owned(), source))
-                    }
-                })
-                .collect()
-        };
-        if !to_fetch.is_empty() {
+        let sources_snapshot = state.lock().unwrap().agy_sources.clone();
+        let stale = history_cache.stale_agy_sessions(&agy_summaries, |s| {
+            s["appDataDir"].as_str().map(str::to_owned).or_else(|| {
+                s["nativeId"]
+                    .as_str()
+                    .and_then(|id| sources_snapshot.get(id).cloned())
+            })
+        });
+        if !stale.is_empty() {
+            let updated_map: HashMap<String, i64> =
+                stale.iter().map(|(id, _, _, ts)| (id.clone(), *ts)).collect();
+            let to_fetch: Vec<(String, String, Option<String>)> = stale
+                .into_iter()
+                .map(|(id, scwd, src, _)| (id, scwd, src))
+                .collect();
             if let Ok(fetched) = agent::cache_agy_texts(&cwd, &to_fetch).await {
-                let mut store = state.lock().unwrap();
-                store.agy_cache.extend(fetched);
+                let valid_ids: HashSet<String> = agy_summaries
+                    .iter()
+                    .filter_map(|s| s["nativeId"].as_str().map(str::to_owned))
+                    .collect();
+                history_cache.store_agy_texts(fetched, &updated_map, &valid_ids);
             }
         }
-        let store = state.lock().unwrap();
-        agent::search_agy_cache(&agy_summaries, &store.agy_cache, trimmed)
+        let text_map = history_cache.agy_text_map();
+        agent::search_agy_cache(&agy_summaries, &text_map, trimmed)
     };
     let (codex_res, agy_hits) = tokio::join!(codex_fut, agy_fut);
     let mut results = agy_hits;
@@ -170,6 +212,7 @@ async fn search_sessions(state: State<'_, Shared>, query: String) -> Result<Valu
 #[tauri::command]
 async fn load_session(
     state: State<'_, Shared>,
+    history_cache: State<'_, agent::HistoryCache>,
     project: usize,
     agent: String,
     chat: Option<String>,
@@ -183,7 +226,16 @@ async fn load_session(
             .flatten();
         (cwd, dir)
     };
-    let loaded = agent::load(&agent, &cwd, &native_id, app_data_dir.as_deref()).await?;
+    let updated_at = history_cache
+        .summary_updated_at(&agent, &native_id)
+        .unwrap_or(0);
+    let loaded = if let Some(cached) = history_cache.get_replay(&agent, &native_id, updated_at) {
+        cached
+    } else {
+        let fresh = agent::load(&agent, &cwd, &native_id, app_data_dir.as_deref()).await?;
+        history_cache.put_replay(&agent, &native_id, updated_at, fresh.clone());
+        fresh
+    };
     if let Some(chat_id) = chat {
         let mut store = state.lock().unwrap();
         let session = store.sessions.entry((project, agent, chat_id)).or_default();
@@ -265,6 +317,7 @@ async fn models(
 #[tauri::command]
 async fn send(
     state: State<'_, Shared>,
+    history_cache: State<'_, agent::HistoryCache>,
     project: usize,
     agent: String,
     chat: String,
@@ -307,8 +360,9 @@ async fn send(
     )
     .await;
     let mut store = state.lock().unwrap();
-    if agent == "agy" {
-        if let Some(nid) = id.as_deref() {
+    if let Some(nid) = id.as_deref() {
+        history_cache.invalidate_session(&agent, nid);
+        if agent == "agy" {
             store
                 .agy_sources
                 .entry(nid.to_owned())
@@ -336,18 +390,41 @@ fn main() {
         .setup(|app| {
             let cache_dir = app.path().app_cache_dir().ok();
             let model_cache = cache_dir
+                .clone()
                 .map(agent::ModelCache::with_dir)
                 .unwrap_or_default();
+            let history_cache = cache_dir
+                .map(agent::HistoryCache::with_dir)
+                .unwrap_or_default();
             app.manage(model_cache.clone());
-            // 启动时后台预热双端模型与档位目录，配合 inflight 去重避免与首屏请求重复拉起 CLI。
+            app.manage(history_cache.clone());
+            // 启动时后台预热双端模型与会话列表，配合 inflight 去重避免与首屏请求重复拉起 CLI。
             let initial_cwd = app.state::<Shared>().lock().unwrap().folders[0].clone();
             let initial_key = normalize_path(&initial_cwd);
+            let app_handle = app.handle().clone();
             for agent_name in ["agy", "codex"] {
                 let cache = model_cache.clone();
                 let cwd = initial_cwd.clone();
                 let key = initial_key.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = cache.get(agent_name, &cwd, &key, None, true).await;
+                });
+
+                let hcache = history_cache.clone();
+                let handle = app_handle.clone();
+                let list_cwd = initial_cwd.clone();
+                tauri::async_runtime::spawn(async move {
+                    let lock = hcache.list_lock(agent_name);
+                    let _guard = lock.lock().await;
+                    let state = handle.state::<Shared>();
+                    if let Ok(items) =
+                        fetch_and_store_list(state.inner(), &hcache, agent_name, &list_cwd).await
+                    {
+                        let _ = handle.emit(
+                            "sessions-updated",
+                            json!({"agent": agent_name, "items": items}),
+                        );
+                    }
                 });
             }
             let config = &app.config().app.windows[0];
