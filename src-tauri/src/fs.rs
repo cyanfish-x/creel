@@ -1,0 +1,318 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    fs as stdfs,
+    path::{Component, Path, PathBuf},
+};
+use tauri::State;
+
+use crate::Shared;
+
+const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
+const BINARY_SNIFF_BYTES: usize = 8192;
+const MAX_SEARCH_VISITED: usize = 12_000;
+const DEFAULT_SEARCH_LIMIT: usize = 50;
+
+const IGNORED_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".next",
+    ".turbo",
+    "__pycache__",
+    ".venv",
+];
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Request {
+    ListDir {
+        #[serde(default)]
+        path: String,
+    },
+    ReadFile {
+        path: String,
+    },
+    SearchFiles {
+        #[serde(default)]
+        query: String,
+        limit: Option<usize>,
+    },
+    Reveal {
+        path: String,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+fn to_slash(path: &Path) -> String {
+    path.components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn canonical_root(root: &Path) -> Result<PathBuf, String> {
+    stdfs::canonicalize(root).map_err(|e| format!("项目目录不可用：{e}"))
+}
+
+fn resolve_inside(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), String> {
+    let base = canonical_root(root)?;
+    let trimmed = rel.trim().replace('\\', "/");
+    let rel_path = Path::new(&trimmed);
+    if rel_path.is_absolute() {
+        return Err("路径必须是相对路径".into());
+    }
+    let mut joined = base.clone();
+    for comp in rel_path.components() {
+        match comp {
+            Component::Normal(part) => joined.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err("不允许访问项目目录之外的路径".into());
+            }
+        }
+    }
+    let resolved = stdfs::canonicalize(&joined).map_err(|e| format!("路径不存在或无法访问：{e}"))?;
+    if !resolved.starts_with(&base) {
+        return Err("不允许访问项目目录之外的路径".into());
+    }
+    Ok((base, resolved))
+}
+
+pub fn list_dir(root: &Path, rel: &str) -> Result<Value, String> {
+    let (base, target) = resolve_inside(root, rel)?;
+    if !target.is_dir() {
+        return Err("目标不是目录".into());
+    }
+    let mut entries = Vec::new();
+    let reader = stdfs::read_dir(&target).map_err(|e| format!("读取目录失败：{e}"))?;
+    for item in reader {
+        let Ok(entry) = item else { continue };
+        let Ok(meta) = entry.metadata() else { continue };
+        let is_dir = meta.is_dir();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let abs = entry.path();
+        let rel_out = abs
+            .strip_prefix(&base)
+            .map(to_slash)
+            .unwrap_or_else(|_| name.clone());
+        entries.push(DirEntry {
+            name,
+            path: rel_out,
+            is_dir,
+            size: if is_dir { 0 } else { meta.len() },
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    let rel_dir = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
+    Ok(json!({
+        "root": base.display().to_string(),
+        "path": rel_dir,
+        "entries": entries,
+    }))
+}
+
+pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
+    if rel.trim().is_empty() {
+        return Err("文件路径不能为空".into());
+    }
+    let (base, target) = resolve_inside(root, rel)?;
+    let meta = stdfs::metadata(&target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    if !meta.is_file() {
+        return Err("目标不是文件".into());
+    }
+    let size = meta.len();
+    let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
+    let abs_out = clean_display_path(&target);
+    if size > MAX_READ_BYTES {
+        return Ok(json!({
+            "path": rel_out,
+            "absPath": abs_out,
+            "size": size,
+            "content": Value::Null,
+            "binary": false,
+            "truncated": true,
+        }));
+    }
+    let bytes = stdfs::read(&target).map_err(|e| format!("读取文件失败：{e}"))?;
+    let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
+    if bytes[..sniff_len].contains(&0) {
+        return Ok(json!({
+            "path": rel_out,
+            "absPath": abs_out,
+            "size": size,
+            "content": Value::Null,
+            "binary": true,
+            "truncated": false,
+        }));
+    }
+    match String::from_utf8(bytes) {
+        Ok(content) => Ok(json!({
+            "path": rel_out,
+            "absPath": abs_out,
+            "size": size,
+            "content": content,
+            "binary": false,
+            "truncated": false,
+        })),
+        Err(_) => Ok(json!({
+            "path": rel_out,
+            "absPath": abs_out,
+            "size": size,
+            "content": Value::Null,
+            "binary": true,
+            "truncated": false,
+        })),
+    }
+}
+
+fn clean_display_path(path: &Path) -> String {
+    let raw = path.display().to_string();
+    #[cfg(windows)]
+    {
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            return stripped.to_owned();
+        }
+    }
+    raw
+}
+
+fn score_match(rel_lower: &str, name_lower: &str, query_lower: &str) -> Option<u8> {
+    if query_lower.is_empty() {
+        return Some(1);
+    }
+    if name_lower == query_lower {
+        return Some(5);
+    }
+    if name_lower.starts_with(query_lower) {
+        return Some(4);
+    }
+    if name_lower.contains(query_lower) {
+        return Some(3);
+    }
+    if rel_lower.contains(query_lower) {
+        return Some(2);
+    }
+    None
+}
+
+pub fn search_files(root: &Path, query: &str, limit: usize) -> Result<Value, String> {
+    let base = canonical_root(root)?;
+    let query_lower = query.trim().replace('\\', "/").to_lowercase();
+    let max_results = limit.clamp(1, 200);
+    let mut stack = vec![base.clone()];
+    let mut visited = 0usize;
+    let mut matches: Vec<(u8, usize, String)> = Vec::new();
+
+    while let Some(dir) = stack.pop() {
+        if visited >= MAX_SEARCH_VISITED {
+            break;
+        }
+        let Ok(reader) = stdfs::read_dir(&dir) else {
+            continue;
+        };
+        for item in reader {
+            let Ok(entry) = item else { continue };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(ft) = entry.file_type() else { continue };
+            let abs = entry.path();
+            if ft.is_dir() {
+                if IGNORED_DIRS.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
+                    continue;
+                }
+                stack.push(abs);
+            } else if ft.is_file() {
+                visited += 1;
+                if visited >= MAX_SEARCH_VISITED {
+                    break;
+                }
+                let Ok(rel) = abs.strip_prefix(&base) else {
+                    continue;
+                };
+                let rel_str = to_slash(rel);
+                let rel_lower = rel_str.to_lowercase();
+                let name_lower = name.to_lowercase();
+                if let Some(score) = score_match(&rel_lower, &name_lower, &query_lower) {
+                    matches.push((score, rel_str.len(), rel_str));
+                }
+            }
+        }
+    }
+
+    matches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+    let files: Vec<String> = matches
+        .into_iter()
+        .take(max_results)
+        .map(|(_, _, path)| path)
+        .collect();
+    Ok(json!({ "files": files }))
+}
+
+fn reveal(root: &Path, rel: &str) -> Result<Value, String> {
+    let (_, target) = resolve_inside(root, rel)?;
+    let display = clean_display_path(&target);
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{display}"))
+            .spawn()
+            .map_err(|e| format!("打开资源管理器失败：{e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-R", &display])
+            .spawn()
+            .map_err(|e| format!("打开访达失败：{e}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let parent = target.parent().unwrap_or(&target);
+        std::process::Command::new("xdg-open")
+            .arg(parent)
+            .spawn()
+            .map_err(|e| format!("打开文件管理器失败：{e}"))?;
+    }
+    Ok(json!({ "ok": true }))
+}
+
+#[tauri::command]
+pub async fn fs(state: State<'_, Shared>, project: usize, request: Request) -> Result<Value, String> {
+    let root = state
+        .lock()
+        .unwrap()
+        .folders
+        .get(project)
+        .ok_or("项目不存在")?
+        .clone();
+    tokio::task::spawn_blocking(move || match request {
+        Request::ListDir { path } => list_dir(&root, &path),
+        Request::ReadFile { path } => read_file(&root, &path),
+        Request::SearchFiles { query, limit } => {
+            search_files(&root, &query, limit.unwrap_or(DEFAULT_SEARCH_LIMIT))
+        }
+        Request::Reveal { path } => reveal(&root, &path),
+    })
+    .await
+    .map_err(|e| format!("文件操作失败：{e}"))?
+}
+
+#[cfg(test)]
+mod tests;

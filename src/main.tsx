@@ -1,5 +1,6 @@
 import { Icon } from "./Icon";
-import { GitPanel } from "./GitPanel";
+import { DockPanel } from "./DockPanel";
+import { initialDockState } from "./dock";
 import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
 import { Reply } from "./Reply";
@@ -189,6 +190,9 @@ function App({ initial }: { initial: Project }) {
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
   const [gitSync, setGitSync] = useState(0);
+  const [dockState, setDockState] = useState(() =>
+    initialDockState(initial.id),
+  );
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchIdx, setSearchIdx] = useState(0);
@@ -649,10 +653,10 @@ function App({ initial }: { initial: Project }) {
               className="tbIcon"
               title={
                 dockMax
-                  ? "还原 Git 侧栏 (Ctrl+Shift+M)"
-                  : "最大化 Git 侧栏 (Ctrl+Shift+M)"
+                  ? "还原右侧栏 (Ctrl+Shift+M)"
+                  : "最大化右侧栏 (Ctrl+Shift+M)"
               }
-              aria-label={dockMax ? "还原 Git 侧栏" : "最大化 Git 侧栏"}
+              aria-label={dockMax ? "还原右侧栏" : "最大化右侧栏"}
               aria-pressed={dockMax}
               onClick={() => setDockMax((v) => !v)}
             >
@@ -661,8 +665,8 @@ function App({ initial }: { initial: Project }) {
           )}
           <button
             className="tbIcon flip"
-            title={dock ? "收起 Git 侧栏" : "打开 Git 侧栏"}
-            aria-label={dock ? "收起 Git 侧栏" : "打开 Git 侧栏"}
+            title={dock ? "收起右侧栏" : "打开右侧栏"}
+            aria-label={dock ? "收起右侧栏" : "打开右侧栏"}
             aria-pressed={dock}
             onClick={() => {
               if (dock) setDockMax(false);
@@ -961,14 +965,18 @@ function App({ initial }: { initial: Project }) {
         </div>
       </main>
       {native && (
-        <GitPanel
-          key={project.id}
-          project={project.id}
-          drafts={gitDrafts.current}
+        <DockPanel
+          state={dockState}
+          setState={setDockState}
+          ctx={{ projectId: project.id, chatId: active }}
+          projectLabel={projectName(project)}
+          dark={dark}
           activity={status}
-          syncKey={gitSync}
-          onStatus={(next) =>
-            setGitStatus((prev) => ({ ...prev, [project.id]: next }))
+          gitDrafts={gitDrafts.current}
+          gitStatus={gitStatus}
+          gitSync={gitSync}
+          onGitStatus={(pid, next) =>
+            setGitStatus((prev) => ({ ...prev, [pid]: next }))
           }
           close={() => {
             setDockMax(false);

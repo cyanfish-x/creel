@@ -1,0 +1,547 @@
+/* 动态右侧边栏容器（沿用 .gitDock 的宽度拖拽、最大化与过渡动画） */
+.gitDock {
+  container-type: inline-size;
+  container-name: dock;
+}
+
+.dockTabBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  flex: none;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  min-width: 0;
+}
+
+.dockTabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dockTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dockTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 170px;
+  padding: 0 6px 0 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  flex: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.dockTab:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.dockTab.active {
+  background: var(--active);
+  color: var(--accent);
+  font-weight: 600;
+}
+.dockTab > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.dockTabTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.dockTabBadge {
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-weight: 500;
+}
+.dockTab.active .dockTabBadge {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.dockTabClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0.65;
+  flex: none;
+}
+.dockTabClose svg {
+  width: 12px;
+  height: 12px;
+}
+.dockTabClose:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+
+.dockAddBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  flex: none;
+}
+.dockAddBtn svg {
+  width: 15px;
+  height: 15px;
+}
+.dockAddBtn:hover,
+.dockAddBtn.active {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.dockContent {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dockPane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dockPane[hidden] {
+  display: none;
+}
+
+/* 新标签页启动页 */
+.dockLauncher {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 20px;
+  gap: 6px;
+  overflow-y: auto;
+}
+.dockLauncherTitle {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 8px 6px;
+  font-weight: 500;
+}
+.dockLauncherItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  transition: background 0.14s ease;
+}
+.dockLauncherItem:hover {
+  background: var(--soft);
+}
+.dockLauncherItem svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  flex: none;
+}
+.dockLauncherText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dockLauncherText strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.dockLauncherText small {
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  padding: 0;
+}
+
+/* Open File 弹框复用 searchDialog */
+.openFileBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  flex: none;
+}
+.openFileBadge svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.openFileGroup {
+  padding: 6px 10px 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.openFileDir {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 文件查看器 */
+.fvRoot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.fvBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  flex: none;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 12.5px;
+}
+
+.fvCrumb {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.fvSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.fvSeg.muted,
+.fvSeg .muted,
+.fvSep {
+  color: var(--muted);
+}
+.fvLeaf {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.fvActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.fvIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.fvIconBtn svg {
+  width: 15px;
+  height: 15px;
+}
+.fvIconBtn:hover,
+.fvIconBtn.active {
+  background: var(--soft);
+  color: var(--ink);
+}
+.fvFlip svg {
+  transform: scaleY(-1);
+}
+
+.fvMoreWrap {
+  position: relative;
+}
+.fvMenu {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  min-width: 184px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 30px #101d2824;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fvMenu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.fvMenu button svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.fvMenu button:enabled:hover {
+  background: var(--soft);
+}
+.fvMenu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fvSearchBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  flex: none;
+}
+
+.fvSearchInputWrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.fvSearchInputWrap:focus-within {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+.fvSearchInputWrap input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-size: 12.5px;
+  padding: 0;
+}
+
+.fvSearchFlags {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.fvSearchFlag {
+  height: 22px;
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fvSearchFlag:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.fvSearchFlag.active {
+  background: var(--active);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.fvSearchCount {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex: none;
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fvBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.fvViewer {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cmHost {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cmHost .cm-searchMatch {
+  background-color: #fb923c59 !important;
+  border-radius: 2px;
+}
+.cmHost .cm-searchMatch.cm-searchMatch-selected {
+  background-color: #fb923ccc !important;
+  outline: 1px solid #ea580c;
+  border-radius: 2px;
+}
+.dark .cmHost .cm-searchMatch {
+  background-color: #fb923c4a !important;
+}
+.dark .cmHost .cm-searchMatch.cm-searchMatch-selected {
+  background-color: #f97316b8 !important;
+  outline: 1px solid #fb923c;
+}
+
+.fvState {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.fvState.error {
+  color: #b73b37;
+}
+.dark .fvState.error {
+  color: #ff959b;
+}
+.fvState button {
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+/* 窄栏下文件树覆盖代码区域，宽栏/最大化下左右并排 */
+.fvTree {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  z-index: 5;
+  min-height: 0;
+}
+
+@container dock (min-width: 640px) {
+  .fvTree {
+    position: static;
+    flex: 0 0 240px;
+    width: 240px;
+    z-index: auto;
+  }
+}
+
+.fvTreeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fvTreeList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.fvTreeRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 27px;
+  padding-right: 10px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--ink);
+  border-radius: 0;
+}
+.fvTreeRow svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex: none;
+}
+.fvTreeRow:hover {
+  background: var(--soft);
+}
+.fvTreeRow.active {
+  background: var(--active);
+  color: var(--accent);
+  font-weight: 500;
+}
+.fvTreeRow.active svg {
+  color: var(--accent);
+}

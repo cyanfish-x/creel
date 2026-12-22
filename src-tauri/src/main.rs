@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agent;
+mod fs;
 mod git;
 
 use serde_json::{json, Value};
@@ -269,6 +270,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             initial_folder,
+            fs::fs,
             git::git,
             theme,
             models,

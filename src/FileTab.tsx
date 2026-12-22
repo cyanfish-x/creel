@@ -1,0 +1,495 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon } from "./Icon";
+import {
+  CodeViewer,
+  type CodeViewerHandle,
+  type SearchStatus,
+} from "./CodeViewer";
+import {
+  formatBytes,
+  listDir,
+  pathSegments,
+  readFile,
+  revealFile,
+  type DirEntry,
+  type ReadFileResult,
+} from "./fs";
+
+type Props = {
+  active: boolean;
+  projectId: number;
+  projectLabel: string;
+  path: string;
+  dark: boolean;
+  onOpenFile: (relPath: string) => void;
+};
+
+export function FileTab({
+  active,
+  projectId,
+  projectLabel,
+  path,
+  dark,
+  onOpenFile,
+}: Props) {
+  const [data, setData] = useState<ReadFileResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [treeOpen, setTreeOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [entriesByDir, setEntriesByDir] = useState<Record<string, DirEntry[]>>(
+    {},
+  );
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set([""]));
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [regexp, setRegexp] = useState(false);
+  const [searchStatus, setSearchStatus] = useState<SearchStatus>({
+    count: 0,
+    index: 0,
+  });
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const viewerRef = useRef<CodeViewerHandle>(null);
+  const seqRef = useRef(0);
+
+  function openSearch() {
+    setMenuOpen(false);
+    setSearchOpen(true);
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+  }
+
+  function closeSearch() {
+    setSearchOpen(false);
+    viewerRef.current?.clearSearch();
+    setSearchStatus({ count: 0, index: 0 });
+  }
+
+  useEffect(() => {
+    if (!active) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        const target = e.target as Element | null;
+        if (target?.closest("dialog")) return;
+        if (!data?.content) return;
+        e.preventDefault();
+        openSearch();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, data?.content]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const status = viewerRef.current?.applySearch(
+      { query: searchQuery, caseSensitive, wholeWord, regexp },
+      true,
+    );
+    if (status) setSearchStatus(status);
+  }, [searchOpen, searchQuery, caseSensitive, wholeWord, regexp, data?.content]);
+
+  async function loadFile() {
+    const id = ++seqRef.current;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await readFile(projectId, path);
+      if (seqRef.current === id) setData(res);
+    } catch (e) {
+      if (seqRef.current === id) {
+        setData(null);
+        setError(String(e));
+      }
+    } finally {
+      if (seqRef.current === id) setLoading(false);
+    }
+  }
+
+  async function loadDir(dirPath: string) {
+    setTreeLoading(true);
+    try {
+      const res = await listDir(projectId, dirPath);
+      setEntriesByDir((prev) => ({ ...prev, [dirPath]: res.entries }));
+    } catch (e) {
+      setNotice(`读取目录失败：${String(e)}`);
+    } finally {
+      setTreeLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadFile();
+  }, [projectId, path]);
+
+  useEffect(() => {
+    if (treeOpen && !entriesByDir[""]) {
+      void loadDir("");
+    }
+  }, [treeOpen, projectId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 2400);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(e: PointerEvent) {
+      if (!(e.target as Element).closest(".fvMenu,.fvMore")) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  function toggleDir(dirPath: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirPath)) {
+        next.delete(dirPath);
+      } else {
+        next.add(dirPath);
+        if (!entriesByDir[dirPath]) void loadDir(dirPath);
+      }
+      return next;
+    });
+  }
+
+  async function refreshTree() {
+    const dirs = [...expanded];
+    setTreeLoading(true);
+    try {
+      const results = await Promise.all(
+        dirs.map(async (d) => [d, (await listDir(projectId, d)).entries] as const),
+      );
+      setEntriesByDir((prev) => {
+        const next = { ...prev };
+        for (const [d, items] of results) next[d] = items;
+        return next;
+      });
+    } catch (e) {
+      setNotice(`刷新目录失败：${String(e)}`);
+    } finally {
+      setTreeLoading(false);
+    }
+  }
+
+  async function copyContent() {
+    setMenuOpen(false);
+    if (!data?.content) return;
+    try {
+      await navigator.clipboard.writeText(data.content);
+      setNotice("已复制文件内容");
+    } catch {
+      setNotice("复制失败");
+    }
+  }
+
+  async function copyPath() {
+    setMenuOpen(false);
+    const target = data?.absPath || path;
+    try {
+      await navigator.clipboard.writeText(target);
+      setNotice("已复制文件路径");
+    } catch {
+      setNotice("复制失败");
+    }
+  }
+
+  async function reveal() {
+    setMenuOpen(false);
+    try {
+      await revealFile(projectId, path);
+    } catch (e) {
+      setNotice(String(e));
+    }
+  }
+
+  function renderTree(dirPath: string, depth: number): ReactNode {
+    const items = entriesByDir[dirPath];
+    if (!items) return null;
+    return items.map((entry) => {
+      if (entry.isDir) {
+        const isOpen = expanded.has(entry.path);
+        return (
+          <div key={`d:${entry.path}`}>
+            <button
+              className="fvTreeRow"
+              style={{ paddingLeft: 8 + depth * 14 }}
+              title={entry.path}
+              aria-expanded={isOpen}
+              onClick={() => toggleDir(entry.path)}
+            >
+              <Icon name={isOpen ? "down" : "right"} />
+              <Icon name="folder" />
+              <span className="clip">{entry.name}</span>
+            </button>
+            {isOpen && renderTree(entry.path, depth + 1)}
+          </div>
+        );
+      }
+      const active = entry.path === path;
+      return (
+        <button
+          key={`f:${entry.path}`}
+          className={active ? "fvTreeRow active" : "fvTreeRow"}
+          style={{ paddingLeft: 26 + depth * 14 }}
+          title={entry.path}
+          onClick={() => onOpenFile(entry.path)}
+        >
+          <Icon name="file" />
+          <span className="clip">{entry.name}</span>
+        </button>
+      );
+    });
+  }
+
+  const segments = pathSegments(path);
+
+  return (
+    <div className="fvRoot">
+      <div className="fvBar">
+        <div className="fvCrumb clip" title={data?.absPath || path}>
+          <span className="fvSeg muted">{projectLabel}</span>
+          {segments.map((seg, idx) => (
+            <span className="fvSeg" key={`${idx}-${seg}`}>
+              <span className="fvSep">/</span>
+              <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
+                {seg}
+              </span>
+            </span>
+          ))}
+        </div>
+        <div className="fvActions">
+          <div className="fvMoreWrap">
+            <button
+              className="fvIconBtn fvMore"
+              title="更多操作"
+              aria-label="更多操作"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <Icon name="more" />
+            </button>
+            {menuOpen && (
+              <div className="fvMenu" role="menu">
+                <button
+                  role="menuitem"
+                  disabled={!data?.content}
+                  onClick={() => void copyContent()}
+                >
+                  <Icon name="copy" />
+                  复制内容
+                </button>
+                <button role="menuitem" onClick={() => void copyPath()}>
+                  <Icon name="copy" />
+                  复制路径
+                </button>
+                <button
+                  role="menuitem"
+                  disabled={!data?.content}
+                  onClick={openSearch}
+                >
+                  <Icon name="search" />
+                  页内搜索
+                </button>
+                <button role="menuitem" onClick={() => void reveal()}>
+                  <Icon name="external" />
+                  在资源管理器中显示
+                </button>
+              </div>
+            )}
+          </div>
+          <button
+            className="fvIconBtn"
+            title="刷新文件"
+            aria-label="刷新文件"
+            onClick={() => void loadFile()}
+          >
+            <Icon name="refresh" />
+          </button>
+          <button
+            className={treeOpen ? "fvIconBtn active" : "fvIconBtn"}
+            title={treeOpen ? "隐藏文件树" : "显示文件树"}
+            aria-label={treeOpen ? "隐藏文件树" : "显示文件树"}
+            aria-pressed={treeOpen}
+            onClick={() => setTreeOpen((v) => !v)}
+          >
+            <Icon name="list" />
+          </button>
+        </div>
+      </div>
+
+      {searchOpen && (
+        <div className="fvSearchBar" role="search" aria-label="页内查找">
+          <div className="fvSearchInputWrap">
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="查找…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  closeSearch();
+                } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  const next = e.shiftKey
+                    ? viewerRef.current?.findPrev()
+                    : viewerRef.current?.findNext();
+                  if (next) setSearchStatus(next);
+                }
+              }}
+            />
+            <div className="fvSearchFlags">
+              <button
+                type="button"
+                className={caseSensitive ? "fvSearchFlag active" : "fvSearchFlag"}
+                title="区分大小写"
+                aria-pressed={caseSensitive}
+                onClick={() => setCaseSensitive((v) => !v)}
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                className={wholeWord ? "fvSearchFlag active" : "fvSearchFlag"}
+                title="全字匹配"
+                aria-pressed={wholeWord}
+                onClick={() => setWholeWord((v) => !v)}
+              >
+                ab
+              </button>
+              <button
+                type="button"
+                className={regexp ? "fvSearchFlag active" : "fvSearchFlag"}
+                title="正则表达式"
+                aria-pressed={regexp}
+                onClick={() => setRegexp((v) => !v)}
+              >
+                .*
+              </button>
+            </div>
+          </div>
+          <span className="fvSearchCount">
+            {searchStatus.invalid
+              ? "无效正则"
+              : searchQuery
+                ? searchStatus.count > 0
+                  ? `${searchStatus.index || 1}/${searchStatus.count}`
+                  : "无结果"
+                : ""}
+          </span>
+          <button
+            type="button"
+            className="fvIconBtn fvFlip"
+            title="上一个 (Shift+Enter)"
+            aria-label="上一个"
+            disabled={!searchStatus.count}
+            onClick={() => {
+              const prev = viewerRef.current?.findPrev();
+              if (prev) setSearchStatus(prev);
+            }}
+          >
+            <Icon name="down" />
+          </button>
+          <button
+            type="button"
+            className="fvIconBtn"
+            title="下一个 (Enter)"
+            aria-label="下一个"
+            disabled={!searchStatus.count}
+            onClick={() => {
+              const next = viewerRef.current?.findNext();
+              if (next) setSearchStatus(next);
+            }}
+          >
+            <Icon name="down" />
+          </button>
+          <button
+            type="button"
+            className="fvIconBtn"
+            title="关闭查找 (Esc)"
+            aria-label="关闭查找"
+            onClick={closeSearch}
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+      )}
+
+      <div className={treeOpen ? "fvBody treeOpen" : "fvBody"}>
+        <div className="fvViewer">
+          {loading && !data ? (
+            <div className="fvState">正在读取文件…</div>
+          ) : error ? (
+            <div className="fvState error">
+              <span>{error}</span>
+              <button onClick={() => void loadFile()}>重试</button>
+            </div>
+          ) : data?.binary ? (
+            <div className="fvState">
+              <span>二进制文件，暂不支持文本预览（{formatBytes(data.size)}）</span>
+              <button onClick={() => void reveal()}>在资源管理器中显示</button>
+            </div>
+          ) : data?.truncated ? (
+            <div className="fvState">
+              <span>
+                文件过大（{formatBytes(data.size)}），已跳过预览（上限 2 MB）
+              </span>
+              <button onClick={() => void reveal()}>在资源管理器中显示</button>
+            </div>
+          ) : (
+            <CodeViewer
+              ref={viewerRef}
+              content={data?.content ?? ""}
+              filePath={path}
+              dark={dark}
+              onRequestSearch={openSearch}
+            />
+          )}
+        </div>
+
+        {treeOpen && (
+          <aside className="fvTree" aria-label="项目文件树">
+            <div className="fvTreeHead">
+              <span className="clip">{projectLabel}</span>
+              <button
+                className={treeLoading ? "fvIconBtn pending" : "fvIconBtn"}
+                title="刷新文件树"
+                aria-label="刷新文件树"
+                onClick={() => void refreshTree()}
+              >
+                <Icon name="refresh" />
+              </button>
+            </div>
+            <div className="fvTreeList">{renderTree("", 0)}</div>
+          </aside>
+        )}
+      </div>
+
+      {notice && (
+        <div role="status" className="gToast">
+          {notice}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,227 @@
+import { baseName } from "./fs";
+
+export type TabScope = "chat" | "project" | "global";
+export type TabKind = "git" | "file";
+
+export type DockContext = {
+  projectId: number;
+  chatId: string;
+};
+
+export type GitPayload = Record<string, never>;
+export type FilePayload = { path: string; projectId: number };
+
+export type DockTab =
+  | {
+      id: string;
+      kind: "git";
+      scope: "project";
+      scopeKey: string;
+      title: string;
+      payload: GitPayload;
+    }
+  | {
+      id: string;
+      kind: "file";
+      scope: "chat";
+      scopeKey: string;
+      title: string;
+      payload: FilePayload;
+    };
+
+export type TabRegistration = {
+  kind: TabKind;
+  label: string;
+  description: string;
+  icon: string;
+  scope: TabScope;
+  singleton: boolean;
+};
+
+/**
+ * 右侧边栏可扩展标签注册表。
+ * 后续新增终端/浏览器等工具时，只需在这里追加定义并接入渲染器。
+ */
+export const TAB_REGISTRY: readonly TabRegistration[] = [
+  {
+    kind: "git",
+    label: "Git",
+    description: "查看更改、分支与提交历史",
+    icon: "git",
+    scope: "project",
+    singleton: true,
+  },
+  {
+    kind: "file",
+    label: "打开文件",
+    description: "搜索并只读预览项目文件",
+    icon: "file",
+    scope: "chat",
+    singleton: false,
+  },
+];
+
+export type DockState = {
+  tabs: DockTab[];
+  /** 每个 (projectId, chatId) 上下文当前激活的标签 ID；null 表示停留在新标签页启动页 */
+  activeByCtx: Record<string, string | null>;
+  /** 每个项目最近打开过的文件相对路径（新 -> 旧） */
+  recentFiles: Record<number, string[]>;
+};
+
+const MAX_RECENT_FILES = 20;
+
+export function contextKey(ctx: DockContext): string {
+  return `${ctx.projectId}:${ctx.chatId}`;
+}
+
+export function scopeKeyFor(scope: TabScope, ctx: DockContext): string {
+  if (scope === "chat") return ctx.chatId;
+  if (scope === "project") return String(ctx.projectId);
+  return "global";
+}
+
+export function isTabVisible(tab: DockTab, ctx: DockContext): boolean {
+  return tab.scopeKey === scopeKeyFor(tab.scope, ctx);
+}
+
+export function visibleTabs(state: DockState, ctx: DockContext): DockTab[] {
+  return state.tabs.filter((t) => isTabVisible(t, ctx));
+}
+
+export function activeTabId(state: DockState, ctx: DockContext): string | null {
+  const key = contextKey(ctx);
+  if (!(key in state.activeByCtx)) {
+    const first = visibleTabs(state, ctx)[0];
+    return first ? first.id : null;
+  }
+  const current = state.activeByCtx[key];
+  if (!current) return null;
+  return visibleTabs(state, ctx).some((t) => t.id === current) ? current : null;
+}
+
+export function initialDockState(initialProjectId: number): DockState {
+  const gitId = `git:${initialProjectId}`;
+  return {
+    tabs: [
+      {
+        id: gitId,
+        kind: "git",
+        scope: "project",
+        scopeKey: String(initialProjectId),
+        title: "Git",
+        payload: {},
+      },
+    ],
+    activeByCtx: {},
+    recentFiles: {},
+  };
+}
+
+export function openGitTab(state: DockState, ctx: DockContext): DockState {
+  const sKey = scopeKeyFor("project", ctx);
+  const existing = state.tabs.find(
+    (t) => t.kind === "git" && t.scopeKey === sKey,
+  );
+  const id = existing?.id ?? `git:${ctx.projectId}`;
+  const tabs = existing
+    ? state.tabs
+    : [
+        ...state.tabs,
+        {
+          id,
+          kind: "git" as const,
+          scope: "project" as const,
+          scopeKey: sKey,
+          title: "Git",
+          payload: {},
+        },
+      ];
+  return {
+    ...state,
+    tabs,
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+  };
+}
+
+export function openFileTab(
+  state: DockState,
+  ctx: DockContext,
+  rawPath: string,
+): DockState {
+  const path = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!path) return state;
+  const sKey = scopeKeyFor("chat", ctx);
+  const existing = state.tabs.find(
+    (t) =>
+      t.kind === "file" &&
+      t.scopeKey === sKey &&
+      t.payload.projectId === ctx.projectId &&
+      t.payload.path === path,
+  );
+  const id = existing?.id ?? `file:${ctx.projectId}:${ctx.chatId}:${path}`;
+  const tabs = existing
+    ? state.tabs
+    : [
+        ...state.tabs,
+        {
+          id,
+          kind: "file" as const,
+          scope: "chat" as const,
+          scopeKey: sKey,
+          title: baseName(path),
+          payload: { path, projectId: ctx.projectId },
+        },
+      ];
+  const prevRecent = state.recentFiles[ctx.projectId] ?? [];
+  const nextRecent = [path, ...prevRecent.filter((p) => p !== path)].slice(
+    0,
+    MAX_RECENT_FILES,
+  );
+  return {
+    ...state,
+    tabs,
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+    recentFiles: { ...state.recentFiles, [ctx.projectId]: nextRecent },
+  };
+}
+
+export function focusTab(
+  state: DockState,
+  ctx: DockContext,
+  id: string,
+): DockState {
+  return {
+    ...state,
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+  };
+}
+
+export function showNewTab(state: DockState, ctx: DockContext): DockState {
+  return {
+    ...state,
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: null },
+  };
+}
+
+export function closeTab(
+  state: DockState,
+  ctx: DockContext,
+  id: string,
+): DockState {
+  const visible = visibleTabs(state, ctx);
+  const idx = visible.findIndex((t) => t.id === id);
+  const tabs = state.tabs.filter((t) => t.id !== id);
+  const cKey = contextKey(ctx);
+  let nextActive = state.activeByCtx[cKey];
+  if (nextActive === id || (nextActive === undefined && idx === 0)) {
+    const remaining = visible.filter((t) => t.id !== id);
+    const fallback = remaining[Math.min(Math.max(idx, 0), remaining.length - 1)];
+    nextActive = fallback ? fallback.id : null;
+  }
+  return {
+    ...state,
+    tabs,
+    activeByCtx: { ...state.activeByCtx, [cKey]: nextActive ?? null },
+  };
+}

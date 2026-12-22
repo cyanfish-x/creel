@@ -250,9 +250,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,drafts,close}:Prop
   <GitHistory {...{project,toggle,notify}} open={history} status={s}/>
   </>
  }
- return <div className="gitDock" ref={panel}>
- <div className="gGrip" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))panel.current?.style.setProperty("--width",innerWidth-e.clientX+"px")}}/>
- <div className="gBar gRow"><span><Icon name="git"/> Git {!!status?.files.length&&<small>{status.files.length}</small>}</span></div>
+ return <div className="gRoot" ref={panel}>
  {error&&<div className="gError" role="alert"><button title="关闭提示" onClick={()=>fail("")}>×</button>{error}</div>}
  <div className="gBody" inert={!!busy}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>重新读取仓库</button>:"读取仓库…"}</div>}</div>
  {prompt&&<Modal prompt={prompt} close={()=>ask(undefined)}/>}
