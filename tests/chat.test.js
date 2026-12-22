@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { receive } from "../src/chat";
+import { newChatDraft, receive } from "../src/chat";
 
 function chat(id) {
   return {
@@ -14,6 +14,22 @@ function chat(id) {
     ],
   };
 }
+
+test("新建入口找回本项目最新的首条草稿，已在该草稿时允许另开对话", () => {
+  const current = chat("history");
+  const draft = { ...chat("draft"), agent: "agy", turns: [], status: "", draft: "第一行\n第二行" };
+  const chats = [
+    { ...draft, id: "other", project: { id: 1, path: "other" } },
+    { ...draft, id: "empty", draft: "" },
+    current,
+    draft,
+    { ...draft, id: "older" },
+  ];
+  expect(newChatDraft(chats, current)).toBe(draft);
+  expect(newChatDraft(chats, chats[4])).toBe(draft);
+  expect(newChatDraft(chats, draft)).toBeUndefined();
+  expect(newChatDraft(chats.slice(0, 3), current)).toBeUndefined();
+});
 
 test("同项目同助手交错输出，切换列表顺序后仍按会话和轮次追加", () => {
   const a = chat("a");

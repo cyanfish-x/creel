@@ -8,6 +8,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 import {
   changeTurn,
+  newChatDraft,
   receive,
   type Agent,
   type Project,
@@ -95,7 +96,7 @@ function App({ initial }: { initial: Project }) {
       if (e.key === "Escape") setMenu(menu === "models" ? "strength" : "");
       if (e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        create();
+        openNewChat();
       }
     }
     window.addEventListener("keydown", key);
@@ -122,7 +123,13 @@ function App({ initial }: { initial: Project }) {
     setMenu("");
     input.current?.focus();
   }
-  function create(p = project, a = agent) {
+  function openNewChat() {
+    const saved = newChatDraft(chats, current);
+    if (!saved) return create(project);
+    setFolded((f) => f.filter((id) => id !== project.id));
+    select(saved.id);
+  }
+  function create(p: Project, a = agent) {
     const c = blank(p, a);
     setChats((prev) => [c, ...prev]);
     setFolded((f) => f.filter((id) => id !== p.id));
@@ -232,7 +239,7 @@ function App({ initial }: { initial: Project }) {
               <Icon name={dark ? "sun" : "moon"} />
             </button>
           </div>
-          <button className="new" onClick={() => create()}>
+          <button className="new" onClick={openNewChat}>
             <Icon name="plus" />
             新建对话<kbd className="push">Ctrl K</kbd>
           </button>
@@ -309,7 +316,7 @@ function App({ initial }: { initial: Project }) {
           <span className="slash">/</span>
           <strong className="clip">{title}</strong>
           <span className="push badge">{status || names[agent]}</span>
-          <button title="新建对话" onClick={() => create()}>
+          <button title="新建对话" onClick={openNewChat}>
             <Icon name="plus" />
           </button>
         </header>

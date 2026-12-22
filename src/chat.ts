@@ -32,6 +32,14 @@ export type Event = {
   boundary?: boolean;
 };
 
+export function newChatDraft(chats: Chat[], current: Chat) {
+  // 会话按创建时间倒序排列。已在最新草稿中时，保留另开对话的入口。
+  const draft = chats.find(
+    (c) => c.project.id === current.project.id && !c.turns.length && c.draft,
+  );
+  return draft?.id === current.id ? undefined : draft;
+}
+
 export function changeTurn(
   chats: Chat[],
   id: string,
