@@ -546,6 +546,41 @@ details[open] > summary svg:last-child {
   max-width: 100%;
   max-height: calc(100dvh - 235px);
 }
+.menu.branch {
+  bottom: 100%;
+  left: 0;
+  min-width: 210px;
+  max-width: min(320px, 100%);
+  max-height: calc(100dvh - 235px);
+}
+.menu.branch .branchHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+}
+.menu.branch .branchHead svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.menu.branch button.active {
+  font-weight: 500;
+}
+.menu.branch .branchError {
+  color: #cc6e44;
+  font-size: 12px;
+  padding: 4px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.context .branchBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .row {
   gap: 5px;
   container-type: inline-size;

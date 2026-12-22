@@ -1,5 +1,7 @@
 import { Icon } from "./Icon";
 import { GitPanel } from "./GitPanel";
+import { BranchPicker } from "./BranchPicker";
+import { git, type Status } from "./git";
 import { Reply } from "./Reply";
 import { ModelPicker } from "./ModelPicker";
 import { selectModel, type Catalog } from "./models";
@@ -184,6 +186,8 @@ function App({ initial }: { initial: Project }) {
   const [side, setSide] = useState(() => innerWidth > 800);
   const [dock, setDock] = useState(() => innerWidth > 1040 && isTauri());
   const gitDrafts = useRef(new Map<number, string>());
+  const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
+  const [gitSync, setGitSync] = useState(0);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchIdx, setSearchIdx] = useState(0);
@@ -274,6 +278,27 @@ function App({ initial }: { initial: Project }) {
     }
   }
   useEffect(() => {
+    if (!native) return;
+    let alive = true;
+    const load = () => {
+      git<Status>(project.id, "status")
+        .then((data) => {
+          if (alive) setGitStatus((prev) => ({ ...prev, [project.id]: data }));
+        })
+        .catch(() => {
+          if (alive) setGitStatus((prev) => ({ ...prev, [project.id]: null }));
+        });
+    };
+    load();
+    const onFocus = () => {
+      if (!document.hidden) load();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [native, project.id, status]);  useEffect(() => {
     if (native && !catalog && !loading && !problem) void loadModels();
   }, [active, agent, project]);
   useEffect(() => {
@@ -773,8 +798,6 @@ function App({ initial }: { initial: Project }) {
             </button>
           )}
           <div className="context">
-            <Icon name="screen" />
-            此计算机
             <button
               title={project.path}
               onClick={(e) => {
@@ -786,7 +809,21 @@ function App({ initial }: { initial: Project }) {
               <span className="clip">{projectName(project)}</span>
               <Icon name="down" />
             </button>
-            {menu === "workspace" && (
+            {native && (
+              <BranchPicker
+                project={project.id}
+                projectLabel={projectName(project)}
+                status={gitStatus[project.id]}
+                busy={!!status}
+                open={menu === "branch"}
+                toggle={() => setMenu(menu === "branch" ? "" : "branch")}
+                close={() => setMenu("")}
+                onStatus={(next) =>
+                  setGitStatus((prev) => ({ ...prev, [project.id]: next }))
+                }
+                onChanged={() => setGitSync((n) => n + 1)}
+              />
+            )}            {menu === "workspace" && (
               <div className="menu workspace">
                 <small>
                   {turns.length ? "切换将新建独立对话" : "选择项目"}
@@ -885,7 +922,19 @@ function App({ initial }: { initial: Project }) {
           </footer>
         </div>
       </main>
-      {dock && <GitPanel key={project.id} project={project.id} drafts={gitDrafts.current} activity={status} close={() => setDock(false)} />}
+      {dock && (
+        <GitPanel
+          key={project.id}
+          project={project.id}
+          drafts={gitDrafts.current}
+          activity={status}
+          syncKey={gitSync}
+          onStatus={(next) =>
+            setGitStatus((prev) => ({ ...prev, [project.id]: next }))
+          }
+          close={() => setDock(false)}
+        />
+      )}
       </div>
       <dialog
         ref={searchDialog}

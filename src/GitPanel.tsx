@@ -4,7 +4,7 @@ import {Patch,GitHistory} from "./GitHistory";
 import {git,groups,counts,fileName,buildTree,type Status,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
 
-type Props={project:number;activity:string;close:()=>void;drafts:Map<number,string>};
+type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
 function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
@@ -74,7 +74,7 @@ function BranchList({data,branch,choose,remove}:{data:Branches;branch:string;cho
  </>
 }
 
-export function GitPanel({project,activity,drafts,close}:Props){
+export function GitPanel({project,activity,syncKey=0,onStatus,drafts,close}:Props){
  const [status,setStatus]=useState<Status>();
  const [error,fail]=useState(""),[notice,notify]=useState("");
  const [busy,pending]=useState("");
@@ -92,8 +92,8 @@ export function GitPanel({project,activity,drafts,close}:Props){
    if(manual){fail("");notify("")}
    try{
     const data=await git<Status>(project,"status");
-    if(id===seq.current){setStatus(data);bump(n=>n+1)}
-   }catch(e){if(id===seq.current){setStatus(undefined);fail(String(e))}}
+    if(id===seq.current){setStatus(data);onStatus?.(data);bump(n=>n+1)}
+   }catch(e){if(id===seq.current){setStatus(undefined);onStatus?.(null);fail(String(e))}}
    finally{if(id===seq.current)reading.current=false}
  }
  useEffect(()=>{
@@ -102,7 +102,7 @@ export function GitPanel({project,activity,drafts,close}:Props){
    window.addEventListener("focus",focus);
    const timer=setInterval(()=>{if(document.hasFocus()&&panel.current?.offsetWidth)focus()},6000);
    return ()=>{window.removeEventListener("focus",focus);clearInterval(timer)}
- },[activity,prompt]);
+ },[activity,prompt,syncKey]);
  useEffect(()=>{
    if(!notice)return;
    const id=setTimeout(()=>notify(""),3000);

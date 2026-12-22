@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Reply, pieces } from "../src/Reply";
+import { BranchPicker } from "../src/BranchPicker";
 import { selectModel } from "../src/models";
 import { receive, type Chat, type Event } from "../src/chat";
 
@@ -111,4 +112,56 @@ test("流式补全只用于展示，围栏内不切段，表头等待分隔行",
   expect(pieces("|标题|值|\n|--")).toEqual([""]);
   const code = "```js\n" + "x".repeat(800) + "\n\ny\n```\n\n";
   expect(pieces(code + "正文")).toEqual([code, "正文"]);
+});
+test("BranchPicker 非仓库不渲染，正常分支与游离 HEAD 显示正确且生成中禁用", () => {
+  const noop = () => {};
+  const base = {
+    project: 1,
+    projectLabel: "creel",
+    busy: false,
+    open: false,
+    toggle: noop,
+    close: noop,
+    onStatus: noop,
+    onChanged: noop,
+  };
+  expect(
+    renderToStaticMarkup(<BranchPicker {...base} status={null} />),
+  ).toBe("");
+  const mainHtml = renderToStaticMarkup(
+    <BranchPicker
+      {...base}
+      status={{
+        root: "/repo",
+        branch: "main",
+        oid: "1234567890",
+        upstream: "",
+        ahead: 0,
+        behind: 0,
+        version: "1",
+        files: [],
+      }}
+    />,
+  );
+  expect(mainHtml).toContain("main");
+  expect(mainHtml).not.toContain("disabled=");
+  const detachedHtml = renderToStaticMarkup(
+    <BranchPicker
+      {...base}
+      busy
+      status={{
+        root: "/repo",
+        branch: "",
+        oid: "abcdef123456",
+        upstream: "",
+        ahead: 0,
+        behind: 0,
+        version: "1",
+        files: [],
+      }}
+    />,
+  );
+  expect(detachedHtml).toContain("HEAD · abcdef1");
+  expect(detachedHtml).toContain("disabled=");
+  expect(detachedHtml).toContain("生成中暂不可切换分支");
 });
