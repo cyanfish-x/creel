@@ -2,7 +2,8 @@ import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Reply, pieces } from "../src/Reply";
 import { BranchPicker } from "../src/BranchPicker";
-import { selectModel } from "../src/models";
+import { resolveMode, selectModel } from "../src/models";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
 import { receive, type Chat, type Event } from "../src/chat";
 
 function stream(events: Event[]) {
@@ -78,6 +79,41 @@ test("切换模型时不沿用不支持的档位，无档位时不传 effort", (
   expect(selectModel(data, "c").effort).toBeUndefined();
   expect(() => selectModel(data, "missing")).toThrow();
   expect(data.effort).toBe("high");
+});
+test("切换模型或 Agent 时保留权限意图，跨端映射等价档位", () => {
+  const agy = [{ value: "ask" }, { value: "turbo" }];
+  const codex = [
+    { value: "read-only" },
+    { value: "on-request" },
+    { value: "auto" },
+    { value: "full" },
+  ];
+  expect(resolveMode(agy, "turbo", "ask")).toBe("turbo");
+  expect(resolveMode(codex, "turbo", "read-only")).toBe("full");
+  expect(resolveMode(agy, "full", "ask")).toBe("turbo");
+  expect(resolveMode(agy, "on-request", "ask")).toBe("ask");
+  expect(resolveMode(codex, "ask", "read-only")).toBe("on-request");
+  expect(resolveMode(codex, "auto", "read-only")).toBe("auto");
+});
+test("设置持久化默认权限，异常值回退到保守默认值", () => {
+  const map = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+  } as Storage;
+  expect(loadSettings(storage)).toEqual(DEFAULT_SETTINGS);
+  saveSettings(
+    { defaultPermissions: { codex: "auto", agy: "turbo" } },
+    storage,
+  );
+  expect(loadSettings(storage)).toEqual({
+    defaultPermissions: { codex: "auto", agy: "turbo" },
+  });
+  storage.setItem(
+    "creel.settings.v1",
+    JSON.stringify({ defaultPermissions: { codex: "invalid", agy: "bad" } }),
+  );
+  expect(loadSettings(storage)).toEqual(DEFAULT_SETTINGS);
 });
 test("快照原位修正正文，命令输出增量由结果覆盖，同类连续归并", () => {
   const turn = stream([

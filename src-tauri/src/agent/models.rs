@@ -44,7 +44,11 @@ async fn set(
     key: &str,
     value: &str,
 ) -> Result<Value> {
-    let id = if key == "model" { 5 } else { 6 };
+    let id = match key {
+        "model" => 5,
+        "thought_level" => 6,
+        _ => 7,
+    };
     let result=request(input,lines,json!({"id":id,"method":"session/set_config_option","params":{"sessionId":session,"configId":key,"value":value}})).await?;
     if option(&result, key)["currentValue"] != value {
         return Err(format!("CLI 未确认 {key} = {value}"));
@@ -67,7 +71,7 @@ pub(super) async fn apply(
 }
 
 pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Value> {
-    let mut child = spawn(name, cwd, None)?;
+    let mut child = spawn(name, cwd, None, false)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let agy = name == "agy";
@@ -75,7 +79,8 @@ pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Va
         request(&mut input, &mut lines, initialize(agy)).await?;
         if agy {
             // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
-            let mut result = request(&mut input, &mut lines, session(true, cwd, &None)).await?;
+            let result = request(&mut input, &mut lines, session(true, cwd, &None, None)).await?;
+            let mut result = result;
             if let Some(model) = model {
                 let id = result["sessionId"].as_str().ok_or("缺少会话 ID")?;
                 result = set(&mut input, &mut lines, id, "model", &model).await?;
@@ -83,7 +88,7 @@ pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Va
             let m = option(&result, "model");
             let level = option(&result, "thought_level");
             Ok(
-                json!({"models":m["options"],"model":m["currentValue"],"levels":level["options"],"effort":level["currentValue"]}),
+                json!({"models":m["options"],"model":m["currentValue"],"levels":level["options"],"effort":level["currentValue"],"modes":approval::agy_modes(),"mode":"ask"}),
             )
         } else {
             write(&mut input, json!({"method":"initialized"})).await?;
@@ -117,7 +122,7 @@ pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Va
             )
             .await?;
             Ok(
-                json!({"models":models,"model":config["config"]["model"],"effort":config["config"]["model_reasoning_effort"]}),
+                json!({"models":models,"model":config["config"]["model"],"effort":config["config"]["model_reasoning_effort"],"modes":approval::codex_modes(),"mode":"read-only"}),
             )
         }
     };

@@ -1,0 +1,156 @@
+.ui-select {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.ui-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 34px;
+  padding: 0 11px 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.ui-select-trigger:hover {
+  background: #89929d14;
+}
+.ui-select-trigger[aria-expanded="true"],
+.ui-select-trigger:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.ui-select-trigger svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform 0.14s ease;
+}
+.ui-select-trigger[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.ui-select-trigger.ghost {
+  height: auto;
+  padding: 6px 9px;
+  gap: 5px;
+  border-color: transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+.ui-select-trigger.ghost:hover {
+  background: #89929d1a;
+  color: inherit;
+}
+.ui-select-trigger.ghost[aria-expanded="true"] {
+  border-color: transparent;
+  background: #89929d1a;
+}
+.ui-select-trigger.risky .ui-select-label {
+  color: #f59e0b;
+}
+.app:not(.dark) .ui-select-trigger.risky .ui-select-label {
+  color: #c2410c;
+}
+.ui-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 248px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 14px 36px #0006;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ui-select-menu.top {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.ui-select-menu.right {
+  right: 0;
+}
+.ui-select-menu.left {
+  left: 0;
+}
+.ui-select-header {
+  padding: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ui-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ui-select-option:hover {
+  background: #89929d1c;
+}
+.ui-select-option[aria-selected="true"] {
+  background: #89929d16;
+}
+.ui-select-option.risky {
+  position: relative;
+  margin-top: 6px;
+}
+.ui-select-option.risky::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  background: var(--line);
+}
+.ui-select-option.risky:hover {
+  background: #f59e0b1a;
+}
+.ui-select-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ui-select-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ui-select-copy small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.ui-select-option.risky .ui-select-copy strong {
+  color: #f59e0b;
+}
+.app:not(.dark) .ui-select-option.risky .ui-select-copy strong {
+  color: #c2410c;
+}
+.ui-select-option svg {
+  width: 15px;
+  height: 15px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--accent);
+}

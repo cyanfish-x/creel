@@ -5,7 +5,10 @@ import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
 import { Reply } from "./Reply";
 import { ModelPicker } from "./ModelPicker";
-import { selectModel, type Catalog } from "./models";
+import { resolveMode, selectModel, type Catalog } from "./models";
+import { Select } from "./Select";
+import { loadSettings, saveSettings, type Settings } from "./settings";
+import { SettingsDialog } from "./SettingsDialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
@@ -94,7 +97,7 @@ function relativeTime(ts?: number) {
 function atBottom(el: HTMLElement) {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
 }
-function blank(project: Project, agent: Agent): Chat {
+function blank(project: Project, agent: Agent, preferredMode?: string): Chat {
   return {
     project,
     agent,
@@ -102,6 +105,7 @@ function blank(project: Project, agent: Agent): Chat {
     turns: [],
     draft: "",
     status: "",
+    preferredMode,
   };
 }
 
@@ -199,7 +203,11 @@ function WindowControls() {
 }
 
 function App({ initial }: { initial: Project }) {
-  const [chats, setChats] = useState(() => [blank(initial, "codex")]);
+  const [settings, setSettings] = useState<Settings>(() => loadSettings());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chats, setChats] = useState(() => [
+    blank(initial, "codex", loadSettings().defaultPermissions.codex),
+  ]);
   const [active, setActive] = useState(chats[0].id);
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const [side, setSide] = useState(true);
@@ -298,9 +306,10 @@ function App({ initial }: { initial: Project }) {
         c.loading === token ? { ...c, ...values, loading: undefined } : c,
       );
     try {
-      const data =
+      const prevMode = catalog?.mode ?? current.preferredMode;
+      const raw =
         model && agent === "codex" && catalog
-          ? selectModel(catalog, model, "")
+          ? selectModel(catalog, model, "", prevMode)
           : selectModel(
               await invoke<Catalog>("models", {
                 agent,
@@ -308,7 +317,11 @@ function App({ initial }: { initial: Project }) {
                 model,
               }),
             );
-      update({ catalog: data, retryModel: undefined });
+      const data = {
+        ...raw,
+        mode: resolveMode(raw.modes, prevMode, raw.mode),
+      };
+      update({ catalog: data, preferredMode: data.mode, retryModel: undefined });
     } catch (e) {
       update({ problem: String(e), retryModel: model });
     }
@@ -553,9 +566,22 @@ function App({ initial }: { initial: Project }) {
   function openNewChat() {
     openDraft(project);
   }
+  function updateSettings(next: Settings) {
+    setSettings(next);
+    saveSettings(next);
+  }
   function openDraft(target: Project, requestedAgent?: Agent) {
     const saved = newChatDraft(chats, target);
-    const next = saved ?? (turns.length ? blank(target, requestedAgent ?? agent) : current);
+    const nextAgentForBlank = requestedAgent ?? agent;
+    const next =
+      saved ??
+      (turns.length
+        ? blank(
+            target,
+            nextAgentForBlank,
+            settings.defaultPermissions[nextAgentForBlank],
+          )
+        : current);
     if (!saved && turns.length) setChats((prev) => [next, ...prev]);
     const nextAgent = requestedAgent ?? next.agent;
     if (next.project !== target || next.agent !== nextAgent)
@@ -563,6 +589,7 @@ function App({ initial }: { initial: Project }) {
         ...c,
         project: target,
         agent: nextAgent,
+        preferredMode: c.catalog?.mode ?? c.preferredMode,
         catalog: undefined,
         loading: undefined,
         problem: "",
@@ -590,6 +617,24 @@ function App({ initial }: { initial: Project }) {
         ...c,
         catalog: { ...catalog, effort: catalog.levels[i].value },
       }));
+  }
+  function changeMode(value: string) {
+    if (catalog)
+      patch(active, (c) => ({
+        ...c,
+        preferredMode: value,
+        catalog: { ...catalog, mode: value },
+      }));
+    setMenu("");
+  }
+  function respondPermission(approvalId: string, optionId: string) {
+    return invoke<void>("respond_permission", {
+      agent,
+      project: project.id,
+      chat: active,
+      approvalId,
+      optionId,
+    });
   }
   async function submit() {
     const params = { agent, project: project.id, chat: active };
@@ -655,7 +700,11 @@ function App({ initial }: { initial: Project }) {
     try {
       await invoke("send", {
         ...params,
-        choice: { model: catalog?.model, effort: catalog?.effort },
+        choice: {
+          model: catalog?.model,
+          effort: catalog?.effort,
+          mode: catalog?.mode,
+        },
         text: draft,
         events,
       });
@@ -938,7 +987,10 @@ function App({ initial }: { initial: Project }) {
                               <Icon name={c.agent} />
                               <span className="clip">{chatTitle(c)}</span>
                               <small className="push">
-                                {c.status ||
+                                {c.status === "等待审批" ? (
+                                  <span className="waiting">等待审批</span>
+                                ) : (
+                                  c.status ||
                                   (unread ? (
                                     <span className="unread">
                                       ●{" "}
@@ -948,7 +1000,8 @@ function App({ initial }: { initial: Project }) {
                                     </span>
                                   ) : (
                                     timeText
-                                  ))}
+                                  ))
+                                )}
                               </small>
                             </button>
                           );
@@ -976,7 +1029,10 @@ function App({ initial }: { initial: Project }) {
                     <Icon name={c.agent} />
                     <span className="clip">{chatTitle(c)}</span>
                     <small className="push">
-                      {c.status ||
+                      {c.status === "等待审批" ? (
+                        <span className="waiting">等待审批</span>
+                      ) : (
+                        c.status ||
                         (unread ? (
                           <span className="unread">
                             ●{" "}
@@ -984,7 +1040,8 @@ function App({ initial }: { initial: Project }) {
                           </span>
                         ) : (
                           timeText
-                        ))}
+                        ))
+                      )}
                     </small>
                   </button>
                 );
@@ -993,7 +1050,17 @@ function App({ initial }: { initial: Project }) {
               <div className="navEmpty">无匹配对话</div>
             )}
           </nav>
-          <footer>原生会话 · 实时读取</footer>
+          <footer className="sidebar-foot">
+            <button
+              type="button"
+              className="settings-trigger"
+              title="设置"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Icon name="settings" />
+              <span>设置</span>
+            </button>
+          </footer>
         </aside>
       {side && (
         <button
@@ -1070,7 +1137,11 @@ function App({ initial }: { initial: Project }) {
                   {names[agent]}
                   <small>{t.time}</small>
                 </strong>
-                <Reply turn={t} status={i === turns.length - 1 ? status : ""} />
+                <Reply
+                  turn={t}
+                  status={i === turns.length - 1 ? status : ""}
+                  onApprove={respondPermission}
+                />
               </section>
             ))}
           </div>
@@ -1181,6 +1252,24 @@ function App({ initial }: { initial: Project }) {
                 <Icon name={agent} />
                 {names[agent]} <Icon name="down" />
               </button>
+              {native && catalog?.modes && catalog.modes.length > 0 && (
+                <Select
+                  label="权限模式"
+                  header={`应如何批准 ${names[agent]} 操作？`}
+                  variant="ghost"
+                  placement="top"
+                  align="left"
+                  minWidth={0}
+                  value={catalog.mode ?? catalog.modes[0].value}
+                  options={catalog.modes.map((m) => ({
+                    value: m.value,
+                    label: m.name ?? m.value,
+                    description: m.description,
+                    tone: m.tone,
+                  }))}
+                  onChange={changeMode}
+                />
+              )}
               <ModelPicker
                 chat={current}
                 native={native}
@@ -1209,7 +1298,9 @@ function App({ initial }: { initial: Project }) {
                 ? catalog
                   ? "切换失败，保留原模型"
                   : "模型读取失败，将使用 CLI 默认值"
-                : "权限请求默认拒绝"
+                : status === "等待审批"
+                  ? "等待处理权限请求"
+                  : "未知权限请求默认拒绝"
               : "请在 Creel 桌面端发送消息"}
             <span className="push">Shift + Enter 换行</span>
           </footer>
@@ -1313,6 +1404,12 @@ function App({ initial }: { initial: Project }) {
           )}
         </div>
       </dialog>
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        onChange={updateSettings}
+      />
     </div>
   );
 }

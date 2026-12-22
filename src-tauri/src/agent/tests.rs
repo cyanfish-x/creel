@@ -16,10 +16,22 @@ fn replay_and_delta_types() {
 fn native_ids_and_permissions() {
     let cwd = Path::new("demo");
     assert_eq!(
-        session(true, cwd, &Some("x".into()))["method"],
+        session(true, cwd, &Some("x".into()), None)["method"],
         "session/load"
     );
-    assert_eq!(session(false, cwd, &None)["params"]["sandbox"], "read-only");
+    assert_eq!(session(false, cwd, &None, None)["params"]["sandbox"], "read-only");
+    assert_eq!(
+        session(false, cwd, &None, Some("on-request"))["params"]["sandbox"],
+        "workspace-write"
+    );
+    assert_eq!(
+        session(false, cwd, &None, Some("auto"))["params"]["approvalsReviewer"],
+        "auto_review"
+    );
+    assert_eq!(
+        session(false, cwd, &None, Some("full"))["params"]["sandbox"],
+        "danger-full-access"
+    );
     assert_eq!(
         deny(&json!({"id":7,"method":"session/request_permission"}))["result"]["outcome"]
             ["outcome"],
@@ -51,6 +63,7 @@ async fn agy_resume_filters_history_and_refuses_permission() {
     let mut output = Vec::new();
     let events = RefCell::new(Vec::new());
     let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
     let mut native = Some("saved".to_string());
     exchange(
         "agy",
@@ -58,6 +71,7 @@ async fn agy_resume_filters_history_and_refuses_permission() {
         &mut native,
         ("继续", &Value::Null),
         rx,
+        arx,
         |event| {
             events.borrow_mut().push(event);
             Ok(())
@@ -101,6 +115,7 @@ async fn codex_stop_waits_for_started() {
     let (incoming, mut outgoing) = tokio::io::split(server);
     let mut lines = BufReader::new(incoming).lines();
     let (tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
     let mut native = None;
     let choice = json!({"model":"demo-model","effort":"low"});
     let task = exchange(
@@ -109,6 +124,7 @@ async fn codex_stop_waits_for_started() {
         &mut native,
         ("hello", &choice),
         rx,
+        arx,
         |_| Ok(()),
         (writer, reader),
     );
@@ -200,6 +216,7 @@ async fn broken_stream_never_reports_success() {
         ),
     ] {
         let (_tx, rx) = oneshot::channel();
+        let (_atx, arx) = mpsc::channel(4);
         let mut native = Some("original".to_string());
         let error = exchange(
             "codex",
@@ -207,6 +224,7 @@ async fn broken_stream_never_reports_success() {
             &mut native,
             ("hello", &Value::Null),
             rx,
+            arx,
             |event| panic!("意外事件 {event}"),
             (Vec::new(), input.as_bytes()),
         )
@@ -248,12 +266,14 @@ async fn agy_applies_model_before_effort_and_requires_confirmation() {
             .join("\n");
         let mut output = Vec::new();
         let (_tx, rx) = oneshot::channel();
+        let (_atx, arx) = mpsc::channel(4);
         let result = exchange(
             "agy",
             Path::new("demo"),
             &mut None,
             ("q", &json!({"model":"next","effort":"low"})),
             rx,
+            arx,
             |_| Ok(()),
             (&mut output, input.as_bytes()),
         )
@@ -422,6 +442,7 @@ fn history_load_codex_and_agy_replay() {
 #[tokio::test]
 async fn codex_active_writer_error_is_localized() {
     let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
     let mut native = Some("locked".to_string());
     let err = exchange(
         "codex",
@@ -429,6 +450,7 @@ async fn codex_active_writer_error_is_localized() {
         &mut native,
         ("hello", &Value::Null),
         rx,
+        arx,
         |_| Ok(()),
         (
             Vec::new(),
@@ -477,16 +499,27 @@ fn history_search_codex_and_agy_cache() {
 
 #[test]
 fn agy_dual_directory_spawn_and_merge() {
-    assert_eq!(spawn_args(true, None), vec!["acp"]);
+    assert_eq!(spawn_args(true, None, false), vec!["acp"]);
     assert_eq!(
-        spawn_args(true, Some(AGY_APP_DIR)),
+        spawn_args(true, Some(AGY_APP_DIR), false),
         vec!["acp", "--app-data-dir", "antigravity"]
     );
     assert_eq!(
-        spawn_args(true, Some(AGY_CLI_DIR)),
-        vec!["acp", "--app-data-dir", "antigravity-cli"]
+        spawn_args(true, Some(AGY_CLI_DIR), true),
+        vec![
+            "acp",
+            "--app-data-dir",
+            "antigravity-cli",
+            "--dangerously-skip-permissions"
+        ]
     );
-    assert_eq!(spawn_args(false, Some(AGY_APP_DIR)), vec!["app-server", "--stdio"]);
+    assert_eq!(
+        spawn_args(false, Some(AGY_APP_DIR), true),
+        vec!["app-server", "--stdio"]
+    );
+    assert!(!approval::agy_skip_permissions(None));
+    assert!(!approval::agy_skip_permissions(Some("ask")));
+    assert!(approval::agy_skip_permissions(Some("turbo")));
 
     let cli = history::parse_agy_list_with_source(
         &json!({
@@ -515,4 +548,124 @@ fn agy_dual_directory_spawn_and_merge() {
     assert_eq!(merged[1]["appDataDir"], AGY_APP_DIR);
     assert_eq!(merged[2]["nativeId"], "cli-only");
     assert_eq!(merged[2]["appDataDir"], AGY_CLI_DIR);
+}
+
+#[test]
+fn approval_parsing_and_whitelist() {
+    let agy_req = json!({
+        "id": "p1",
+        "method": "session/request_permission",
+        "params": {
+            "toolCall": {
+                "title": "运行 git status",
+                "kind": "execute",
+                "rawInput": {"CommandLine": "git status"}
+            },
+            "options": [
+                {"optionId": "allow_once_id", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "reject_once_id", "name": "Reject", "kind": "reject_once"}
+            ]
+        }
+    });
+    let (ui, entry) = approval::parse_request(&agy_req, "a1").unwrap();
+    assert_eq!(ui["id"], "a1");
+    assert_eq!(ui["title"], "运行 git status");
+    assert_eq!(ui["detail"], "git status");
+    assert!(entry.build_reply("forged").is_none());
+    let (reply, outcome, label) = entry.build_reply("allow_once_id").unwrap();
+    assert_eq!(outcome, "allowed");
+    assert_eq!(label, "允许一次");
+    assert_eq!(
+        reply,
+        json!({"id":"p1","result":{"outcome":{"outcome":"selected","optionId":"allow_once_id"}}})
+    );
+
+    let codex_req = json!({
+        "id": 99,
+        "method": "item/commandExecution/requestApproval",
+        "params": {"command": "git diff --stat", "cwd": "D:\\creel"}
+    });
+    let (ui, entry) = approval::parse_request(&codex_req, "a2").unwrap();
+    assert_eq!(ui["detail"], "git diff --stat");
+    let (reply, outcome, _) = entry.build_reply("decline").unwrap();
+    assert_eq!(outcome, "denied");
+    assert_eq!(reply, json!({"id":99,"result":{"decision":"decline"}}));
+    assert!(approval::parse_request(&json!({"id": 1, "method": "unknown"}), "a3").is_none());
+}
+
+#[tokio::test]
+async fn interactive_approvals_are_non_blocking_and_resolve_out_of_order() {
+    let (client, server) = duplex(8192);
+    let (reader, writer) = tokio::io::split(client);
+    let (incoming, mut outgoing) = tokio::io::split(server);
+    let mut lines = BufReader::new(incoming).lines();
+    let (_tx, rx) = oneshot::channel();
+    let (atx, arx) = mpsc::channel(8);
+    let events = RefCell::new(Vec::new());
+    let mut native = None;
+    let choice = json!({"mode": "on-request"});
+    let task = exchange(
+        "codex",
+        Path::new("demo"),
+        &mut native,
+        ("check", &choice),
+        rx,
+        arx,
+        |event| {
+            events.borrow_mut().push(event);
+            Ok(())
+        },
+        (writer, reader),
+    );
+    tokio::pin!(task);
+    macro_rules! drain {
+        () => {
+            tokio::select! {
+                biased;
+                result = &mut task => panic!("协议提前结束 {result:?}"),
+                _ = std::future::ready(()) => {}
+            }
+        };
+    }
+    macro_rules! read_req {
+        () => {{
+            let line = tokio::select! {
+                biased;
+                line = lines.next_line() => line.unwrap().expect("管道提前关闭"),
+                _ = std::future::ready(()) => panic!("缺少请求"),
+            };
+            serde_json::from_str::<Value>(&line).unwrap()
+        }};
+    }
+    write(&mut outgoing, json!({"id":1,"result":{}})).await.unwrap();
+    write(&mut outgoing, json!({"id":2,"result":{"thread":{"id":"t1"}}})).await.unwrap();
+    drain!();
+    assert_eq!(read_req!()["method"], "initialize");
+    assert_eq!(read_req!()["method"], "initialized");
+    let start = read_req!();
+    assert_eq!(start["params"]["sandbox"], "workspace-write");
+    assert_eq!(read_req!()["method"], "turn/start");
+
+    write(&mut outgoing, json!({"method":"turn/started","params":{"turn":{"id":"u1"}}})).await.unwrap();
+    write(&mut outgoing, json!({"id":10,"method":"item/commandExecution/requestApproval","params":{"command":"cmd1"}})).await.unwrap();
+    write(&mut outgoing, json!({"id":11,"method":"item/commandExecution/requestApproval","params":{"command":"cmd2"}})).await.unwrap();
+    drain!();
+
+    // 乱序回复：先拒绝第二个，再接受第一个；同时伪造 option_id 必须被忽略。
+    atx.send(("a2".into(), "forged".into())).await.unwrap();
+    atx.send(("a2".into(), "decline".into())).await.unwrap();
+    atx.send(("a1".into(), "accept".into())).await.unwrap();
+    drain!();
+    assert_eq!(read_req!(), json!({"jsonrpc":"2.0","id":11,"result":{"decision":"decline"}}));
+    assert_eq!(read_req!(), json!({"jsonrpc":"2.0","id":10,"result":{"decision":"accept"}}));
+
+    write(&mut outgoing, json!({"method":"turn/completed","params":{"turn":{"id":"u1","status":"completed"}}})).await.unwrap();
+    outgoing.shutdown().await.unwrap();
+    task.await.unwrap();
+
+    let evs = events.borrow().clone();
+    assert!(evs.iter().any(|e| e["approval"]["id"] == "a1"));
+    assert!(evs.iter().any(|e| e["approval"]["id"] == "a2"));
+    assert!(evs.iter().any(|e| e["approvalResolved"]["id"] == "a2" && e["approvalResolved"]["outcome"] == "denied"));
+    assert!(evs.iter().any(|e| e["approvalResolved"]["id"] == "a1" && e["approvalResolved"]["outcome"] == "allowed"));
 }

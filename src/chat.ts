@@ -1,5 +1,26 @@
 export type Agent = "codex" | "agy";
 export type Project = { id: number; path: string };
+export type ApprovalOption = {
+  id: string;
+  label: string;
+  scope?: "once" | "session" | string;
+  tone?: "allow" | "deny" | string;
+};
+export type Approval = {
+  id: string;
+  kind?: string;
+  title: string;
+  detail?: string;
+  cwd?: string;
+  options: ApprovalOption[];
+  outcome?: "allowed" | "denied" | "cancelled" | "expired" | string;
+  selectedLabel?: string;
+};
+export type ApprovalResolved = {
+  id: string;
+  outcome: string;
+  label: string;
+};
 export type Activity = {
   id?: string;
   kind?: string;
@@ -11,6 +32,7 @@ export type Activity = {
   label?: string;
   detail?: string;
   status?: string;
+  approval?: Approval;
 };
 export type Turn = {
   started?: number;
@@ -38,6 +60,7 @@ export type Chat = {
   loadingHistory?: boolean;
   historyError?: string;
   catalog?: import("./models").Catalog;
+  preferredMode?: string;
   loading?: string;
   retryModel?: string;
   problem?: string;
@@ -69,6 +92,8 @@ export type Event = {
   delta?: string;
   notice?: string;
   activity?: Activity;
+  approval?: Approval;
+  approvalResolved?: ApprovalResolved;
   boundary?: boolean;
 };
 
@@ -169,10 +194,52 @@ export function receive(
       notice = [notice, event.error].filter(Boolean).join(" · ");
     for (const [i, b] of blocks.entries())
       if (typeof b !== "string" && running(b))
-        blocks[i] = {
-          ...b,
-          status: outcome === "已停止" ? "stopped" : "unknown",
-        };
+        blocks[i] =
+          b.kind === "approval" && b.approval
+            ? {
+                ...b,
+                status: outcome === "已停止" ? "cancelled" : "expired",
+                approval: {
+                  ...b.approval,
+                  outcome: outcome === "已停止" ? "cancelled" : "expired",
+                  selectedLabel: outcome === "已停止" ? "已取消" : "已结束",
+                },
+              }
+            : {
+                ...b,
+                status: outcome === "已停止" ? "stopped" : "unknown",
+              };
+  } else if (event.approval) {
+    const a = event.approval;
+    blocks.push({
+      id: `approval:${a.id}`,
+      kind: "approval",
+      label: a.title,
+      detail: a.detail,
+      status: "pending",
+      approval: a,
+    });
+    phase = "等待审批";
+  } else if (event.approvalResolved) {
+    const r = event.approvalResolved;
+    const key = `approval:${r.id}`;
+    const i = blocks.findIndex((b) => typeof b !== "string" && b.id === key);
+    if (i >= 0) {
+      const prev = blocks[i] as Activity;
+      blocks[i] = {
+        ...prev,
+        status: r.outcome,
+        approval: prev.approval
+          ? { ...prev.approval, outcome: r.outcome, selectedLabel: r.label }
+          : undefined,
+      };
+    }
+    if (!notice && r.outcome === "denied") notice = "权限请求已拒绝";
+    phase = blocks.some(
+      (b) => typeof b !== "string" && b.kind === "approval" && running(b),
+    )
+      ? "等待审批"
+      : "生成中";
   } else if (event.notice === "生成中") {
     if (chat.status === "连接中") phase = "生成中";
   } else if (event.activity) {
@@ -223,6 +290,13 @@ export function receive(
   if (event.notice && event.notice !== "生成中" && event.phase !== "重试中")
     notice = event.notice;
   if (
+    phase === "生成中" &&
+    blocks.some(
+      (b) => typeof b !== "string" && b.kind === "approval" && running(b),
+    )
+  )
+    phase = "等待审批";
+  else if (
     phase === "生成中" &&
     blocks.some((b) => typeof b !== "string" && running(b))
   )

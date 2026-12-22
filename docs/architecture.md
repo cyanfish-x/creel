@@ -12,12 +12,12 @@
 - Rust 持有目录表、原生会话映射与停止信号。每个活动轮次独立启动一个 CLI 客户端，完成后关闭管道，下一轮用原生 ID 恢复。这样没有长期空闲的客户端，但增加续聊启动时间和历史回放成本。原生守护进程另计。只有验证多会话目录隔离、请求路由和取消语义后再考虑共享长连接。
 - [适配器](../src-tauri/src/agent.rs)只在发出本轮提示后转发正文，避免 Agy 加载历史时重复显示。停止意图等待 Codex 的 turn/started，再用其原生轮次 ID 请求中断。拒绝审批时单独保留提示，不能把正常结束当作操作获准。原生工具是否自动执行取决于 CLI 策略。思考事件只触发状态，不转发思考正文。工具 ID 只在本轮内有效，终态没有工具结果时标记未确认或已停止。单项输出超过 65536 个 UTF-16 码元时仅保留尾部并提示截断。
 - [原生历史适配器](../src-tauri/src/agent/history.rs)把两家 CLI 作为会话列表与历史的唯一信源，不复制落盘聊天正文。`list_sessions` 并行拉取 Codex `thread/list` 与 Agy `session/list`，归一化为统一的 `SessionSummary` 并按规范化目录注册项目 ID；`load_session` 统一输出 `Turn[]`，其中 Codex 走只读 `thread/read(includeTurns: true)`（避免写锁冲突），Agy 走 `session/load` 并在 Rust 侧把 `session/update` 回放聚合成轮次。`search_sessions` 中 Codex 调原生 `thread/search`（含 `experimentalApi: true`），Agy 在内存懒缓存 `session/load` 正文后生成匹配摘要。续聊时若 Codex `thread/resume` 返回 `already has an active writer`，转化为只读占用提示。
-- 外壳布局按平台分治（[tauri.windows.conf.json](../src-tauri/tauri.windows.conf.json) 无边框自绘 `— □ ×`，[tauri.macos.conf.json](../src-tauri/tauri.macos.conf.json) `Overlay` 原生交通灯并预留左侧安全区）。全局滚动条与轻量表单/`<dialog>` 底座重置集中在 [style.css](../src/style.css)，局部禁止写 `scrollbar-width` 以免 WebView2 禁用 `::-webkit-scrollbar`。
+- 窗口尺寸与居中只在 [tauri.conf.json](../src-tauri/tauri.conf.json) 维护一份（`create: false`），避免 Tauri 2 平台配置数组整块覆盖导致退回默认尺寸；平台外壳差异在 [main.rs](../src-tauri/src/main.rs) 的 `.setup()` 中通过 `WebviewWindowBuilder::from_config` 统一注入（Windows 无边框自绘 `— □ ×` 并开阴影，macOS `Overlay` 原生交通灯并隐藏标题）。全局滚动条与轻量表单/`<dialog>` 底座重置集中在 [style.css](../src/style.css)，局部禁止写 `scrollbar-width` 以免 WebView2 禁用 `::-webkit-scrollbar`。
 - Windows x64 在 PATH 目录查原生 exe 和 Codex npm 包内的供应商二进制，Agy 还检查本地应用数据目录。新目录由本机选择器授予（或由受信任的原生 CLI 列表返回后在 Rust 侧登记），前端只传数字项目 ID，不传任意外部程序或命令行。升级 npm 包布局后需复查发现逻辑。
 
 ## 后续设计目标（未全部实现）
 
-- TODO(settings): 本地偏好持久化（已打开项目列表、布局状态、未发送草稿、默认模型/档位等）暂不实现，计划后续单独增加设置按钮与设置面板统一管理。当前仅主题沿用 `localStorage`。
+- TODO(settings): 默认权限已通过 [settings.ts](../src/settings.ts) 与 [SettingsDialog.tsx](../src/SettingsDialog.tsx) 持久化到 `localStorage`（`creel.settings.v1`），主题沿用 `localStorage`。已打开项目列表、布局状态、未发送草稿和默认模型/档位暂未落盘，后续继续在设置面板内扩展。
 - 断线时清除旧连接的审批句柄，忽略迟到事件，禁止自动重发。活动任务退出前提示用户，不能承诺关机后继续。
 - 输入区展示最近确认的模型与档位。Codex 在新轮提交前校验选项组合。Agy 先改模型，从回执重建可选档位，再提交有效强度。模型切换成功但强度失败时显示原生实际值。生成中的修改排到下轮，不能改写历史。缺少能力时隐藏对应控件。
 

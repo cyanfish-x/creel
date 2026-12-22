@@ -6,13 +6,14 @@ mod git;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 use tauri::{ipc::Channel, State};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 #[derive(Default)]
 struct Session {
     busy: bool,
     native: Option<String>,
     stop: Option<oneshot::Sender<()>>,
+    approval: Option<mpsc::Sender<(String, String)>>,
 }
 
 #[derive(Default)]
@@ -208,6 +209,27 @@ fn stop(state: State<Shared>, project: usize, agent: String, chat: String) {
 }
 
 #[tauri::command]
+fn respond_permission(
+    state: State<Shared>,
+    project: usize,
+    agent: String,
+    chat: String,
+    approval_id: String,
+    option_id: String,
+) -> Result<(), String> {
+    let tx = state
+        .lock()
+        .unwrap()
+        .sessions
+        .get(&(project, agent, chat))
+        .and_then(|s| s.approval.clone());
+    if let Some(tx) = tx {
+        let _ = tx.try_send((approval_id, option_id));
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn theme(window: tauri::Window, dark: bool) -> Result<(), String> {
     window
         .set_theme(Some(if dark {
@@ -247,6 +269,7 @@ async fn send(
 ) -> Result<(), String> {
     let key = (project, agent.clone(), chat);
     let (tx, rx) = oneshot::channel();
+    let (atx, arx) = mpsc::channel(32);
     let (cwd, mut id, app_data_dir) = {
         let mut store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
@@ -256,6 +279,7 @@ async fn send(
         }
         session.busy = true;
         session.stop = Some(tx);
+        session.approval = Some(atx);
         let native = session.native.clone();
         let dir = if agent == "agy" {
             native
@@ -273,6 +297,7 @@ async fn send(
         app_data_dir.as_deref(),
         (&text, &choice),
         rx,
+        arx,
         |event| events.send(event).map_err(|e| e.to_string()),
     )
     .await;
@@ -289,6 +314,7 @@ async fn send(
     session.native = id;
     session.busy = false;
     session.stop = None;
+    session.approval = None;
     drop(store);
     // 终态与增量走同一有序通道，避免大输出晚于命令返回。
     events
@@ -302,6 +328,18 @@ fn main() {
         folder.pop();
     }
     tauri::Builder::default()
+        .setup(|app| {
+            let config = &app.config().app.windows[0];
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+            #[cfg(target_os = "windows")]
+            let builder = builder.decorations(false).shadow(true);
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
+            builder.build()?;
+            Ok(())
+        })
         .manage(Mutex::new(Store {
             folders: vec![folder],
             ..Store::default()
@@ -317,7 +355,8 @@ fn main() {
             load_session,
             pick_folder,
             send,
-            stop
+            stop,
+            respond_permission
         ])
         .run(tauri::generate_context!())
         .expect("Creel 启动失败");

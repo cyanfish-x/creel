@@ -476,7 +476,7 @@ fn config_value(result: &Value, key: &str) -> Option<String> {
 }
 
 async fn list_agy_dir(cwd: &Path, app_data_dir: &str) -> Result<Vec<Value>> {
-    let mut child = spawn("agy", cwd, Some(app_data_dir))?;
+    let mut child = spawn("agy", cwd, Some(app_data_dir), false)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {
@@ -520,7 +520,7 @@ pub async fn list(name: &str, cwd: &Path) -> Result<Vec<Value>> {
         }
         return Ok(merge_agy_lists(batches));
     }
-    let mut child = spawn(name, cwd, None)?;
+    let mut child = spawn(name, cwd, None, false)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {
@@ -548,7 +548,7 @@ pub async fn load(
     native_id: &str,
     app_data_dir: Option<&str>,
 ) -> Result<Value> {
-    let mut child = spawn(name, cwd, app_data_dir)?;
+    let mut child = spawn(name, cwd, app_data_dir, false)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let agy = name == "agy";
@@ -584,7 +584,7 @@ pub async fn load(
 }
 
 pub async fn search_codex(cwd: &Path, term: &str) -> Result<Vec<Value>> {
-    let mut child = spawn("codex", cwd, None)?;
+    let mut child = spawn("codex", cwd, None, false)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let init = json!({
@@ -622,7 +622,7 @@ async fn cache_agy_texts_dir(
     if sessions.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut child = spawn("agy", cwd, Some(app_data_dir))?;
+    let mut child = spawn("agy", cwd, Some(app_data_dir), false)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {

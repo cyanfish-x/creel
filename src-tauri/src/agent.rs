@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     env,
     path::{Path, PathBuf},
     process::Stdio,
@@ -8,7 +9,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::Command,
-    sync::oneshot,
+    sync::{mpsc, oneshot},
     time::timeout,
 };
 
@@ -46,7 +47,7 @@ async fn write(stdin: &mut (impl AsyncWrite + Unpin), mut msg: Value) -> Result<
     stdin.write_all(&bytes).await.map_err(|e| e.to_string())
 }
 
-fn session(agy: bool, cwd: &Path, old: &Option<String>) -> Value {
+fn session(agy: bool, cwd: &Path, old: &Option<String>, mode: Option<&str>) -> Value {
     let (method, mut params) = if agy {
         (
             if old.is_some() {
@@ -57,13 +58,14 @@ fn session(agy: bool, cwd: &Path, old: &Option<String>) -> Value {
             json!({"cwd":cwd,"mcpServers":[]}),
         )
     } else {
+        let (sandbox, approval_policy, reviewer) = approval::codex_mode_params(mode);
         (
             if old.is_some() {
                 "thread/resume"
             } else {
                 "thread/start"
             },
-            json!({"cwd":cwd,"sandbox":"read-only","approvalPolicy":"on-request"}),
+            json!({"cwd":cwd,"sandbox":sandbox,"approvalPolicy":approval_policy,"approvalsReviewer":reviewer}),
         )
     };
     if let Some(id) = old {
@@ -72,31 +74,10 @@ fn session(agy: bool, cwd: &Path, old: &Option<String>) -> Value {
     json!({"id":2,"method":method,"params":params})
 }
 
-fn deny(msg: &Value) -> Value {
-    let id = &msg["id"];
-    match msg["method"].as_str().unwrap_or_default() {
-        "session/request_permission" => {
-            json!({"id":id,"result":{"outcome":{"outcome":"cancelled"}}})
-        }
-        "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-            json!({"id":id,"result":{"decision":"decline"}})
-        }
-        _ => json!({"id":id,"error":{"code":-32601,"message":"Unsupported client request"}}),
-    }
-}
-
-fn delta(msg: &Value) -> Option<&str> {
-    match msg["method"].as_str()? {
-        "item/agentMessage/delta" => msg["params"]["delta"].as_str(),
-        "session/update" if msg["params"]["update"]["sessionUpdate"] == "agent_message_chunk" => {
-            msg["params"]["update"]["content"]["text"].as_str()
-        }
-        _ => None,
-    }
-}
-
+mod approval;
 mod history;
 mod models;
+use approval::deny;
 pub use history::{cache_agy_texts, list, load, search_agy_cache, search_codex};
 pub use models::catalog;
 
@@ -113,12 +94,19 @@ fn initialize(agy: bool) -> Value {
 pub const AGY_CLI_DIR: &str = "antigravity-cli";
 pub const AGY_APP_DIR: &str = "antigravity";
 
-fn spawn_args<'a>(agy: bool, app_data_dir: Option<&'a str>) -> Vec<&'a str> {
+fn spawn_args<'a>(
+    agy: bool,
+    app_data_dir: Option<&'a str>,
+    skip_permissions: bool,
+) -> Vec<&'a str> {
     if agy {
         let mut args = vec!["acp"];
         if let Some(dir) = app_data_dir {
             args.push("--app-data-dir");
             args.push(dir);
+        }
+        if skip_permissions {
+            args.push("--dangerously-skip-permissions");
         }
         args
     } else {
@@ -126,7 +114,12 @@ fn spawn_args<'a>(agy: bool, app_data_dir: Option<&'a str>) -> Vec<&'a str> {
     }
 }
 
-fn spawn(name: &str, cwd: &Path, app_data_dir: Option<&str>) -> Result<tokio::process::Child> {
+fn spawn(
+    name: &str,
+    cwd: &Path,
+    app_data_dir: Option<&str>,
+    skip_permissions: bool,
+) -> Result<tokio::process::Child> {
     let agy = match name {
         "agy" => true,
         "codex" => false,
@@ -136,7 +129,7 @@ fn spawn(name: &str, cwd: &Path, app_data_dir: Option<&str>) -> Result<tokio::pr
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let child = cmd
-        .args(spawn_args(agy, app_data_dir))
+        .args(spawn_args(agy, app_data_dir, skip_permissions))
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -147,6 +140,16 @@ fn spawn(name: &str, cwd: &Path, app_data_dir: Option<&str>) -> Result<tokio::pr
     Ok(child)
 }
 
+fn delta(msg: &Value) -> Option<&str> {
+    match msg["method"].as_str()? {
+        "item/agentMessage/delta" => msg["params"]["delta"].as_str(),
+        "session/update" if msg["params"]["update"]["sessionUpdate"] == "agent_message_chunk" => {
+            msg["params"]["update"]["content"]["text"].as_str()
+        }
+        _ => None,
+    }
+}
+
 pub async fn run(
     name: &str,
     cwd: &Path,
@@ -154,11 +157,13 @@ pub async fn run(
     app_data_dir: Option<&str>,
     prompt: (&str, &Value),
     stop: oneshot::Receiver<()>,
+    approvals: mpsc::Receiver<(String, String)>,
     emit: impl Fn(Value) -> Result<()>,
 ) -> Result<()> {
-    let mut child = spawn(name, cwd, app_data_dir)?;
+    let skip_permissions = name == "agy" && approval::agy_skip_permissions(prompt.1["mode"].as_str());
+    let mut child = spawn(name, cwd, app_data_dir, skip_permissions)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    let outcome = exchange(name, cwd, native, prompt, stop, emit, pipes).await;
+    let outcome = exchange(name, cwd, native, prompt, stop, approvals, emit, pipes).await;
     if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
@@ -171,6 +176,7 @@ async fn exchange(
     native: &mut Option<String>,
     prompt: (&str, &Value),
     stop: oneshot::Receiver<()>,
+    mut approvals: mpsc::Receiver<(String, String)>,
     emit: impl Fn(Value) -> Result<()>,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<()> {
@@ -184,131 +190,184 @@ async fn exchange(
     let mut stop = stop;
     let mut interrupted = false;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        let next = tokio::select! {
+    let mut pending: HashMap<String, approval::PendingApproval> = HashMap::new();
+    let mut approvals_closed = false;
+    let mut next_approval = 0u64;
+    let outcome = loop {
+        enum Tick {
+            Line(std::io::Result<Option<String>>),
+            Approval(Option<(String, String)>),
+            None,
+        }
+        let tick = tokio::select! {
             _=&mut stop,if !stopping=>{
                 stopping=true;
                 if !sent{break Err("已停止".into())}
+                for (aid, entry) in pending.drain() {
+                    let _ = write(&mut input, entry.build_cancel()).await;
+                    let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"已取消"}}));
+                }
                 deadline=tokio::time::Instant::now()+Duration::from_secs(12);
-                None
+                Tick::None
             }
             _=tokio::time::sleep_until(deadline),if !sent||stopping=>{
                 break Err(if stopping{"未确认停止，请检查原生会话"}else{"连接超时，请检查 CLI 登录状态"}.into())
             }
-            line=lines.next_line()=>Some(line),
+            reply = approvals.recv(), if !pending.is_empty() && !approvals_closed => Tick::Approval(reply),
+            line=lines.next_line()=>Tick::Line(line),
         };
-        if let Some(line) = next {
-            let Some(line) = line.map_err(|e| e.to_string())? else {
-                break Err(format!("{name} 已断开，请检查 CLI 版本和登录状态"));
-            };
-            let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI 返回无效 JSON")?;
-            let method = msg["method"].as_str().unwrap_or_default();
-            if !method.is_empty() && msg.get("id").is_some() {
-                write(&mut input, deny(&msg)).await?;
-                if sent {
-                    emit(json!({"activity":{"label":"权限请求已拒绝","detail":method}}))?;
-                }
-                continue;
-            }
-            if let Some(e) = msg["error"]["message"].as_str() {
-                if e.contains("already has an active writer") {
-                    break Err("该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续".into());
-                }
-                break Err(e.to_owned());
-            }
-            let result = &msg["result"];
-            match msg["id"].as_u64() {
-                Some(1) => {
-                    if !agy {
-                        write(&mut input, json!({"method":"initialized"})).await?;
-                    }
-                    write(&mut input, session(agy, cwd, native)).await?;
-                }
-                Some(2) => {
-                    let id = if agy {
-                        &result["sessionId"]
+        match tick {
+            Tick::Approval(Some((aid, option_id))) => {
+                if let Some(entry) = pending.remove(&aid) {
+                    if let Some((reply, outcome, label)) = entry.build_reply(&option_id) {
+                        write(&mut input, reply).await?;
+                        emit(json!({"approvalResolved":{"id":aid,"outcome":outcome,"label":label}}))?;
                     } else {
-                        &result["thread"]["id"]
-                    };
-                    let id = id.as_str().ok_or("缺少原生会话 ID")?;
-                    *native = Some(id.to_owned());
-                    if agy {
-                        tokio::select! {
-                            _=&mut stop=>break Err("已停止".into()),
-                            res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"配置超时")??,
-                        }
-                    }
-                    let part = json!([{"type":"text","text":text}]);
-                    let mut req = if agy {
-                        json!({"id":3,"method":"session/prompt","params":{"sessionId":id,"prompt":part}})
-                    } else {
-                        json!({"id":3,"method":"turn/start","params":{"threadId":id,"input":part}})
-                    };
-                    if !agy {
-                        for field in ["model", "effort"] {
-                            if let Some(value) = choice[field].as_str() {
-                                req["params"][field] = json!(value);
-                            }
-                        }
-                    }
-                    write(&mut input, req).await?;
-                    sent = true;
-                    emit(json!({"notice":"生成中"}))?;
-                }
-                Some(3) if agy => {
-                    break match result["stopReason"].as_str() {
-                        Some("end_turn") => Ok(()),
-                        Some("cancelled") => Err("已停止".into()),
-                        _ => Err(format!("生成结束 · {}", result["stopReason"])),
+                        pending.insert(aid, entry);
                     }
                 }
-                _ if sent => {
-                    let p = &msg["params"];
-                    if p["threadId"]
-                        .as_str()
-                        .or(p["sessionId"].as_str())
-                        .is_some_and(|id| Some(id) != native.as_deref())
-                    {
-                        continue;
-                    }
-                    if let (Some(active), Some(incoming)) = (
-                        turn.as_deref(),
-                        p["turnId"].as_str().or(p["turn"]["id"].as_str()),
-                    ) {
-                        if active != incoming {
+            }
+            Tick::Approval(None) => {
+                approvals_closed = true;
+            }
+            Tick::Line(line) => {
+                let Some(line) = line.map_err(|e| e.to_string())? else {
+                    break Err(format!("{name} 已断开，请检查 CLI 版本和登录状态"));
+                };
+                let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI 返回无效 JSON")?;
+                let method = msg["method"].as_str().unwrap_or_default();
+                if !method.is_empty() && msg.get("id").is_some() {
+                    if sent && !stopping {
+                        let aid = format!("a{}", {
+                            next_approval += 1;
+                            next_approval
+                        });
+                        if let Some((event, entry)) = approval::parse_request(&msg, &aid) {
+                            pending.insert(aid, entry);
+                            emit(json!({"approval": event}))?;
                             continue;
                         }
                     }
-                    if let Some(event) = activity(&msg) {
-                        emit(event)?;
+                    write(&mut input, deny(&msg)).await?;
+                    if sent {
+                        emit(json!({"activity":{"label":"权限请求已拒绝","detail":method}}))?;
                     }
-                    if let Some(s) = delta(&msg) {
-                        let mut e = json!({"delta":s});
-                        if !agy {
-                            e["messageId"] = p["itemId"].clone();
-                        }
-                        emit(e)?;
-                    }
-                    match method {
-                        "turn/started" => {
-                            turn = msg["params"]["turn"]["id"].as_str().map(str::to_owned)
-                        }
-                        "turn/completed" => {
-                            let t = &msg["params"]["turn"];
-                            break match t["status"].as_str() {
-                                Some("completed") => Ok(()),
-                                Some("interrupted") => Err("已停止".into()),
-                                _ => Err(t["error"]["message"]
-                                    .as_str()
-                                    .unwrap_or("生成失败")
-                                    .to_owned()),
-                            };
-                        }
-                        _ => {}
-                    }
+                    continue;
                 }
-                _ => {}
+                if let Some(e) = msg["error"]["message"].as_str() {
+                    if e.contains("already has an active writer") {
+                        break Err("该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续".into());
+                    }
+                    break Err(e.to_owned());
+                }
+                let result = &msg["result"];
+                match msg["id"].as_u64() {
+                    Some(1) => {
+                        if !agy {
+                            write(&mut input, json!({"method":"initialized"})).await?;
+                        }
+                        write(&mut input, session(agy, cwd, native, choice["mode"].as_str())).await?;
+                    }
+                    Some(2) => {
+                        let id = if agy {
+                            &result["sessionId"]
+                        } else {
+                            &result["thread"]["id"]
+                        };
+                        let id = id.as_str().ok_or("缺少原生会话 ID")?;
+                        *native = Some(id.to_owned());
+                        if agy {
+                            tokio::select! {
+                                _=&mut stop=>break Err("已停止".into()),
+                                res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"配置超时")??,
+                            }
+                        }
+                        let part = json!([{"type":"text","text":text}]);
+                        let mut req = if agy {
+                            json!({"id":3,"method":"session/prompt","params":{"sessionId":id,"prompt":part}})
+                        } else {
+                            json!({"id":3,"method":"turn/start","params":{"threadId":id,"input":part}})
+                        };
+                        if !agy {
+                            for field in ["model", "effort"] {
+                                if let Some(value) = choice[field].as_str() {
+                                    req["params"][field] = json!(value);
+                                }
+                            }
+                        }
+                        write(&mut input, req).await?;
+                        sent = true;
+                        emit(json!({"notice":"生成中"}))?;
+                    }
+                    Some(3) if agy => {
+                        break match result["stopReason"].as_str() {
+                            Some("end_turn") => Ok(()),
+                            Some("cancelled") => Err("已停止".into()),
+                            _ => Err(format!("生成结束 · {}", result["stopReason"])),
+                        }
+                    }
+                    _ if sent => {
+                        let p = &msg["params"];
+                        if p["threadId"]
+                            .as_str()
+                            .or(p["sessionId"].as_str())
+                            .is_some_and(|id| Some(id) != native.as_deref())
+                        {
+                            continue;
+                        }
+                        if method == "serverRequest/resolved" {
+                            let rid = &p["requestId"];
+                            let expired: Vec<String> = pending
+                                .iter()
+                                .filter(|(_, entry)| approval::matches_request_id(&entry.request_id, rid))
+                                .map(|(aid, _)| aid.clone())
+                                .collect();
+                            for aid in expired {
+                                pending.remove(&aid);
+                                emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"已失效"}}))?;
+                            }
+                            continue;
+                        }
+                        if let (Some(active), Some(incoming)) = (
+                            turn.as_deref(),
+                            p["turnId"].as_str().or(p["turn"]["id"].as_str()),
+                        ) {
+                            if active != incoming {
+                                continue;
+                            }
+                        }
+                        if let Some(event) = activity(&msg) {
+                            emit(event)?;
+                        }
+                        if let Some(s) = delta(&msg) {
+                            let mut e = json!({"delta":s});
+                            if !agy {
+                                e["messageId"] = p["itemId"].clone();
+                            }
+                            emit(e)?;
+                        }
+                        match method {
+                            "turn/started" => {
+                                turn = msg["params"]["turn"]["id"].as_str().map(str::to_owned)
+                            }
+                            "turn/completed" => {
+                                let t = &msg["params"]["turn"];
+                                break match t["status"].as_str() {
+                                    Some("completed") => Ok(()),
+                                    Some("interrupted") => Err("已停止".into()),
+                                    _ => Err(t["error"]["message"]
+                                        .as_str()
+                                        .unwrap_or("生成失败")
+                                        .to_owned()),
+                                };
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
             }
+            Tick::None => {}
         }
         // Codex 在 turn/started 前可能拒绝中断，先记住用户意图。
         if stopping && !interrupted && (agy || turn.is_some()) {
@@ -320,7 +379,11 @@ async fn exchange(
             write(&mut input, cancel).await?;
             interrupted = true;
         }
+    };
+    for (aid, _) in pending.drain() {
+        let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"已结束"}}));
     }
+    outcome
 }
 
 fn activity(msg: &Value) -> Option<Value> {

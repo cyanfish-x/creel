@@ -81,6 +81,33 @@ test("拒绝提示与后续正文同时保留", () => {
     notice: "未授权",
   });
 });
+
+test("审批卡片进入等待审批，处理后保留记录且不被完成事件覆盖", () => {
+  let chats = receive([chat("a")], "a", 1, {
+    approval: {
+      id: "a1",
+      title: "允许执行命令",
+      detail: "git status",
+      options: [
+        { id: "accept", label: "允许一次", tone: "allow" },
+        { id: "decline", label: "拒绝", tone: "deny" },
+      ],
+    },
+  });
+  expect(chats[0].status).toBe("等待审批");
+  chats = receive(chats, "a", 1, {
+    approvalResolved: { id: "a1", outcome: "denied", label: "拒绝" },
+  });
+  expect(chats[0].status).toBe("生成中");
+  expect(chats[0].turns[1].notice).toBe("权限请求已拒绝");
+  chats = receive(chats, "a", 1, { finished: true });
+  expect(chats[0].status).toBe("");
+  expect(chats[0].turns[1].blocks[0].approval).toMatchObject({
+    id: "a1",
+    outcome: "denied",
+    selectedLabel: "拒绝",
+  });
+});
 test("停止后保留已有正文，后台终态未读，迟到消息不能重启", () => {
   let chats = [chat("a")];
   for (const e of [

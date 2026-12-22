@@ -2,7 +2,7 @@ import { memo, useState, useEffect } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import remend from "remend";
-import { running, type Activity, type Turn } from "./chat";
+import { running, type Activity, type Approval, type Turn } from "./chat";
 import { Icon } from "./Icon";
 
 export const TextBlock = memo(function TextBlock({ text }: { text: string }) {
@@ -119,11 +119,69 @@ const Operation = memo(function Operation({ item }: { item: Activity }) {
     </details>
   );
 });
+const ApprovalCard = memo(function ApprovalCard({
+  approval,
+  onApprove,
+}: {
+  approval: Approval;
+  onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const resolved = !!approval.outcome;
+  const disabled = resolved || submitting || !onApprove;
+  return (
+    <div className={resolved ? "approval resolved" : "approval"}>
+      <div className="approval-head">
+        <strong>{approval.title}</strong>
+        {resolved && (
+          <span className={`approval-badge ${approval.outcome}`}>
+            {approval.selectedLabel ?? approval.outcome}
+          </span>
+        )}
+      </div>
+      {approval.detail && (
+        <pre className="approval-detail">
+          <code>{approval.detail}</code>
+        </pre>
+      )}
+      {error && <div className="error approval-error">{error}</div>}
+      {!resolved && (
+        <div className="approval-actions">
+          {approval.options.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={opt.tone === "allow" ? "yes" : ""}
+              disabled={disabled}
+              onClick={() => {
+                setError("");
+                setSubmitting(true);
+                Promise.resolve(onApprove?.(approval.id, opt.id)).catch(
+                  (err) => {
+                    setSubmitting(false);
+                    setError(`提交审批失败：${String(err)}`);
+                  },
+                );
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
 function timeline(blocks: (string | Activity)[]) {
   const groups: (string | Activity[])[] = [];
   for (const b of blocks) {
     if (typeof b === "string") {
       if (b) groups.push(b);
+      continue;
+    }
+    if (b.kind === "approval") {
+      groups.push([b]);
       continue;
     }
     const last = groups.at(-1);
@@ -180,9 +238,11 @@ const Message = memo(function Message({
 export const Reply = memo(function Reply({
   turn,
   status = "",
+  onApprove,
 }: {
   turn: Turn;
   status?: string;
+  onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
 }) {
   const groups = timeline(turn.blocks ?? [turn.reply]);
   const [copied, setCopied] = useState("");
@@ -207,7 +267,16 @@ export const Reply = memo(function Reply({
                 live={!!status && i === groups.length - 1}
               />
             );
-          if (g.length === 1) return <Operation key={i} item={g[0]} />;
+          if (g.length === 1)
+            return g[0].kind === "approval" && g[0].approval ? (
+              <ApprovalCard
+                key={g[0].id ?? i}
+                approval={g[0].approval}
+                onApprove={onApprove}
+              />
+            ) : (
+              <Operation key={i} item={g[0]} />
+            );
           const count = g.filter(running).length;
           const failed = g.filter(
             (b) => b.status === "failed" || b.status === "declined",

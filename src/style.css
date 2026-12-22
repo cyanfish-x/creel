@@ -1142,3 +1142,79 @@ article {
 summary.error {
   color: #cc6e44;
 }
+.thread .waiting {
+  color: #d97706;
+  font-weight: 600;
+}
+.approval {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, var(--bg));
+}
+.approval.resolved {
+  opacity: 0.88;
+}
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.approval-badge {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.approval-badge.allowed {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.approval-badge.denied,
+.approval-badge.cancelled {
+  color: #c2410c;
+  border-color: #c2410c55;
+}
+.approval-detail {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #89929d14;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.approval-actions button {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink, inherit);
+  font-size: 13px;
+  cursor: pointer;
+}
+.approval-actions button.yes {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.approval-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.approval-error {
+  margin-top: 8px;
+  font-size: 12px;
+}
