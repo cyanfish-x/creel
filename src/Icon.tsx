@@ -20,6 +20,10 @@ const paths: Record<string, string> = {
   check: "M4 12l5 5L20 6",
   copy: "M9 9h12v12H9zM15 6V3H3v12h3",
   stop: "M7 7h10v10H7z",
+  maximize:
+    "M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3",
+  restore:
+    "M9 4v3a2 2 0 0 1-2 2H4M20 9h-3a2 2 0 0 1-2-2V4M15 20v-3a2 2 0 0 1 2-2h3M4 15h3a2 2 0 0 1 2 2v3",
 };
 paths.agy =
   "M12 0C13.5 8 16 10.5 24 12 16 13.5 13.5 16 12 24 10.5 16 8 13.5 0 12 8 10.5 10.5 8 12 0";

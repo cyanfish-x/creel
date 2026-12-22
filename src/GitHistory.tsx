@@ -60,8 +60,12 @@ function Timeline({project,status:s,notify}:{project:number;status:Status;notify
  </div>
 }
 export function GitHistory({project,status,open,toggle,notify}:{project:number;status:Status;open:boolean;toggle:()=>void;notify:(msg:string)=>void}){
- return <section className="gHistory">
- <button aria-expanded={open} onClick={toggle}><Icon name={open?"down":"right"}/>提交历史</button>
- {open&&(status.oid?<Timeline key={status.oid} {...{project,status,notify}}/>:<div className="gNote">暂无提交</div>)}
+ const [loaded,setLoaded]=useState(open);
+ useEffect(()=>{if(open)setLoaded(true)},[open]);
+ return <section className={"gHistory"+(open?" open":"")}>
+ <button aria-expanded={open} onClick={toggle}><Icon name="right"/>提交历史</button>
+ <div className="gHistoryBody" aria-hidden={!open}>
+  {loaded&&(status.oid?<Timeline key={status.oid} {...{project,status,notify}}/>:<div className="gNote">暂无提交</div>)}
+ </div>
  </section>
 }

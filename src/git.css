@@ -1,7 +1,8 @@
 .gitDock {
+  --dock-w: clamp(275px, var(--width, 26vw), min(48vw, 100vw - 765px));
   position: relative;
   flex: none;
-  width: clamp(275px, var(--width, 26vw), min(48vw, 100vw - 765px));
+  width: var(--dock-w);
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
@@ -432,10 +433,13 @@
 }
 .gHistory {
   border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto 0fr;
   max-height: 46%;
   flex: none;
+}
+.gHistory.open {
+  grid-template-rows: auto 1fr;
 }
 .gHistory > button {
   width: 100%;
@@ -444,6 +448,41 @@
   flex: none;
   padding: 11px 17px;
   gap: 6px;
+}
+.gHistory.open > button svg {
+  transform: rotate(90deg);
+}
+.gHistoryBody {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.gHistory.open .gHistoryBody {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gHistory {
+    transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gHistory > button svg {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .gHistoryBody {
+    transition:
+      opacity 0.18s ease,
+      visibility 0s linear 0.28s;
+  }
+  .gHistory.open .gHistoryBody {
+    transition:
+      opacity 0.22s ease 0.06s,
+      visibility 0s linear 0s;
+  }
 }
 .gTimeline {
   overflow: auto;
@@ -678,15 +717,90 @@
 }
 @media (max-width: 1040px) {
   .gitDock {
+    --dock-w: min(365px, 100vw);
     position: absolute;
     right: 0;
     inset-block: 0;
-    width: min(365px, 100vw);
+    width: var(--dock-w);
     z-index: 4;
     box-shadow: -10px 0 32px #0001;
   }
   .gGrip {
     display: none;
+  }
+}
+.workspaceShell.dockClosed > .gitDock {
+  margin-right: calc(var(--dock-w) * -1);
+  border-left-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  box-shadow: none;
+}
+.workspaceShell.dockClosed > .gitDock .gGrip {
+  display: none;
+}
+@media (max-width: 1040px) {
+  .workspaceShell.dockClosed > .gitDock {
+    margin-right: 0;
+    transform: translateX(100%);
+  }
+}
+.workspaceShell.dockMax main {
+  flex: 0 1 0%;
+  opacity: 0;
+  transform: translateX(-18px);
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+.workspaceShell.dockMax .gitDock {
+  position: static;
+  flex-grow: 1;
+  max-width: none;
+  border-left-color: transparent;
+  box-shadow: none;
+  z-index: auto;
+}
+.workspaceShell.dockMax .gGrip {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspaceShell > main {
+    transition:
+      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease,
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
+  }
+  .workspaceShell.dockMax > main {
+    transition:
+      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s ease,
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0.28s;
+  }
+  .workspaceShell > .gitDock {
+    transition:
+      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease,
+      border-left-color 0.2s ease,
+      visibility 0s linear 0s;
+  }
+  .workspaceShell.dockClosed > .gitDock {
+    transition:
+      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s ease,
+      border-left-color 0.2s ease,
+      visibility 0s linear 0.28s;
+  }
+  .workspaceShell:has(.gGrip:active) > main,
+  .workspaceShell:has(.gGrip:active) > .gitDock {
+    transition: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -149,10 +149,12 @@ dialog::backdrop {
   background: #e81123;
 }
 .workspaceShell {
+  --side-w: clamp(210px, 22vw, 266px);
   display: flex;
   flex: 1;
   min-height: 0;
   position: relative;
+  overflow: hidden;
 }
 .dark {
   color-scheme: dark;
@@ -216,10 +218,36 @@ main {
   min-width: 0;
 }
 aside {
-  width: clamp(210px, 22vw, 266px);
+  width: var(--side-w);
+  flex: none;
   background: var(--panel);
   border-right: 1px solid var(--line);
   padding: 12px 0 0;
+}
+.workspaceShell.sideClosed > aside {
+  margin-left: calc(var(--side-w) * -1);
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspaceShell > aside {
+    transition:
+      margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease,
+      border-right-color 0.2s ease,
+      visibility 0s linear 0s;
+  }
+  .workspaceShell.sideClosed > aside {
+    transition:
+      margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s ease,
+      border-right-color 0.2s ease,
+      visibility 0s linear 0.28s;
+  }
 }
 aside .new {
   margin: 0 13px;
@@ -887,6 +915,11 @@ button:focus-visible {
     z-index: 4;
     height: 100%;
     box-shadow: 0 0 0 100vw #0002;
+  }
+  .workspaceShell.sideClosed > aside {
+    margin-left: 0;
+    transform: translateX(-100%);
+    box-shadow: none;
   }
   .scrim {
     display: block;

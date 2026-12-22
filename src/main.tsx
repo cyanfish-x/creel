@@ -185,6 +185,7 @@ function App({ initial }: { initial: Project }) {
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const [side, setSide] = useState(() => innerWidth > 800);
   const [dock, setDock] = useState(() => innerWidth > 1040 && isTauri());
+  const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
   const [gitSync, setGitSync] = useState(0);
@@ -298,7 +299,8 @@ function App({ initial }: { initial: Project }) {
       alive = false;
       window.removeEventListener("focus", onFocus);
     };
-  }, [native, project.id, status]);  useEffect(() => {
+  }, [native, project.id, status]);
+  useEffect(() => {
     if (native && !catalog && !loading && !problem) void loadModels();
   }, [active, agent, project]);
   useEffect(() => {
@@ -374,6 +376,15 @@ function App({ initial }: { initial: Project }) {
         e.preventDefault();
         setSearchOpen(true);
       }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        if (!dock) {
+          setDock(true);
+          setDockMax(true);
+        } else {
+          setDockMax((v) => !v);
+        }
+      }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -384,6 +395,7 @@ function App({ initial }: { initial: Project }) {
     follow.current = atBottom(el);
     setAway(!follow.current);
     const observer = new ResizeObserver(() => {
+      if (!el.clientHeight || !el.clientWidth || el.closest(".dockMax")) return;
       if (follow.current) el.scrollTop = el.scrollHeight;
       else if (atBottom(el)) {
         follow.current = true;
@@ -632,21 +644,47 @@ function App({ initial }: { initial: Project }) {
           >
             <Icon name={dark ? "sun" : "moon"} />
           </button>
+          {dock && (
+            <button
+              className="tbIcon"
+              title={
+                dockMax
+                  ? "还原 Git 侧栏 (Ctrl+Shift+M)"
+                  : "最大化 Git 侧栏 (Ctrl+Shift+M)"
+              }
+              aria-label={dockMax ? "还原 Git 侧栏" : "最大化 Git 侧栏"}
+              aria-pressed={dockMax}
+              onClick={() => setDockMax((v) => !v)}
+            >
+              <Icon name={dockMax ? "restore" : "maximize"} />
+            </button>
+          )}
           <button
             className="tbIcon flip"
             title={dock ? "收起 Git 侧栏" : "打开 Git 侧栏"}
             aria-label={dock ? "收起 Git 侧栏" : "打开 Git 侧栏"}
             aria-pressed={dock}
-            onClick={() => setDock(!dock)}
+            onClick={() => {
+              if (dock) setDockMax(false);
+              setDock(!dock);
+            }}
           >
             <Icon name="panel" />
           </button>
         </div>
         {platform === "windows" && <WindowControls />}
       </div>
-      <div className="workspaceShell">
-      {side && (
-        <aside>
+      <div
+        className={[
+          "workspaceShell",
+          !side && "sideClosed",
+          !dock && "dockClosed",
+          dock && dockMax && "dockMax",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+      <aside aria-hidden={!side}>
           <button className="new" onClick={openNewChat}>
             <Icon name="plus" />
             新建对话<kbd className="push">Ctrl K</kbd>
@@ -702,7 +740,6 @@ function App({ initial }: { initial: Project }) {
           </nav>
           <footer>原生会话 · 实时读取</footer>
         </aside>
-      )}
       {side && (
         <button
           className="scrim"
@@ -823,7 +860,8 @@ function App({ initial }: { initial: Project }) {
                 }
                 onChanged={() => setGitSync((n) => n + 1)}
               />
-            )}            {menu === "workspace" && (
+            )}
+            {menu === "workspace" && (
               <div className="menu workspace">
                 <small>
                   {turns.length ? "切换将新建独立对话" : "选择项目"}
@@ -922,7 +960,7 @@ function App({ initial }: { initial: Project }) {
           </footer>
         </div>
       </main>
-      {dock && (
+      {native && (
         <GitPanel
           key={project.id}
           project={project.id}
@@ -932,7 +970,10 @@ function App({ initial }: { initial: Project }) {
           onStatus={(next) =>
             setGitStatus((prev) => ({ ...prev, [project.id]: next }))
           }
-          close={() => setDock(false)}
+          close={() => {
+            setDockMax(false);
+            setDock(false);
+          }}
         />
       )}
       </div>
