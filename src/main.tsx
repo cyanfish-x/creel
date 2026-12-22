@@ -252,6 +252,21 @@ function App({
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState("");
+  const [agentSubOpen, setAgentSubOpen] = useState(false);
+  const agentSubTimer = useRef<number | null>(null);
+  function clearAgentSubTimer() {
+    if (agentSubTimer.current != null) {
+      window.clearTimeout(agentSubTimer.current);
+      agentSubTimer.current = null;
+    }
+  }
+  useEffect(() => {
+    if (menu !== "plus") {
+      clearAgentSubTimer();
+      setAgentSubOpen(false);
+    }
+    return clearAgentSubTimer;
+  }, [menu]);
   const [usageByAgent, setUsageByAgent] = useState<
     Partial<Record<Agent, UsageSnapshot>>
   >({});
@@ -1618,27 +1633,96 @@ function App({
               onOpenFile={openFilePreview}
             />
             <div className="row">
-              {menu === "agent" && (
-                <div className="menu">
-                  {turns.length > 0 && <small>切换助手将新建对话</small>}
-                  {agents.map((a) => (
-                    <button key={a} onClick={() => choose(a)}>
-                      <Icon name={a} />
-                      {names[a]}
+              {menu === "plus" && (
+                <div
+                  className="menu plusMenu"
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {!noProj && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenu("");
+                        input.current?.trigger("@");
+                      }}
+                    >
+                      <span className="menuGlyph" aria-hidden="true">
+                        @
+                      </span>
+                      引用文件
                     </button>
-                  ))}
+                  )}
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu("");
+                      input.current?.trigger("/");
+                    }}
+                  >
+                    <span className="menuGlyph" aria-hidden="true">
+                      /
+                    </span>
+                    调用技能
+                  </button>
+                  <div className="menuDivider" role="separator" />
+                  <div
+                    className="submenuWrap"
+                    onMouseEnter={() => {
+                      clearAgentSubTimer();
+                      setAgentSubOpen(true);
+                    }}
+                    onMouseLeave={() => {
+                      clearAgentSubTimer();
+                      agentSubTimer.current = window.setTimeout(() => {
+                        setAgentSubOpen(false);
+                        agentSubTimer.current = null;
+                      }, 150);
+                    }}
+                  >
+                    <button
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      aria-expanded={agentSubOpen}
+                      className={agentSubOpen ? "active" : undefined}
+                      onClick={() => setAgentSubOpen((v) => !v)}
+                    >
+                      <Icon name={agent} />
+                      <span>切换助手</span>
+                      <Icon name="right" />
+                    </button>
+                    {agentSubOpen && (
+                      <div className="menu submenu" role="menu">
+                        {turns.length > 0 && <small>切换将新建对话</small>}
+                        {agents.map((a) => (
+                          <button
+                            key={a}
+                            role="menuitemradio"
+                            aria-checked={a === agent}
+                            onClick={() => choose(a)}
+                          >
+                            <Icon name={a} />
+                            <span>{names[a]}</span>
+                            {a === agent && <Icon name="check" />}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
               <button
-                className="agent"
-                title={names[agent]}
+                className="plusBtn"
+                title="更多操作（引用、技能、助手）"
+                aria-label="更多操作"
+                aria-haspopup="menu"
+                aria-expanded={menu === "plus"}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setMenu(menu === "agent" ? "" : "agent");
+                  setMenu(menu === "plus" ? "" : "plus");
                 }}
               >
-                <Icon name={agent} />
-                {names[agent]} <Icon name="down" />
+                <Icon name="plus" />
               </button>
               {native && permissionModes.length > 0 && (
                 <Select

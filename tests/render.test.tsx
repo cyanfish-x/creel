@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Reply, pieces } from "../src/Reply";
 import { BranchPicker } from "../src/BranchPicker";
+import { ModelPicker } from "../src/ModelPicker";
 import { resolveMode, selectModel } from "../src/models";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
 import { receive, type Chat, type Event } from "../src/chat";
@@ -222,4 +223,33 @@ test("Reply 将项目内文件链接、@路径 和路径型行内代码渲染为
   expect(html).toContain("<code>G:\\下载</code>");
   expect(html).toContain("<code>src/inside-fence.ts\n</code>");
   expect(html).not.toContain("inlineFileCode\">src/inside-fence.ts");
+});
+
+test("ModelPicker 在模型名前渲染当前助手图标", () => {
+  const html = renderToStaticMarkup(
+    <ModelPicker
+      chat={{
+        id: "m1",
+        agent: "codex",
+        project: { id: 1, path: "demo" },
+        draft: "",
+        status: "",
+        turns: [],
+        catalog: {
+          model: "gpt-test",
+          models: [
+            { value: "gpt-test", name: "GPT Test", levels: [{ value: "medium" }] },
+          ],
+          levels: [{ value: "medium" }],
+          effort: "medium",
+        },
+      }}
+      native={true}
+      menu=""
+      setMenu={() => {}}
+      loadModels={() => {}}
+      changeLevel={() => {}}
+    />,
+  );
+  expect(html).toMatch(/<button[^>]*id="effort"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>GPT Test<\/span>/);
 });

@@ -39,6 +39,7 @@ export function ModelPicker({
           setMenu(menu === "strength" || menu === "models" ? "" : "strength");
         }}
       >
+        <Icon name={chat.agent} />
         <span>{modelName ?? (loading ? "正在读取模型…" : "选择模型")}</span>
         <b>{strength}</b>
       </button>

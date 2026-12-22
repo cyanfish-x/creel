@@ -48,6 +48,7 @@ import "./mention.css";
 
 export type ComposerInputHandle = {
   focus: () => void;
+  trigger: (prefix: "@" | "/") => void;
 };
 
 type Props = {
@@ -271,6 +272,23 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       () => ({
         focus() {
           viewRef.current?.focus();
+        },
+        trigger(prefix: "@" | "/") {
+          const view = viewRef.current;
+          if (!view) return;
+          const sel = view.state.selection.main;
+          const prev =
+            sel.from > 0
+              ? view.state.doc.sliceString(sel.from - 1, sel.from)
+              : "";
+          const insert = prev && !/\s/.test(prev) ? ` ${prefix}` : prefix;
+          const nextPos = sel.from + insert.length;
+          view.dispatch({
+            changes: { from: sel.from, to: sel.to, insert },
+            selection: { anchor: nextPos },
+            scrollIntoView: true,
+          });
+          view.focus();
         },
       }),
       [],

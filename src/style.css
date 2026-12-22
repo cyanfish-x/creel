@@ -691,9 +691,77 @@ textarea {
   outline: none;
   min-height: 57px;
 }
-.agent {
+.plusBtn {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  padding: 0;
+  border-radius: 50%;
+  justify-content: center;
   background: var(--soft);
-  font-size: 13px;
+  color: var(--ink);
+}
+.plusBtn:hover,
+.plusBtn[aria-expanded="true"] {
+  background: #89929d30;
+}
+.plusBtn svg {
+  width: 16px;
+  height: 16px;
+}
+.menu.plusMenu {
+  bottom: 54px;
+  left: 12px;
+  min-width: 168px;
+  padding: 6px;
+  overflow: visible;
+}
+.menu.plusMenu .menuDivider {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 6px;
+}
+.menu.plusMenu .menuGlyph {
+  width: 18px;
+  flex: none;
+  text-align: center;
+  font: 600 14px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--muted);
+}
+.menu.plusMenu .submenuWrap {
+  position: relative;
+}
+.menu.plusMenu .submenuWrap > button {
+  width: 100%;
+}
+.menu.plusMenu .submenuWrap > button.active {
+  background: var(--soft);
+}
+.menu.plusMenu .submenuWrap > button svg:last-child {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.menu.plusMenu .submenu {
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: -6px;
+  min-width: 160px;
+  padding: 6px;
+}
+.menu.plusMenu .submenu::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  width: 8px;
+}
+.menu.plusMenu .submenu button svg:last-child:not(:first-child) {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
 }
 .menu {
   position: absolute;
@@ -744,8 +812,7 @@ svg {
 header button {
   padding: 6px;
 }
-button svg:last-child:not(:first-child),
-.agent svg:last-child {
+button svg:last-child:not(:first-child) {
   width: 14px;
   height: 14px;
 }
@@ -948,6 +1015,11 @@ details[open] > summary svg:last-child {
 #effort:hover {
   background: #89929d30;
 }
+#effort svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
 #effort span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1026,7 +1098,8 @@ details[open] > summary svg:last-child {
   color: var(--muted);
   padding: 4px;
 }
-.menu [aria-pressed="true"] {
+.menu [aria-pressed="true"],
+.menu [aria-checked="true"] {
   color: var(--accent);
   font-weight: 600;
 }
@@ -1039,13 +1112,6 @@ details[open] > summary svg:last-child {
   background: var(--bg);
   color: var(--muted);
   font-size: 13px;
-}
-
-@container (max-width:395px) {
-  .agent {
-    font-size: 0;
-    gap: 2px;
-  }
 }
 
 #strength {
