@@ -95,7 +95,9 @@ fn delta(msg: &Value) -> Option<&str> {
     }
 }
 
+mod history;
 mod models;
+pub use history::{cache_agy_texts, list, load, search_agy_cache, search_codex};
 pub use models::catalog;
 
 fn initialize(agy: bool) -> Value {
@@ -196,6 +198,9 @@ async fn exchange(
                 continue;
             }
             if let Some(e) = msg["error"]["message"].as_str() {
+                if e.contains("already has an active writer") {
+                    break Err("该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续".into());
+                }
                 break Err(e.to_owned());
             }
             let result = &msg["result"];

@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { chatHistory, newChatDraft, receive, eventQueue } from "../src/chat";
+import {
+  chatHistory,
+  mergeRemoteSessions,
+  newChatDraft,
+  receive,
+  eventQueue,
+} from "../src/chat";
 
 function chat(id) {
   return {
@@ -131,4 +137,51 @@ test("断流保留部分输出，未确认的工具不能显示完成", () => {
   });
   expect(failed.turns[1].blocks[0].status).toBe("unknown");
   expect(failed.turns[1].blocks[0].detail.length).toBeLessThan(65536);
+});
+
+test("原生会话合并去重、排序，不作为新对话草稿复用，并支持按标题检索", () => {
+  const localDraft = {
+    ...chat("draft"),
+    turns: [],
+    status: "",
+    draft: "未发送",
+  };
+  const merged = mergeRemoteSessions(
+    [localDraft],
+    [
+      {
+        agent: "agy",
+        nativeId: "a1",
+        project: 1,
+        cwd: "D:\\other",
+        title: "较旧",
+        updatedAt: 100,
+      },
+      {
+        agent: "codex",
+        nativeId: "c1",
+        project: 0,
+        cwd: "demo",
+        title: "原生任务",
+        updatedAt: 200,
+      },
+    ],
+  );
+  expect(merged.length).toBe(3);
+  expect(merged[1].nativeId).toBe("c1");
+  expect(merged[2].nativeId).toBe("a1");
+  expect(newChatDraft(merged, localDraft.project)).toBe(localDraft);
+  expect(chatHistory(merged, "原生").map((c) => c.nativeId)).toEqual(["c1"]);
+  // 重复合并不新增条目
+  const again = mergeRemoteSessions(merged, [
+    {
+      agent: "codex",
+      nativeId: "c1",
+      project: 0,
+      cwd: "demo",
+      title: "原生任务",
+      updatedAt: 200,
+    },
+  ]);
+  expect(again).toBe(merged);
 });

@@ -1,0 +1,590 @@
+use super::*;
+use std::collections::HashMap;
+use tokio::io::{AsyncBufRead, Lines};
+
+async fn request_with_updates(
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    req: Value,
+    mut on_update: impl FnMut(&Value),
+) -> Result<Value> {
+    let id = req["id"].clone();
+    write(input, req).await?;
+    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+        let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI 返回无效 JSON")?;
+        if let Some(method) = msg["method"].as_str() {
+            if msg.get("id").is_some() {
+                write(input, deny(&msg)).await?;
+            } else if method == "session/update" {
+                on_update(&msg["params"]["update"]);
+            }
+            continue;
+        }
+        if msg["id"] == id {
+            if let Some(result) = msg.get("result") {
+                return Ok(result.clone());
+            }
+            return Err(msg["error"]["message"]
+                .as_str()
+                .unwrap_or("读取原生会话失败")
+                .into());
+        }
+    }
+    Err("读取会话时 CLI 已断开".into())
+}
+
+/// 将 RFC 3339 / ISO-8601 UTC 时间字符串解析为 Unix 毫秒。
+pub(super) fn parse_iso_ms(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if s.len() < 19 || !s.ends_with('Z') {
+        return None;
+    }
+    let b = s.as_bytes();
+    if b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let y: i64 = s.get(0..4)?.parse().ok()?;
+    let m: u32 = s.get(5..7)?.parse().ok()?;
+    let d: u32 = s.get(8..10)?.parse().ok()?;
+    let hh: i64 = s.get(11..13)?.parse().ok()?;
+    let mm: i64 = s.get(14..16)?.parse().ok()?;
+    let ss: i64 = s.get(17..19)?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 59 {
+        return None;
+    }
+    // Howard Hinnant days_from_civil 算法，精确处理闰年。
+    let y_adj = if m <= 2 { y - 1 } else { y };
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = y_adj - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let mut ms = (days * 86_400 + hh * 3_600 + mm * 60 + ss) * 1000;
+    if let Some(frac) = s.get(20..s.len() - 1) {
+        if s.as_bytes().get(19) == Some(&b'.') {
+            let digits = &frac[..frac.len().min(3)];
+            let mut val: i64 = 0;
+            for ch in digits.bytes() {
+                if !ch.is_ascii_digit() {
+                    return None;
+                }
+                val = val * 10 + (ch - b'0') as i64;
+            }
+            for _ in digits.len()..3 {
+                val *= 10;
+            }
+            ms += val;
+        }
+    }
+    Some(ms)
+}
+
+fn non_empty(v: &Value) -> Option<&str> {
+    v.as_str().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn single_line_title(raw: &str) -> String {
+    let line = raw.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    if line.is_empty() {
+        return "未命名对话".into();
+    }
+    let mut chars = line.chars();
+    let short: String = chars.by_ref().take(80).collect();
+    if chars.next().is_some() {
+        format!("{short}…")
+    } else {
+        short
+    }
+}
+
+fn codex_summary(item: &Value) -> Option<Value> {
+    let native_id = non_empty(&item["id"])?;
+    let cwd = non_empty(&item["cwd"])?;
+    let title = non_empty(&item["name"])
+        .or_else(|| non_empty(&item["preview"]))
+        .map(single_line_title)
+        .unwrap_or_else(|| "未命名对话".into());
+    let ts = item["recencyAt"]
+        .as_i64()
+        .or_else(|| item["updatedAt"].as_i64())
+        .or_else(|| item["createdAt"].as_i64())
+        .unwrap_or(0);
+    Some(json!({
+        "agent": "codex",
+        "nativeId": native_id,
+        "cwd": cwd,
+        "title": title,
+        "updatedAt": ts.saturating_mul(1000),
+        "model": non_empty(&item["model"]),
+        "effort": non_empty(&item["reasoningEffort"]),
+        "originator": non_empty(&item["originator"]),
+    }))
+}
+
+pub(super) fn parse_codex_list(result: &Value) -> Vec<Value> {
+    result["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(codex_summary)
+        .collect()
+}
+
+fn compact_snippet(raw: &str) -> String {
+    let line = raw
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut chars = line.chars();
+    let short: String = chars.by_ref().take(160).collect();
+    if chars.next().is_some() {
+        format!("{short}…")
+    } else {
+        short
+    }
+}
+
+pub(super) fn parse_codex_search(result: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    for entry in result["data"].as_array().into_iter().flatten() {
+        let Some(mut item) = codex_summary(&entry["thread"]) else {
+            continue;
+        };
+        if let Some(snippet) = non_empty(&entry["snippet"]) {
+            item["snippet"] = json!(compact_snippet(snippet));
+        }
+        out.push(item);
+    }
+    out
+}
+
+pub(super) fn snippet_around(text: &str, query: &str, radius: usize) -> Option<String> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let lower: Vec<char> = chars.iter().flat_map(|c| c.to_lowercase()).collect();
+    let q_chars: Vec<char> = q.chars().collect();
+    if q_chars.is_empty() || lower.len() < q_chars.len() {
+        return None;
+    }
+    // 简化按小写字符匹配，并映射回原字符索引，保证中文/多字节安全。
+    let pos_lower = lower
+        .windows(q_chars.len())
+        .position(|w| w == q_chars.as_slice())?;
+    let mut orig_start = 0;
+    let mut seen = 0;
+    for (i, ch) in chars.iter().enumerate() {
+        if seen >= pos_lower {
+            orig_start = i;
+            break;
+        }
+        seen += ch.to_lowercase().count();
+    }
+    let start = orig_start.saturating_sub(radius);
+    let end = (orig_start + q_chars.len() + radius).min(chars.len());
+    let mut slice: String = chars[start..end]
+        .iter()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if start > 0 {
+        slice = format!("…{slice}");
+    }
+    if end < chars.len() {
+        slice.push('…');
+    }
+    Some(slice)
+}
+
+pub fn search_agy_cache(
+    summaries: &[Value],
+    cache: &HashMap<String, String>,
+    query: &str,
+) -> Vec<Value> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for s in summaries {
+        let Some(id) = s["nativeId"].as_str() else {
+            continue;
+        };
+        let title_hit = s["title"]
+            .as_str()
+            .is_some_and(|t| t.to_lowercase().contains(&q));
+        let snippet = cache
+            .get(id)
+            .and_then(|body| snippet_around(body, query, 36));
+        if title_hit || snippet.is_some() {
+            let mut item = s.clone();
+            if let Some(sn) = snippet {
+                item["snippet"] = json!(sn);
+            }
+            out.push(item);
+        }
+    }
+    out
+}
+
+pub(super) fn parse_agy_list(result: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    for item in result["sessions"].as_array().into_iter().flatten() {
+        let Some(native_id) = non_empty(&item["sessionId"]) else {
+            continue;
+        };
+        let Some(cwd) = non_empty(&item["cwd"]) else {
+            continue;
+        };
+        let title = non_empty(&item["title"])
+            .map(single_line_title)
+            .unwrap_or_else(|| "未命名对话".into());
+        let updated_at = non_empty(&item["updatedAt"]).and_then(parse_iso_ms).unwrap_or(0);
+        out.push(json!({
+            "agent": "agy",
+            "nativeId": native_id,
+            "cwd": cwd,
+            "title": title,
+            "updatedAt": updated_at,
+        }));
+    }
+    out
+}
+
+fn text_from_content(content: &Value) -> String {
+    match content {
+        Value::Array(arr) => arr
+            .iter()
+            .filter_map(|c| c["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(_) => content["text"].as_str().unwrap_or_default().to_owned(),
+        Value::String(s) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+pub(super) fn parse_codex_thread(result: &Value) -> Value {
+    let thread = &result["thread"];
+    let mut turns = Vec::new();
+    for t in thread["turns"].as_array().into_iter().flatten() {
+        let mut question = String::new();
+        let mut blocks: Vec<Value> = Vec::new();
+        let mut reply_parts: Vec<String> = Vec::new();
+        for item in t["items"].as_array().into_iter().flatten() {
+            match item["type"].as_str().unwrap_or_default() {
+                "userMessage" => {
+                    let text = text_from_content(&item["content"]);
+                    if !text.is_empty() {
+                        if !question.is_empty() {
+                            question.push_str("\n\n");
+                        }
+                        question.push_str(&text);
+                    }
+                }
+                "agentMessage" => {
+                    if let Some(text) = item["text"].as_str() {
+                        if !text.is_empty() {
+                            blocks.push(json!(text));
+                            reply_parts.push(text.to_owned());
+                        }
+                    }
+                }
+                "reasoning" => {}
+                _ => {
+                    if let Some(act) = activity(&json!({"method":"item/completed","params":{"item":item}})) {
+                        if let Some(a) = act.get("activity") {
+                            blocks.push(a.clone());
+                        }
+                    }
+                }
+            }
+        }
+        if question.is_empty() && blocks.is_empty() {
+            continue;
+        }
+        let outcome = match t["status"].as_str() {
+            Some("completed") => "已完成",
+            Some("interrupted") => "已停止",
+            Some("failed") => "失败",
+            _ => "已完成",
+        };
+        let notice = t["error"]["message"].as_str().unwrap_or_default();
+        let started = t["startedAt"].as_i64().map(|s| s.saturating_mul(1000));
+        let ended = t["completedAt"].as_i64().map(|s| s.saturating_mul(1000));
+        turns.push(json!({
+            "question": question,
+            "reply": reply_parts.join("\n\n"),
+            "notice": notice,
+            "outcome": outcome,
+            "blocks": blocks,
+            "started": started,
+            "ended": ended,
+        }));
+    }
+    json!({
+        "turns": turns,
+        "model": non_empty(&thread["model"]),
+        "effort": non_empty(&thread["reasoningEffort"]),
+    })
+}
+
+pub(super) struct AgyReplay {
+    turns: Vec<Value>,
+    current_question: String,
+    current_blocks: Vec<Value>,
+    current_has_output: bool,
+}
+
+impl AgyReplay {
+    pub(super) fn new() -> Self {
+        Self {
+            turns: Vec::new(),
+            current_question: String::new(),
+            current_blocks: Vec::new(),
+            current_has_output: false,
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.current_question.is_empty() && self.current_blocks.is_empty() {
+            return;
+        }
+        let reply = self
+            .current_blocks
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.turns.push(json!({
+            "question": std::mem::take(&mut self.current_question),
+            "reply": reply,
+            "notice": "",
+            "outcome": "已完成",
+            "blocks": std::mem::take(&mut self.current_blocks),
+        }));
+        self.current_has_output = false;
+    }
+
+    pub(super) fn push(&mut self, update: &Value) {
+        match update["sessionUpdate"].as_str().unwrap_or_default() {
+            "user_message_chunk" => {
+                if self.current_has_output {
+                    self.flush();
+                }
+                let text = text_from_content(&update["content"]);
+                if !text.is_empty() {
+                    self.current_question.push_str(&text);
+                }
+            }
+            "agent_message_chunk" => {
+                let text = text_from_content(&update["content"]);
+                if text.is_empty() {
+                    return;
+                }
+                self.current_has_output = true;
+                if let Some(Value::String(last)) = self.current_blocks.last_mut() {
+                    last.push_str(&text);
+                } else {
+                    self.current_blocks.push(json!(text));
+                }
+            }
+            "tool_call" | "tool_call_update" => {
+                if let Some(act) = activity(&json!({"method":"session/update","params":{"update":update}})) {
+                    if let Some(item) = act.get("activity") {
+                        self.current_has_output = true;
+                        if let Some(id) = item["id"].as_str() {
+                            if let Some(existing) = self
+                                .current_blocks
+                                .iter_mut()
+                                .find(|b| b.is_object() && b["id"].as_str() == Some(id))
+                            {
+                                if let (Some(dst), Some(src)) = (existing.as_object_mut(), item.as_object()) {
+                                    for (k, v) in src {
+                                        if !v.is_null() && v.as_str() != Some("") {
+                                            dst.insert(k.clone(), v.clone());
+                                        }
+                                    }
+                                }
+                                return;
+                            }
+                        }
+                        self.current_blocks.push(item.clone());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn finish(mut self, result: &Value) -> Value {
+        self.flush();
+        let model = config_value(result, "model");
+        let effort = config_value(result, "thought_level");
+        json!({
+            "turns": self.turns,
+            "model": model,
+            "effort": effort,
+        })
+    }
+}
+
+fn config_value(result: &Value, key: &str) -> Option<String> {
+    result["configOptions"]
+        .as_array()?
+        .iter()
+        .find(|o| o["id"] == key)
+        .and_then(|o| non_empty(&o["currentValue"]))
+        .map(str::to_owned)
+}
+
+pub async fn list(name: &str, cwd: &Path) -> Result<Vec<Value>> {
+    let mut child = spawn(name, cwd)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let agy = name == "agy";
+    let query = async {
+        request_with_updates(&mut input, &mut lines, initialize(agy), |_| {}).await?;
+        if agy {
+            let res = request_with_updates(
+                &mut input,
+                &mut lines,
+                json!({"id":2,"method":"session/list","params":{}}),
+                |_| {},
+            )
+            .await?;
+            Ok(parse_agy_list(&res))
+        } else {
+            write(&mut input, json!({"method":"initialized"})).await?;
+            let res = request_with_updates(
+                &mut input,
+                &mut lines,
+                json!({"id":2,"method":"thread/list","params":{}}),
+                |_| {},
+            )
+            .await?;
+            Ok(parse_codex_list(&res))
+        }
+    };
+    let outcome = timeout(Duration::from_secs(20), query)
+        .await
+        .map_err(|_| "读取会话列表超时")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub async fn load(name: &str, cwd: &Path, native_id: &str) -> Result<Value> {
+    let mut child = spawn(name, cwd)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let agy = name == "agy";
+    let query = async {
+        request_with_updates(&mut input, &mut lines, initialize(agy), |_| {}).await?;
+        if agy {
+            let mut replay = AgyReplay::new();
+            let res = request_with_updates(
+                &mut input,
+                &mut lines,
+                json!({"id":2,"method":"session/load","params":{"sessionId":native_id,"cwd":cwd,"mcpServers":[]}}),
+                |u| replay.push(u),
+            )
+            .await?;
+            Ok(replay.finish(&res))
+        } else {
+            write(&mut input, json!({"method":"initialized"})).await?;
+            let res = request_with_updates(
+                &mut input,
+                &mut lines,
+                json!({"id":2,"method":"thread/read","params":{"threadId":native_id,"includeTurns":true}}),
+                |_| {},
+            )
+            .await?;
+            Ok(parse_codex_thread(&res))
+        }
+    };
+    let outcome = timeout(Duration::from_secs(20), query)
+        .await
+        .map_err(|_| "加载会话历史超时")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub async fn search_codex(cwd: &Path, term: &str) -> Result<Vec<Value>> {
+    let mut child = spawn("codex", cwd)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = json!({
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "clientInfo": {"name": "creel", "version": env!("CARGO_PKG_VERSION")},
+            "capabilities": {"experimentalApi": true}
+        }
+    });
+    let query = async {
+        request_with_updates(&mut input, &mut lines, init, |_| {}).await?;
+        write(&mut input, json!({"method":"initialized"})).await?;
+        let res = request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"thread/search","params":{"searchTerm":term,"limit":20}}),
+            |_| {},
+        )
+        .await?;
+        Ok(parse_codex_search(&res))
+    };
+    let outcome = timeout(Duration::from_secs(15), query)
+        .await
+        .map_err(|_| "搜索 Codex 会话超时")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub async fn cache_agy_texts(
+    cwd: &Path,
+    sessions: &[(String, String)],
+) -> Result<HashMap<String, String>> {
+    if sessions.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut child = spawn("agy", cwd)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let query = async {
+        request_with_updates(&mut input, &mut lines, initialize(true), |_| {}).await?;
+        let mut texts = HashMap::new();
+        for (idx, (session_id, session_cwd)) in sessions.iter().enumerate() {
+            let mut buf = String::new();
+            let req = json!({
+                "id": 10 + idx as u64,
+                "method": "session/load",
+                "params": {"sessionId": session_id, "cwd": session_cwd, "mcpServers": []}
+            });
+            let _ = request_with_updates(&mut input, &mut lines, req, |u| {
+                let kind = u["sessionUpdate"].as_str().unwrap_or_default();
+                if matches!(kind, "user_message_chunk" | "agent_message_chunk") {
+                    let text = text_from_content(&u["content"]);
+                    if !text.is_empty() {
+                        if !buf.is_empty() {
+                            buf.push('\n');
+                        }
+                        buf.push_str(&text);
+                    }
+                }
+            })
+            .await;
+            texts.insert(session_id.clone(), buf);
+        }
+        Ok(texts)
+    };
+    let outcome = timeout(Duration::from_secs(20), query)
+        .await
+        .map_err(|_| "缓存 Agy 会话内容超时")?;
+    let _ = child.kill().await;
+    outcome
+}

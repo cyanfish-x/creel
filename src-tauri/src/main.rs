@@ -18,6 +18,8 @@ struct Session {
 struct Store {
     folders: Vec<PathBuf>,
     sessions: HashMap<(usize, String, String), Session>,
+    agy_summaries: Vec<Value>,
+    agy_cache: HashMap<String, String>,
 }
 
 type Shared = Mutex<Store>;
@@ -27,15 +29,151 @@ fn initial_folder(state: State<Shared>) -> String {
     state.lock().unwrap().folders[0].display().to_string()
 }
 
+fn normalize_path(path: &std::path::Path) -> String {
+    let raw = path.display().to_string();
+    let trimmed = raw.trim_end_matches(['\\', '/']);
+    #[cfg(windows)]
+    {
+        trimmed.replace('/', "\\").to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        trimmed.to_owned()
+    }
+}
+
+fn intern_folder(store: &mut Store, path: PathBuf) -> usize {
+    let key = normalize_path(&path);
+    if let Some(idx) = store.folders.iter().position(|p| normalize_path(p) == key) {
+        return idx;
+    }
+    let id = store.folders.len();
+    store.folders.push(path);
+    id
+}
+
 #[tauri::command]
 async fn pick_folder(state: State<'_, Shared>) -> Result<Option<Value>, String> {
     let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
         return Ok(None);
     };
     let mut store = state.lock().unwrap();
-    let id = store.folders.len();
-    store.folders.push(dir.path().to_owned());
-    Ok(Some(json!({"id":id,"path":dir.path()})))
+    let path = dir.path().to_owned();
+    let id = intern_folder(&mut store, path.clone());
+    Ok(Some(json!({"id":id,"path":path})))
+}
+
+#[tauri::command]
+async fn list_sessions(state: State<'_, Shared>, agent: String) -> Result<Value, String> {
+    let cwd = state.lock().unwrap().folders[0].clone();
+    let mut items = agent::list(&agent, &cwd).await?;
+    let mut store = state.lock().unwrap();
+    for item in &mut items {
+        if let Some(raw_cwd) = item["cwd"].as_str() {
+            let project_id = intern_folder(&mut store, PathBuf::from(raw_cwd));
+            item["project"] = json!(project_id);
+        }
+    }
+    if agent == "agy" {
+        store.agy_summaries = items.clone();
+    }
+    Ok(json!(items))
+}
+
+#[tauri::command]
+async fn search_sessions(state: State<'_, Shared>, query: String) -> Result<Value, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(json!([]));
+    }
+    let (cwd, mut agy_summaries) = {
+        let store = state.lock().unwrap();
+        (store.folders[0].clone(), store.agy_summaries.clone())
+    };
+    let codex_fut = agent::search_codex(&cwd, trimmed);
+    let agy_fut = async {
+        if agy_summaries.is_empty() {
+            if let Ok(mut list) = agent::list("agy", &cwd).await {
+                let mut store = state.lock().unwrap();
+                for item in &mut list {
+                    if let Some(raw_cwd) = item["cwd"].as_str() {
+                        let pid = intern_folder(&mut store, PathBuf::from(raw_cwd));
+                        item["project"] = json!(pid);
+                    }
+                }
+                store.agy_summaries = list.clone();
+                agy_summaries = list;
+            }
+        }
+        let to_fetch: Vec<(String, String)> = {
+            let store = state.lock().unwrap();
+            agy_summaries
+                .iter()
+                .filter_map(|s| {
+                    let id = s["nativeId"].as_str()?;
+                    let scwd = s["cwd"].as_str()?;
+                    if store.agy_cache.contains_key(id) {
+                        None
+                    } else {
+                        Some((id.to_owned(), scwd.to_owned()))
+                    }
+                })
+                .collect()
+        };
+        if !to_fetch.is_empty() {
+            if let Ok(fetched) = agent::cache_agy_texts(&cwd, &to_fetch).await {
+                let mut store = state.lock().unwrap();
+                store.agy_cache.extend(fetched);
+            }
+        }
+        let store = state.lock().unwrap();
+        agent::search_agy_cache(&agy_summaries, &store.agy_cache, trimmed)
+    };
+    let (codex_res, agy_hits) = tokio::join!(codex_fut, agy_fut);
+    let mut results = agy_hits;
+    if let Ok(mut codex_hits) = codex_res {
+        let mut store = state.lock().unwrap();
+        for item in &mut codex_hits {
+            if let Some(raw_cwd) = item["cwd"].as_str() {
+                let pid = intern_folder(&mut store, PathBuf::from(raw_cwd));
+                item["project"] = json!(pid);
+            }
+        }
+        results.extend(codex_hits);
+    }
+    results.sort_by(|a, b| {
+        b["updatedAt"]
+            .as_i64()
+            .unwrap_or(0)
+            .cmp(&a["updatedAt"].as_i64().unwrap_or(0))
+    });
+    Ok(json!(results))
+}
+
+#[tauri::command]
+async fn load_session(
+    state: State<'_, Shared>,
+    project: usize,
+    agent: String,
+    chat: Option<String>,
+    native_id: String,
+) -> Result<Value, String> {
+    let cwd = state
+        .lock()
+        .unwrap()
+        .folders
+        .get(project)
+        .ok_or("项目不存在")?
+        .clone();
+    let loaded = agent::load(&agent, &cwd, &native_id).await?;
+    if let Some(chat_id) = chat {
+        let mut store = state.lock().unwrap();
+        let session = store.sessions.entry((project, agent, chat_id)).or_default();
+        if !session.busy && session.native.is_none() {
+            session.native = Some(native_id);
+        }
+    }
+    Ok(loaded)
 }
 
 #[tauri::command]
@@ -134,6 +272,9 @@ fn main() {
             git::git,
             theme,
             models,
+            list_sessions,
+            search_sessions,
+            load_session,
             pick_folder,
             send,
             stop

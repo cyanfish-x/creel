@@ -10,6 +10,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Creel",
         "width": 1200,
         "height": 800,

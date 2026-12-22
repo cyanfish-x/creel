@@ -49,4 +49,12 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 
 2026-12-22，Windows x64，Codex CLI 0.179.0、Antigravity CLI 1.6.1。Release 桌面窗口在临时目录读取同一个测试文件。Codex 展开命令可见实际命令、测试码和退出码 0，Markdown 表格共 20 行。Antigravity 展示文件读取记录并按要求附加前缀返回测试码，续发后停止，窗口从停止中切到已停止。两次后台完成均显示未读，进入对应会话后清除。上滚后切换会话再返回仍能使用回到底部按钮。最后一次构建后在 Codex 生成时停止，收到已停止，再在同一会话续发，返回 OK，前一轮保留停止状态。
 
+### 原生会话列表与只读加载实测
+
+2026-12-22，Windows x64，Codex CLI 0.179.0、Antigravity CLI 1.6.1，全程只读未发送提示。
+
+- **列表**：Codex `thread/list` 总计约 351 ms（`init` 161 ms + `list` 150 ms），默认返回 25 条并带 `nextCursor`；含 `id`、`cwd`、`name`（14/25）、`preview`（25/25）、Unix 秒时间戳（`createdAt`/`updatedAt`/`recencyAt`）、`model`、`reasoningEffort`、`originator`。Agy `session/list` 总计约 2200 ms（`init` 156 ms + `list` 1913 ms），返回全量 11 条且无分页；仅含 `sessionId`、`cwd`、`title`、ISO-8601 UTC `updatedAt`。前端需并发拉取，Codex 先出结果再补 Agy。
+- **读取历史**：Codex `thread/resume` 在线程被其他进程占用时报 `-32600: thread ... already has an active writer`，而 `thread/list` 中 `status.type` 仍显示 `notLoaded` 无法预判；改用 `thread/read({ threadId, includeTurns: true })` 约 151 ms 即可绕过写锁返回完整 `thread.turns[]`。Agy `session/load` 单次约 19 ms，返回 `configOptions` 并按时间序通过 `session/update` 回放 `user_message_chunk`、`tool_call`（已带完整状态与输出）、`agent_thought_chunk` 和 `agent_message_chunk`。
+- **全文搜索**：Codex `thread/search` 可用，必须传 `searchTerm` 并在 `initialize` 中声明 `capabilities: { experimentalApi: true }`，实测约 1146 ms，返回 `{ data: [{ thread, snippet }], nextCursor, backwardsCursor }`（`thread/list` 的 `searchTerm` 仅匹配标题）。因依赖 `experimentalApi`，升级 Codex CLI 后需复核字段与可用性。Agy ACP 未暴露 `search` RPC；实测在单条连接内顺序 `session/load` 全部 11 条会话总耗时 203 ms（平均 18 ms/条），可用于纯内存文本缓存搜索。
+
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。

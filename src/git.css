@@ -50,9 +50,9 @@
   color: var(--muted);
 }
 .gBar {
-  height: 59px;
+  height: 44px;
   flex: none;
-  padding: 0 10px 0 14px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
@@ -232,7 +232,6 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding: 0 12px 8px;
 }
 .gWork textarea {
@@ -404,7 +403,6 @@
   padding: 4px 0;
   font: 12px/1.55 Consolas, monospace;
   overflow: auto;
-  scrollbar-width: thin;
   background: var(--bg);
 }
 .gitPatch pre .hunk > span {
@@ -449,7 +447,6 @@
 }
 .gTimeline {
   overflow: auto;
-  scrollbar-width: thin;
   min-height: 0;
   padding: 0 12px 10px;
 }

@@ -6,14 +6,19 @@ import { selectModel, type Catalog } from "./models";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import {
   eventQueue,
   chatHistory,
+  chatTitle,
+  mergeRemoteSessions,
   newChatDraft,
   receive,
   type Agent,
+  type LoadedSession,
   type Project,
+  type SessionSummary,
   type Chat,
   type Event,
 } from "./chat";
@@ -22,6 +27,48 @@ const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
 const projectName = (p: Project) =>
   p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
+function highlight(text: string, query: string) {
+  const q = query.trim();
+  if (!q) return text;
+  const lower = text.toLowerCase();
+  const qLower = q.toLowerCase();
+  const parts: (string | { mark: string })[] = [];
+  let from = 0;
+  while (from < text.length) {
+    const idx = lower.indexOf(qLower, from);
+    if (idx < 0) {
+      parts.push(text.slice(from));
+      break;
+    }
+    if (idx > from) parts.push(text.slice(from, idx));
+    parts.push({ mark: text.slice(idx, idx + q.length) });
+    from = idx + q.length;
+  }
+  return parts.map((p, i) =>
+    typeof p === "string" ? p : <mark key={i}>{p.mark}</mark>,
+  );
+}
+function shortTime(ts?: number) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return d.toTimeString().slice(0, 5);
+  }
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+function relativeTime(ts?: number) {
+  if (!ts) return "";
+  const diff = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "刚刚";
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d`;
+  return shortTime(ts);
+}
 // 只容忍缩放导致的亚像素误差，短对话滚到顶部也应能保持位置。
 function atBottom(el: HTMLElement) {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
@@ -37,6 +84,99 @@ function blank(project: Project, agent: Agent): Chat {
   };
 }
 
+const platform: "macos" | "windows" | "web" = isTauri()
+  ? /Mac/i.test(navigator.userAgent)
+    ? "macos"
+    : "windows"
+  : "web";
+
+function WindowControls() {
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    const win = getCurrentWindow();
+    let unlisten: (() => void) | undefined;
+    void win.isMaximized().then(setMaximized).catch(() => {});
+    void win
+      .onResized(() => {
+        void win.isMaximized().then(setMaximized).catch(() => {});
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+  const win = getCurrentWindow();
+  return (
+    <div className="winControls">
+      <button
+        className="winBtn"
+        title="最小化"
+        aria-label="最小化"
+        onClick={() => void win.minimize()}
+      >
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2 6h8" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+      </button>
+      <button
+        className="winBtn"
+        title={maximized ? "还原" : "最大化"}
+        aria-label={maximized ? "还原" : "最大化"}
+        onClick={() => void win.toggleMaximize()}
+      >
+        {maximized ? (
+          <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <rect
+              x="2"
+              y="3.5"
+              width="6.5"
+              height="6.5"
+              rx="1"
+              stroke="currentColor"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M4 3.5V2.5a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V7a1 1 0 0 1-1 1H8.5"
+              stroke="currentColor"
+              strokeWidth="1.1"
+            />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <rect
+              x="2"
+              y="2"
+              width="8"
+              height="8"
+              rx="1"
+              stroke="currentColor"
+              strokeWidth="1.2"
+            />
+          </svg>
+        )}
+      </button>
+      <button
+        className="winBtn winClose"
+        title="关闭"
+        aria-label="关闭"
+        onClick={() => void win.close()}
+      >
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path
+            d="M2.5 2.5l7 7m0-7l-7 7"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 function App({ initial }: { initial: Project }) {
   const [chats, setChats] = useState(() => [blank(initial, "codex")]);
   const [active, setActive] = useState(chats[0].id);
@@ -45,6 +185,13 @@ function App({ initial }: { initial: Project }) {
   const [dock, setDock] = useState(() => innerWidth > 1040 && isTauri());
   const gitDrafts = useRef(new Map<number, string>());
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchIdx, setSearchIdx] = useState(0);
+  const [remoteHits, setRemoteHits] = useState<SessionSummary[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const searchSeq = useRef(0);
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState("");
   const [folded, setFolded] = useState<number[]>([]);
   const positions = useRef(new Map<string, number>());
@@ -55,15 +202,53 @@ function App({ initial }: { initial: Project }) {
   const follow = useRef(true);
   const current = chats.find((c) => c.id === active)!;
   const { agent, project, status, turns, draft } = current;
-  const title = turns[0]?.question || "新建对话";
-  const projects = [...new Set(chats.map((c) => c.project))];
+  const title = chatTitle(current);
+  const projects = [
+    ...new Map(chats.map((c) => [c.project.id, c.project])).values(),
+  ];
   const native = isTauri();
 
   const { catalog, loading, problem } = current;
-  const history = chatHistory(chats, search);
-  const visible = search
-    ? projects.filter((p) => history.some((c) => c.project === p))
-    : projects;
+  const history = chatHistory(chats, "");
+  const localSearchHits = chatHistory(chats, search).map((c) => ({
+    key: c.id,
+    chatId: c.id,
+    agent: c.agent,
+    project: c.project,
+    title: chatTitle(c),
+    updatedAt: c.updatedAt ?? c.turns.at(-1)?.ended ?? c.turns.at(-1)?.started,
+    snippet: undefined as string | undefined,
+    summary: undefined as SessionSummary | undefined,
+  }));
+  const searchResults = (() => {
+    if (!search.trim() || !remoteHits) return localSearchHits;
+    const byKey = new Map<string, (typeof localSearchHits)[number]>();
+    for (const h of remoteHits) {
+      const existing = chats.find(
+        (c) => c.agent === h.agent && c.nativeId === h.nativeId,
+      );
+      const id = existing?.id ?? `native:${h.agent}:${h.nativeId}`;
+      byKey.set(`${h.agent}:${h.nativeId}`, {
+        key: id,
+        chatId: id,
+        agent: h.agent,
+        project: existing?.project ?? { id: h.project, path: h.cwd },
+        title: existing ? chatTitle(existing) : h.title,
+        updatedAt: h.updatedAt,
+        snippet: h.snippet,
+        summary: h,
+      });
+    }
+    for (const l of localSearchHits) {
+      const c = chats.find((x) => x.id === l.chatId);
+      const dedupeKey = c?.nativeId ? `${c.agent}:${c.nativeId}` : l.chatId;
+      if (!byKey.has(dedupeKey)) byKey.set(dedupeKey, l);
+    }
+    return [...byKey.values()].sort(
+      (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
+    );
+  })();
+  const visible = projects;
 
   async function loadModels(model?: string) {
     const token = crypto.randomUUID();
@@ -91,15 +276,78 @@ function App({ initial }: { initial: Project }) {
   useEffect(() => {
     if (native && !catalog && !loading && !problem) void loadModels();
   }, [active, agent, project]);
+  useEffect(() => {
+    if (!native) return;
+    let alive = true;
+    for (const a of agents) {
+      invoke<SessionSummary[]>("list_sessions", { agent: a })
+        .then((items) => {
+          if (alive) setChats((prev) => mergeRemoteSessions(prev, items));
+        })
+        .catch(console.error);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [native]);
   useLayoutEffect(() => {
     if (native) void invoke("theme", { dark }).catch(console.error);
   }, [dark]);
   useEffect(() => {
+    const dialog = searchDialog.current;
+    if (!dialog) return;
+    if (searchOpen) {
+      setSearchIdx(0);
+      if (!dialog.open) dialog.showModal();
+      searchInput.current?.focus();
+    } else if (dialog.open) {
+      dialog.close();
+      setSearch("");
+      setRemoteHits(null);
+      setSearching(false);
+    }
+  }, [searchOpen]);
+  useEffect(() => {
+    if (!searchOpen || !native) return;
+    const q = search.trim();
+    if (!q) {
+      searchSeq.current++;
+      setRemoteHits(null);
+      setSearching(false);
+      return;
+    }
+    const seq = ++searchSeq.current;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      invoke<SessionSummary[]>("search_sessions", { query: q })
+        .then((hits) => {
+          if (seq !== searchSeq.current) return;
+          setRemoteHits(hits);
+          setSearchIdx(0);
+        })
+        .catch(console.error)
+        .finally(() => {
+          if (seq === searchSeq.current) setSearching(false);
+        });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, searchOpen, native]);
+  useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenu(menu === "models" ? "strength" : "");
+      if (e.key === "Escape") {
+        if (searchOpen) {
+          setSearchOpen(false);
+          return;
+        }
+        setMenu(menu === "models" ? "strength" : "");
+      }
       if (e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openNewChat();
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setSearchOpen(true);
       }
     }
     window.addEventListener("keydown", key);
@@ -134,10 +382,74 @@ function App({ initial }: { initial: Project }) {
     if (innerWidth <= 800) setSide(false);
     setSearch("");
     selectedId.current = id;
+    const target = chats.find((c) => c.id === id);
     patch(id, (c) => ({ ...c, unread: false }));
     setActive(id);
     setMenu("");
     input.current?.focus();
+    if (
+      native &&
+      target?.nativeId &&
+      !target.loaded &&
+      !target.loadingHistory
+    ) {
+      loadHistory(target.id, target.project.id, target.agent, target.nativeId);
+    }
+  }
+  function loadHistory(
+    id: string,
+    projectId: number,
+    targetAgent: Agent,
+    nativeId: string,
+  ) {
+    patch(id, (c) => ({ ...c, loadingHistory: true, historyError: "" }));
+    invoke<LoadedSession>("load_session", {
+      project: projectId,
+      agent: targetAgent,
+      chat: id,
+      nativeId,
+    })
+      .then((data) => {
+        patch(id, (c) => ({
+          ...c,
+          turns: data.turns,
+          loaded: true,
+          loadingHistory: false,
+          historyError: "",
+        }));
+      })
+      .catch((err) => {
+        patch(id, (c) => ({
+          ...c,
+          loadingHistory: false,
+          historyError: String(err),
+        }));
+      });
+  }
+  function openSearchHit(hit: (typeof searchResults)[number]) {
+    setSearchOpen(false);
+    const existing = chats.find((c) => c.id === hit.chatId);
+    if (!hit.summary || existing) {
+      select(hit.chatId);
+      return;
+    }
+    const s = hit.summary;
+    const id = hit.chatId;
+    if (atBottom(stream.current!)) positions.current.delete(active);
+    else positions.current.set(active, stream.current!.scrollTop);
+    if (innerWidth <= 800) setSide(false);
+    setMenu("");
+    selectedId.current = id;
+    setChats((prev) =>
+      mergeRemoteSessions(prev, [s]).map((c) =>
+        c.id === id
+          ? { ...c, unread: false, loadingHistory: native, historyError: "" }
+          : c,
+      ),
+    );
+    setActive(id);
+    input.current?.focus();
+    if (native) loadHistory(id, s.project, s.agent, s.nativeId);
   }
   function openNewChat() {
     openDraft(project);
@@ -167,11 +479,11 @@ function App({ initial }: { initial: Project }) {
   async function pick() {
     const p = await invoke<Project | null>("pick_folder");
     if (!p) return;
-    const selected = projects.find((x) => x.path === p.path) ?? p;
+    const selected = projects.find((x) => x.id === p.id) ?? p;
     switchProject(selected);
   }
   function switchProject(selected: Project) {
-    if (selected !== project) openDraft(selected);
+    if (selected.id !== project.id) openDraft(selected);
   }
   function changeLevel(i: number) {
     if (catalog)
@@ -254,36 +566,68 @@ function App({ initial }: { initial: Project }) {
   }
   return (
     <div className={dark ? "app dark" : "app"} onClick={() => setMenu("")}>
+      <div
+        className={platform === "macos" ? "titlebar mac" : "titlebar"}
+        data-tauri-drag-region
+      >
+        <div className="tbBrand" data-tauri-drag-region>
+          <img src={logo} width="18" alt="" data-tauri-drag-region />
+          <strong data-tauri-drag-region>Creel</strong>
+        </div>
+        <div className="tbLeftTools">
+          <button
+            className="tbIcon"
+            title={side ? "收起左侧栏" : "打开左侧栏"}
+            aria-label={side ? "收起左侧栏" : "打开左侧栏"}
+            aria-pressed={side}
+            onClick={() => setSide(!side)}
+          >
+            <Icon name="panel" />
+          </button>
+          <button
+            className="tbIcon"
+            title="搜索对话 (Ctrl P)"
+            aria-label="搜索对话"
+            aria-pressed={searchOpen}
+            onClick={() => setSearchOpen(true)}
+          >
+            <Icon name="search" />
+          </button>
+        </div>
+        <div className="tbSpacer" data-tauri-drag-region />
+        <div className="tbTools">
+          <button
+            className="tbIcon"
+            title="切换主题"
+            aria-label="切换主题"
+            onClick={() => {
+              localStorage.setItem("theme", dark ? "light" : "dark");
+              setDark(!dark);
+            }}
+          >
+            <Icon name={dark ? "sun" : "moon"} />
+          </button>
+          <button
+            className="tbIcon flip"
+            title={dock ? "收起 Git 侧栏" : "打开 Git 侧栏"}
+            aria-label={dock ? "收起 Git 侧栏" : "打开 Git 侧栏"}
+            aria-pressed={dock}
+            onClick={() => setDock(!dock)}
+          >
+            <Icon name="panel" />
+          </button>
+        </div>
+        {platform === "windows" && <WindowControls />}
+      </div>
+      <div className="workspaceShell">
       {side && (
         <aside>
-          <div className="brand">
-            <img src={logo} width="29" alt="" />
-            Creel
-            <button
-              className="push"
-              title="切换主题"
-              onClick={() => {
-                localStorage.setItem("theme", dark ? "light" : "dark");
-                setDark(!dark);
-              }}
-            >
-              <Icon name={dark ? "sun" : "moon"} />
-            </button>
-          </div>
           <button className="new" onClick={openNewChat}>
             <Icon name="plus" />
             新建对话<kbd className="push">Ctrl K</kbd>
           </button>
-          <label className="search">
-            <Icon name="search" />
-            <input
-              placeholder="搜索对话"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
+          <small className="navLabel">{visible.length ? "项目" : "暂无对话"}</small>
           <nav>
-            <small>{visible.length ? "项目" : "未找到对话"}</small>
             {visible.map((p) => (
               <section key={p.id}>
                 <button
@@ -303,9 +647,9 @@ function App({ initial }: { initial: Project }) {
                     <Icon name={folded.includes(p.id) ? "right" : "down"} />
                   </span>
                 </button>
-                {(!folded.includes(p.id) || search) &&
+                {!folded.includes(p.id) &&
                   history
-                    .filter((c) => c.project === p)
+                    .filter((c) => c.project.id === p.id)
                     .map((c) => (
                       <button
                         key={c.id}
@@ -315,9 +659,7 @@ function App({ initial }: { initial: Project }) {
                         onClick={() => select(c.id)}
                       >
                         <Icon name={c.agent} />
-                        <span className="clip">
-                          {c.turns[0].question}
-                        </span>
+                        <span className="clip">{chatTitle(c)}</span>
                         <small className="push">
                           {c.status ||
                             (c.unread ? (
@@ -325,7 +667,7 @@ function App({ initial }: { initial: Project }) {
                                 ● {c.turns.at(-1)?.outcome}
                               </span>
                             ) : (
-                              c.turns.at(-1)?.time
+                              c.turns.at(-1)?.time || shortTime(c.updatedAt)
                             ))}
                         </small>
                       </button>
@@ -333,7 +675,7 @@ function App({ initial }: { initial: Project }) {
               </section>
             ))}
           </nav>
-          <footer>本地会话 · 仅本次运行</footer>
+          <footer>原生会话 · 实时读取</footer>
         </aside>
       )}
       {side && (
@@ -345,19 +687,17 @@ function App({ initial }: { initial: Project }) {
       )}
       <main>
         <header>
-          <button title="切换侧栏" onClick={() => setSide(!side)}>
-            <Icon name="panel" />
-          </button>
           <span className="clip breadcrumb" title={project.path}>
             {projectName(project)}
           </span>
           <span className="slash">/</span>
           <strong className="clip">{title}</strong>
           <span className="push badge">{status || names[agent]}</span>
-          <button title="新建对话" onClick={openNewChat}>
-            <Icon name="plus" />
-          </button>
-          {!dock && <button className="flip" title="打开 Git 侧栏" onClick={() => setDock(true)}><Icon name="panel" /></button>}
+          {!side && (
+            <button title="新建对话" onClick={openNewChat}>
+              <Icon name="plus" />
+            </button>
+          )}
         </header>
         <article
           ref={stream}
@@ -377,22 +717,34 @@ function App({ initial }: { initial: Project }) {
           }}
         >
           <div className="wrap">
-            {!turns.length && (
+            {!turns.length && current.loadingHistory && (
               <div className="empty">
-                <img src={logo} width="44" alt="" />
-                <h2>选择对话助手</h2>
-                {agents.map((a) => (
-                  <button
-                    key={a}
-                    className={a === agent ? "selected" : ""}
-                    onClick={() => choose(a)}
-                  >
-                    <Icon name={a} />
-                    {names[a]}
-                  </button>
-                ))}
+                <p>正在加载原生会话历史…</p>
               </div>
             )}
+            {!turns.length && current.historyError && (
+              <div className="empty">
+                <p>历史加载失败 · {current.historyError}</p>
+              </div>
+            )}
+            {!turns.length &&
+              !current.loadingHistory &&
+              !current.historyError && (
+                <div className="empty">
+                  <img src={logo} width="44" alt="" />
+                  <h2>选择对话助手</h2>
+                  {agents.map((a) => (
+                    <button
+                      key={a}
+                      className={a === agent ? "selected" : ""}
+                      onClick={() => choose(a)}
+                    >
+                      <Icon name={a} />
+                      {names[a]}
+                    </button>
+                  ))}
+                </div>
+              )}
             {turns.map((t, i) => (
               <section key={`${active}-${i}`}>
                 <div className="question">{t.question}</div>
@@ -534,6 +886,84 @@ function App({ initial }: { initial: Project }) {
         </div>
       </main>
       {dock && <GitPanel key={project.id} project={project.id} drafts={gitDrafts.current} activity={status} close={() => setDock(false)} />}
+      </div>
+      <dialog
+        ref={searchDialog}
+        className="searchDialog"
+        aria-label="搜索对话"
+        onCancel={(e) => {
+          e.preventDefault();
+          setSearchOpen(false);
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setSearchOpen(false);
+        }}
+      >
+        <div className="searchHead">
+          <Icon name="search" />
+          <input
+            ref={searchInput}
+            type="search"
+            placeholder="搜索对话…"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setSearchIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (!searchResults.length) return;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSearchIdx((i) => Math.min(i + 1, searchResults.length - 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSearchIdx((i) => Math.max(i - 1, 0));
+              } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                const picked = searchResults[searchIdx];
+                if (picked) openSearchHit(picked);
+              }
+            }}
+          />
+          {searching && <small className="searchStatus">搜索中…</small>}
+          <kbd>Esc</kbd>
+        </div>
+        <div className="searchResults">
+          {searchResults.length ? (
+            searchResults.map((c, i) => (
+              <button
+                key={c.key}
+                className={i === searchIdx ? "searchItem active" : "searchItem"}
+                onMouseEnter={() => setSearchIdx(i)}
+                onClick={() => openSearchHit(c)}
+              >
+                <Icon name={c.agent} />
+                <div className="searchText">
+                  <div className="searchRow">
+                    <span className="clip">{highlight(c.title, search)}</span>
+                    <span className="searchMeta clip">
+                      <Icon name="folder" />
+                      <span className="clip">{projectName(c.project)}</span>
+                    </span>
+                    <span className="searchTime">
+                      {relativeTime(c.updatedAt)}
+                    </span>
+                  </div>
+                  {c.snippet && (
+                    <div className="searchSnippet clip">
+                      {highlight(c.snippet, search)}
+                    </div>
+                  )}
+                </div>
+              </button>
+            ))
+          ) : (
+            <div className="searchEmpty">
+              {searching ? "正在搜索对话内容…" : "未找到匹配的对话"}
+            </div>
+          )}
+        </div>
+      </dialog>
     </div>
   );
 }

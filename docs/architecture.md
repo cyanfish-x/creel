@@ -11,12 +11,14 @@
 - [模型配置](../src-tauri/src/agent/models.rs)按项目和助手读取，前端按会话保存选择，发送时取快照。Codex 从 model/list 读档位，config/read 只取当前模型和强度。Agy 用单独的 session/new 探测可选项，避免预览配置影响正在生成的会话，可能留下空的原生会话。发送时在 new/load 后依次确认模型和强度，回执不符则中止发送。协议变化后复查空会话成本及回执字段。
 - Rust 持有目录表、原生会话映射与停止信号。每个活动轮次独立启动一个 CLI 客户端，完成后关闭管道，下一轮用原生 ID 恢复。这样没有长期空闲的客户端，但增加续聊启动时间和历史回放成本。原生守护进程另计。只有验证多会话目录隔离、请求路由和取消语义后再考虑共享长连接。
 - [适配器](../src-tauri/src/agent.rs)只在发出本轮提示后转发正文，避免 Agy 加载历史时重复显示。停止意图等待 Codex 的 turn/started，再用其原生轮次 ID 请求中断。拒绝审批时单独保留提示，不能把正常结束当作操作获准。原生工具是否自动执行取决于 CLI 策略。思考事件只触发状态，不转发思考正文。工具 ID 只在本轮内有效，终态没有工具结果时标记未确认或已停止。单项输出超过 65536 个 UTF-16 码元时仅保留尾部并提示截断。
-- Windows x64 在 PATH 目录查原生 exe 和 Codex npm 包内的供应商二进制，Agy 还检查本地应用数据目录。新目录由本机选择器授予，前端不传任意外部程序或命令行。升级 npm 包布局后需复查发现逻辑。
+- [原生历史适配器](../src-tauri/src/agent/history.rs)把两家 CLI 作为会话列表与历史的唯一信源，不复制落盘聊天正文。`list_sessions` 并行拉取 Codex `thread/list` 与 Agy `session/list`，归一化为统一的 `SessionSummary` 并按规范化目录注册项目 ID；`load_session` 统一输出 `Turn[]`，其中 Codex 走只读 `thread/read(includeTurns: true)`（避免写锁冲突），Agy 走 `session/load` 并在 Rust 侧把 `session/update` 回放聚合成轮次。`search_sessions` 中 Codex 调原生 `thread/search`（含 `experimentalApi: true`），Agy 在内存懒缓存 `session/load` 正文后生成匹配摘要。续聊时若 Codex `thread/resume` 返回 `already has an active writer`，转化为只读占用提示。
+- 外壳布局按平台分治（[tauri.windows.conf.json](../src-tauri/tauri.windows.conf.json) 无边框自绘 `— □ ×`，[tauri.macos.conf.json](../src-tauri/tauri.macos.conf.json) `Overlay` 原生交通灯并预留左侧安全区）。全局滚动条与轻量表单/`<dialog>` 底座重置集中在 [style.css](../src/style.css)，局部禁止写 `scrollbar-width` 以免 WebView2 禁用 `::-webkit-scrollbar`。
+- Windows x64 在 PATH 目录查原生 exe 和 Codex npm 包内的供应商二进制，Agy 还检查本地应用数据目录。新目录由本机选择器授予（或由受信任的原生 CLI 列表返回后在 Rust 侧登记），前端只传数字项目 ID，不传任意外部程序或命令行。升级 npm 包布局后需复查发现逻辑。
 
 ## 后续设计目标（未全部实现）
 
-- 以本地会话 ID 关联项目绝对路径、提供方和原生会话 ID。原生 CLI 拥有凭证、历史、上下文和工具配置。计划使用用户数据目录中的版本化 JSON，串行写临时文件后替换，保存映射、标题、主题、草稿与最近确认的选项。草稿属于本地敏感数据，不进日志。要做全文检索或历史索引时再评估 SQLite。
-- 启动时先恢复会话索引，打开时才向 CLI 取历史。Codex 使用恢复响应，Agy 将加载期的回放组装成新快照，完成后替换视图。避免把回放再次追加或当作未读。断线时清除旧连接的审批句柄，忽略迟到事件，禁止自动重发。活动任务退出前提示用户，不能承诺关机后继续。
+- TODO(settings): 本地偏好持久化（已打开项目列表、布局状态、未发送草稿、默认模型/档位等）暂不实现，计划后续单独增加设置按钮与设置面板统一管理。当前仅主题沿用 `localStorage`。
+- 断线时清除旧连接的审批句柄，忽略迟到事件，禁止自动重发。活动任务退出前提示用户，不能承诺关机后继续。
 - 输入区展示最近确认的模型与档位。Codex 在新轮提交前校验选项组合。Agy 先改模型，从回执重建可选档位，再提交有效强度。模型切换成功但强度失败时显示原生实际值。生成中的修改排到下轮，不能改写历史。缺少能力时隐藏对应控件。
 
 ## 运行与故障处理

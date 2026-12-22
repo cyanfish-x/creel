@@ -307,3 +307,170 @@ fn progress_is_separate_from_the_answer() {
         Some(json!({"activity":{"id":"a","append":"ok"}}))
     );
 }
+
+#[test]
+fn history_list_normalization() {
+    assert_eq!(
+        history::parse_iso_ms("2026-12-22T03:05:21Z"),
+        Some(1_797_908_721_000)
+    );
+    assert_eq!(
+        history::parse_iso_ms("2026-12-22T03:05:21.45Z"),
+        Some(1_797_908_721_450)
+    );
+    assert_eq!(history::parse_iso_ms("invalid"), None);
+
+    let codex = history::parse_codex_list(&json!({
+        "data": [
+            {
+                "id": "t1",
+                "cwd": "D:\\demo",
+                "name": "命名会话",
+                "preview": "第一行\n第二行",
+                "recencyAt": 1700000002,
+                "updatedAt": 1700000001,
+                "model": "gpt-6",
+                "reasoningEffort": "medium",
+                "originator": "Codex Desktop"
+            },
+            {
+                "id": "t2",
+                "cwd": "D:\\demo",
+                "name": null,
+                "preview": "回退标题\n第二行",
+                "updatedAt": 1700000000
+            }
+        ]
+    }));
+    assert_eq!(codex.len(), 2);
+    assert_eq!(codex[0]["title"], "命名会话");
+    assert_eq!(codex[0]["updatedAt"], 1_700_000_002_000i64);
+    assert_eq!(codex[1]["title"], "回退标题");
+    assert_eq!(codex[1]["updatedAt"], 1_700_000_000_000i64);
+
+    let agy = history::parse_agy_list(&json!({
+        "sessions": [
+            {
+                "sessionId": "s1",
+                "cwd": "D:\\demo",
+                "title": "Agy 对话",
+                "updatedAt": "2026-12-22T03:05:21Z"
+            }
+        ]
+    }));
+    assert_eq!(agy.len(), 1);
+    assert_eq!(agy[0]["agent"], "agy");
+    assert_eq!(agy[0]["nativeId"], "s1");
+    assert_eq!(agy[0]["updatedAt"], 1_797_908_721_000i64);
+}
+
+#[test]
+fn history_load_codex_and_agy_replay() {
+    let codex = history::parse_codex_thread(&json!({
+        "thread": {
+            "model": "gpt-6",
+            "reasoningEffort": "high",
+            "turns": [
+                {
+                    "status": "interrupted",
+                    "startedAt": 100,
+                    "completedAt": 105,
+                    "items": [
+                        {"type": "userMessage", "content": [{"text": "问题一"}]},
+                        {"type": "reasoning", "text": "内部思考"},
+                        {"type": "commandExecution", "id": "c1", "command": "echo hi", "aggregatedOutput": "hi", "status": "completed"},
+                        {"type": "agentMessage", "text": "部分答复"}
+                    ]
+                }
+            ]
+        }
+    }));
+    assert_eq!(codex["model"], "gpt-6");
+    assert_eq!(codex["turns"][0]["question"], "问题一");
+    assert_eq!(codex["turns"][0]["outcome"], "已停止");
+    assert_eq!(codex["turns"][0]["reply"], "部分答复");
+    assert_eq!(codex["turns"][0]["blocks"].as_array().unwrap().len(), 2);
+
+    let mut replay = history::AgyReplay::new();
+    for u in [
+        json!({"sessionUpdate":"user_message_chunk","content":{"text":"第一问"}}),
+        json!({"sessionUpdate":"tool_call","toolCallId":"t1","title":"读文件","status":"completed","rawOutput":"ok"}),
+        json!({"sessionUpdate":"agent_thought_chunk","content":{"text":"隐藏思考"}}),
+        json!({"sessionUpdate":"agent_message_chunk","content":{"text":"你好"}}),
+        json!({"sessionUpdate":"agent_message_chunk","content":{"text":"世界"}}),
+        json!({"sessionUpdate":"user_message_chunk","content":{"text":"第二问"}}),
+        json!({"sessionUpdate":"agent_message_chunk","content":{"text":"收到"}}),
+    ] {
+        replay.push(&u);
+    }
+    let agy = replay.finish(&json!({
+        "configOptions": [
+            {"id": "model", "currentValue": "gemini-4-neon"},
+            {"id": "thought_level", "currentValue": "medium"}
+        ]
+    }));
+    assert_eq!(agy["model"], "gemini-4-neon");
+    assert_eq!(agy["effort"], "medium");
+    assert_eq!(agy["turns"].as_array().unwrap().len(), 2);
+    assert_eq!(agy["turns"][0]["question"], "第一问");
+    assert_eq!(agy["turns"][0]["reply"], "你好世界");
+    assert_eq!(agy["turns"][0]["blocks"][0]["label"], "读文件");
+    assert_eq!(agy["turns"][1]["question"], "第二问");
+    assert_eq!(agy["turns"][1]["reply"], "收到");
+}
+
+#[tokio::test]
+async fn codex_active_writer_error_is_localized() {
+    let (_tx, rx) = oneshot::channel();
+    let mut native = Some("locked".to_string());
+    let err = exchange(
+        "codex",
+        Path::new("demo"),
+        &mut native,
+        ("hello", &Value::Null),
+        rx,
+        |_| Ok(()),
+        (
+            Vec::new(),
+            r#"{"id":2,"error":{"code":-32600,"message":"thread locked already has an active writer"}}"#.as_bytes(),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("只读"), "实际错误: {err}");
+}
+
+#[test]
+fn history_search_codex_and_agy_cache() {
+    let codex = history::parse_codex_search(&json!({
+        "data": [
+            {
+                "thread": {
+                    "id": "t9",
+                    "cwd": "D:\\creel",
+                    "name": "顶栏改造",
+                    "updatedAt": 1700000100
+                },
+                "snippet": "把  顶栏\n改成紧凑统一"
+            }
+        ]
+    }));
+    assert_eq!(codex.len(), 1);
+    assert_eq!(codex[0]["nativeId"], "t9");
+    assert_eq!(codex[0]["snippet"], "把 顶栏 改成紧凑统一");
+
+    assert_eq!(
+        history::snippet_around("前面很多中文字符然后出现关键词Rust搜索后面也有很多文字", "rust", 4),
+        Some("…现关键词Rust搜索后面…".to_owned())
+    );
+
+    let mut cache = std::collections::HashMap::new();
+    cache.insert("a1".to_owned(), "第一轮讨论了自绘顶栏和滚动条样式".to_owned());
+    let hits = history::search_agy_cache(
+        &[json!({"agent":"agy","nativeId":"a1","cwd":"D:\\creel","title":"界面调整","updatedAt":2000})],
+        &cache,
+        "顶栏",
+    );
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0]["snippet"].as_str().unwrap().contains("顶栏"));
+}

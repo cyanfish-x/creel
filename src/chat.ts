@@ -31,10 +31,33 @@ export type Chat = {
   unread?: boolean;
   draft: string;
   status: string;
+  nativeId?: string;
+  title?: string;
+  updatedAt?: number;
+  loaded?: boolean;
+  loadingHistory?: boolean;
+  historyError?: string;
   catalog?: import("./models").Catalog;
   loading?: string;
   retryModel?: string;
   problem?: string;
+};
+export type SessionSummary = {
+  agent: Agent;
+  nativeId: string;
+  project: number;
+  cwd: string;
+  title: string;
+  updatedAt: number;
+  model?: string;
+  effort?: string;
+  originator?: string;
+  snippet?: string;
+};
+export type LoadedSession = {
+  turns: Turn[];
+  model?: string;
+  effort?: string;
 };
 export type Event = {
   receivedAt?: number;
@@ -50,14 +73,55 @@ export type Event = {
 };
 
 export function newChatDraft(chats: Chat[], project: Project) {
-  return chats.find((c) => c.project.id === project.id && !c.turns.length);
+  return chats.find(
+    (c) => c.project.id === project.id && !c.turns.length && !c.nativeId,
+  );
+}
+
+export function chatTitle(c: Chat) {
+  return c.turns[0]?.question || c.title || "新建对话";
 }
 
 export function chatHistory(chats: Chat[], search: string) {
   const query = search.toLowerCase();
-  return chats.filter((c) =>
-    c.turns[0]?.question.toLowerCase().includes(query),
+  return chats.filter((c) => {
+    if (!c.turns.length && !c.nativeId) return false;
+    return chatTitle(c).toLowerCase().includes(query);
+  });
+}
+
+export function mergeRemoteSessions(
+  chats: Chat[],
+  summaries: SessionSummary[],
+): Chat[] {
+  const known = new Set(
+    chats.filter((c) => c.nativeId).map((c) => `${c.agent}:${c.nativeId}`),
   );
+  const byProject = new Map(chats.map((c) => [c.project.id, c.project]));
+  const added: Chat[] = [];
+  for (const s of [...summaries].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    const key = `${s.agent}:${s.nativeId}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    let project = byProject.get(s.project);
+    if (!project) {
+      project = { id: s.project, path: s.cwd };
+      byProject.set(s.project, project);
+    }
+    added.push({
+      id: `native:${s.agent}:${s.nativeId}`,
+      project,
+      agent: s.agent,
+      nativeId: s.nativeId,
+      title: s.title,
+      updatedAt: s.updatedAt,
+      turns: [],
+      draft: "",
+      status: "",
+      loaded: false,
+    });
+  }
+  return added.length ? [...chats, ...added] : chats;
 }
 
 export function running(b: Activity) {
