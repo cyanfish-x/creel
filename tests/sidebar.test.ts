@@ -6,8 +6,10 @@ import {
   clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  formatFullTime,
   formatSessionTime,
   hasActiveFilters,
+  hasUnreadChats,
   isChatUnread,
   markAllRead,
   markChatRead,
@@ -148,6 +150,24 @@ test("已读水位：首启不误报，新更新触发未读，已读和全部�
   expect(isChatUnread(futureChat, state)).toBe(false);
 });
 
+test("项目级未读聚合：任一非当前会话未读时返回 true", () => {
+  const state: ReadState = { baseline: 1000, readAt: {} };
+  const readChat = makeChat("read", "codex", 900);
+  const unreadChat = makeChat("unread", "agy", 1500);
+  const runtimeUnread = makeChat("rt", "codex", 800, 1, { unread: true });
+
+  expect(hasUnreadChats([], state)).toBe(false);
+  expect(hasUnreadChats([readChat], state)).toBe(false);
+  expect(hasUnreadChats([readChat, unreadChat], state)).toBe(true);
+  expect(hasUnreadChats([readChat, unreadChat], state, unreadChat.id)).toBe(
+    false,
+  );
+  expect(hasUnreadChats([readChat, runtimeUnread], state)).toBe(true);
+  expect(hasUnreadChats([readChat, runtimeUnread], state, runtimeUnread.id)).toBe(
+    false,
+  );
+});
+
 test("会话列表时间：1小时内显示相对时间，超过1小时回退到绝对时间", () => {
   const now = new Date("2026-12-22T22:30:00+08:00").getTime();
   const min = 60_000;
@@ -164,6 +184,16 @@ test("会话列表时间：1小时内显示相对时间，超过1小时回退到
   expect(formatSessionTime(undefined, now, "18:00")).toBe("18:00");
   expect(formatSessionTime(0, now)).toBe("");
   expect(formatSessionTime(now + 10 * min, now, "22:40")).toBe("22:40");
+
+  // 悬停卡片完整时间：当天显示 HH:MM，同年显示 M/D HH:MM，跨年带年份
+  const localNow = new Date(2026, 11, 22, 22, 30).getTime();
+  expect(formatFullTime(localNow - 30 * min, localNow)).toBe("22:00");
+  const earlierThisYear = new Date(2026, 11, 20, 18, 35).getTime();
+  expect(formatFullTime(earlierThisYear, localNow)).toBe("12/20 18:35");
+  const lastYear = new Date(2025, 10, 5, 9, 8).getTime();
+  expect(formatFullTime(lastYear, localNow)).toBe("2025/11/5 09:08");
+  expect(formatFullTime(undefined, localNow, "18:00")).toBe("18:00");
+  expect(formatFullTime(0, localNow)).toBe("");
 });
 
 test("左侧边栏宽度限制在最小与最大值之间，并兼顾视口余量", () => {

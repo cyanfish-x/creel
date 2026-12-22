@@ -46,8 +46,10 @@ import {
   clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  formatFullTime,
   formatSessionTime,
   hasActiveFilters,
+  hasUnreadChats,
   isChatUnread,
   loadListPrefs,
   loadReadState,
@@ -73,6 +75,19 @@ const projectName = (p: Project) =>
   p.isNoProject
     ? "无项目"
     : p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
+function UnreadDot({ title }: { title?: string }) {
+  return (
+    <svg
+      className="unreadDot"
+      viewBox="0 0 8 8"
+      aria-label={title}
+      aria-hidden={title ? undefined : true}
+    >
+      {title && <title>{title}</title>}
+      <circle cx="4" cy="4" r="2.75" fill="currentColor" />
+    </svg>
+  );
+}
 function highlight(text: string, query: string) {
   const q = query.trim();
   if (!q) return text;
@@ -234,7 +249,42 @@ function App({
   const [side, setSide] = useState(true);
   const [sideWidth, setSideWidth] = useState<number | null>(loadSidebarWidth);
   const [sideResizing, setSideResizing] = useState(false);
+  const [hoverCard, setHoverCard] = useState<{
+    chat: Chat;
+    top: number;
+    left: number;
+  } | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
+  const clearHoverCard = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoverCard(null);
+  };
+  const scheduleHoverCard = (chat: Chat, el: HTMLElement) => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    const rect = el.getBoundingClientRect();
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      const maxTop = Math.max(8, window.innerHeight - 108);
+      setHoverCard({
+        chat,
+        top: Math.min(rect.top, maxTop),
+        left: rect.right + 10,
+      });
+    }, 500);
+  };
   const [dock, setDock] = useState(false);
   const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
@@ -1257,32 +1307,41 @@ function App({
               </div>
             )}
           </div>
-          <nav>
+          <nav onScroll={clearHoverCard}>
             {listPrefs.group === "project" ? (
               visible.length ? (
-                visible.map((p) => (
-                  <section key={p.id}>
-                    <button
-                      className="folder"
-                      title={p.path}
-                      onClick={() =>
-                        setFolded((f) =>
-                          f.includes(p.id)
-                            ? f.filter((x) => x !== p.id)
-                            : [...f, p.id],
-                        )
-                      }
-                    >
-                      <Icon name="folder" />
-                      <span className="clip">{projectName(p)}</span>
-                      <span className="push">
-                        <Icon name={folded.includes(p.id) ? "right" : "down"} />
-                      </span>
-                    </button>
-                    {!folded.includes(p.id) &&
-                      filteredHistory
-                        .filter((c) => c.project.id === p.id)
-                        .map((c) => {
+                visible.map((p) => {
+                  const isFolded = folded.includes(p.id);
+                  const projectChats = filteredHistory.filter(
+                    (c) => c.project.id === p.id,
+                  );
+                  const hasUnread = hasUnreadChats(
+                    projectChats,
+                    readState,
+                    active,
+                  );
+                  return (
+                    <section key={p.id}>
+                      <button
+                        className="folder"
+                        title={p.path}
+                        onClick={() =>
+                          setFolded((f) =>
+                            f.includes(p.id)
+                              ? f.filter((x) => x !== p.id)
+                              : [...f, p.id],
+                          )
+                        }
+                      >
+                        <Icon name="folder" />
+                        <span className="clip">{projectName(p)}</span>
+                        <span className="push">
+                          {hasUnread && <UnreadDot title="有未读对话" />}
+                          <Icon name={isFolded ? "right" : "down"} />
+                        </span>
+                      </button>
+                      {!isFolded &&
+                        projectChats.map((c) => {
                           const unread = isChatUnread(c, readState, active);
                           const updatedAt = chatUpdatedAt(c);
                           const timeText = formatSessionTime(
@@ -1290,29 +1349,31 @@ function App({
                             nowTick,
                             c.turns.at(-1)?.time,
                           );
-                          const fullTime =
-                            c.turns.at(-1)?.time || shortTime(updatedAt, nowTick);
                           return (
                             <button
                               key={c.id}
                               className={
                                 active === c.id ? "thread selected" : "thread"
                               }
-                              onClick={() => select(c.id)}
+                              onMouseEnter={(e) =>
+                                scheduleHoverCard(c, e.currentTarget)
+                              }
+                              onMouseLeave={clearHoverCard}
+                              onClick={() => {
+                                clearHoverCard();
+                                select(c.id);
+                              }}
                             >
                               <Icon name={c.agent} />
                               <span className="clip">{chatTitle(c)}</span>
-                              <small
-                                className="push threadTime"
-                                title={fullTime && fullTime !== timeText ? fullTime : undefined}
-                              >
+                              <small className="push threadTime">
                                 {c.status === "等待审批" ? (
                                   <span className="waiting">等待审批</span>
                                 ) : (
                                   c.status ||
                                   (unread ? (
                                     <span className="unread">
-                                      ●{" "}
+                                      <UnreadDot />
                                       {c.unread
                                         ? c.turns.at(-1)?.outcome
                                         : timeText}
@@ -1325,8 +1386,9 @@ function App({
                             </button>
                           );
                         })}
-                  </section>
-                ))
+                    </section>
+                  );
+                })
               ) : (
                 <div className="navEmpty">无匹配对话</div>
               )
@@ -1339,8 +1401,6 @@ function App({
                   nowTick,
                   c.turns.at(-1)?.time,
                 );
-                const fullTime =
-                  c.turns.at(-1)?.time || shortTime(updatedAt, nowTick);
                 return (
                   <button
                     key={c.id}
@@ -1349,22 +1409,25 @@ function App({
                         ? "thread flat selected"
                         : "thread flat"
                     }
-                    title={`${projectName(c.project)} · ${chatTitle(c)}`}
-                    onClick={() => select(c.id)}
+                    onMouseEnter={(e) =>
+                      scheduleHoverCard(c, e.currentTarget)
+                    }
+                    onMouseLeave={clearHoverCard}
+                    onClick={() => {
+                      clearHoverCard();
+                      select(c.id);
+                    }}
                   >
                     <Icon name={c.agent} />
                     <span className="clip">{chatTitle(c)}</span>
-                    <small
-                      className="push threadTime"
-                      title={fullTime && fullTime !== timeText ? fullTime : undefined}
-                    >
+                    <small className="push threadTime">
                       {c.status === "等待审批" ? (
                         <span className="waiting">等待审批</span>
                       ) : (
                         c.status ||
                         (unread ? (
                           <span className="unread">
-                            ●{" "}
+                            <UnreadDot />
                             {c.unread ? c.turns.at(-1)?.outcome : timeText}
                           </span>
                         ) : (
@@ -1379,6 +1442,36 @@ function App({
               <div className="navEmpty">无匹配对话</div>
             )}
           </nav>
+          {hoverCard && (
+            <div
+              className="threadHoverCard"
+              style={{ top: hoverCard.top, left: hoverCard.left }}
+              role="tooltip"
+            >
+              <div className="threadHoverTitle">
+                {chatTitle(hoverCard.chat)}
+              </div>
+              <div className="threadHoverMeta">
+                <Icon name="folder" />
+                <span className="clip">
+                  {projectName(hoverCard.chat.project)}
+                </span>
+              </div>
+              {(() => {
+                const updated = formatFullTime(
+                  chatUpdatedAt(hoverCard.chat),
+                  nowTick,
+                  hoverCard.chat.turns.at(-1)?.time,
+                );
+                return updated ? (
+                  <div className="threadHoverMeta">
+                    <Icon name="clock" />
+                    <span>更新于 {updated}</span>
+                  </div>
+                ) : null;
+              })()}
+            </div>
+          )}
           <footer className="sidebar-foot">
             <button
               type="button"

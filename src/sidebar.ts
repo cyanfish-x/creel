@@ -56,6 +56,25 @@ export function formatSessionTime(
   return fallback || "";
 }
 
+export function formatFullTime(
+  ts?: number,
+  now = Date.now(),
+  fallback?: string,
+): string {
+  if (!ts || ts <= 0) return fallback || "";
+  const d = new Date(ts);
+  const ref = new Date(now);
+  const hm = d.toTimeString().slice(0, 5);
+  if (d.toDateString() === ref.toDateString()) {
+    return hm;
+  }
+  const md = `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+  if (d.getFullYear() === ref.getFullYear()) {
+    return md;
+  }
+  return `${d.getFullYear()}/${md}`;
+}
+
 export function clampSidebarWidth(
   width: number,
   viewportWidth?: number,
@@ -188,6 +207,17 @@ export function isChatUnread(
   if (updated <= 0) return false;
   const lastRead = Math.max(state.baseline, state.readAt[chatKey(c)] ?? 0);
   return updated > lastRead;
+}
+
+export function hasUnreadChats(
+  chats: Pick<
+    Chat,
+    "id" | "agent" | "nativeId" | "unread" | "updatedAt" | "turns"
+  >[],
+  state: ReadState,
+  activeId?: string,
+): boolean {
+  return chats.some((c) => isChatUnread(c, state, activeId));
 }
 
 function pruneReadState(state: ReadState): ReadState {
