@@ -94,15 +94,34 @@ export function mergeRemoteSessions(
   chats: Chat[],
   summaries: SessionSummary[],
 ): Chat[] {
-  const known = new Set(
-    chats.filter((c) => c.nativeId).map((c) => `${c.agent}:${c.nativeId}`),
-  );
+  const byKey = new Map<string, number>();
+  chats.forEach((c, i) => {
+    if (c.nativeId) byKey.set(`${c.agent}:${c.nativeId}`, i);
+  });
   const byProject = new Map(chats.map((c) => [c.project.id, c.project]));
   const added: Chat[] = [];
+  let updated: Chat[] | undefined;
+  const seenAdded = new Set<string>();
   for (const s of [...summaries].sort((a, b) => b.updatedAt - a.updatedAt)) {
     const key = `${s.agent}:${s.nativeId}`;
-    if (known.has(key)) continue;
-    known.add(key);
+    const existingIdx = byKey.get(key);
+    if (existingIdx != null) {
+      const cur = (updated ?? chats)[existingIdx];
+      const nextUpdatedAt = Math.max(cur.updatedAt ?? 0, s.updatedAt);
+      const nextTitle =
+        s.title && s.updatedAt >= (cur.updatedAt ?? 0) ? s.title : cur.title;
+      if (nextUpdatedAt !== cur.updatedAt || nextTitle !== cur.title) {
+        updated ??= [...chats];
+        updated[existingIdx] = {
+          ...cur,
+          updatedAt: nextUpdatedAt,
+          title: nextTitle,
+        };
+      }
+      continue;
+    }
+    if (seenAdded.has(key)) continue;
+    seenAdded.add(key);
     let project = byProject.get(s.project);
     if (!project) {
       project = { id: s.project, path: s.cwd };
@@ -121,7 +140,8 @@ export function mergeRemoteSessions(
       loaded: false,
     });
   }
-  return added.length ? [...chats, ...added] : chats;
+  const base = updated ?? chats;
+  return added.length ? [...base, ...added] : base;
 }
 
 export function running(b: Activity) {
@@ -226,6 +246,7 @@ export function receive(
       ? {
           ...c,
           status,
+          updatedAt: Math.max(c.updatedAt ?? 0, now),
           unread: event.finished ? background : c.unread,
           turns: [...c.turns.slice(0, index), updated],
         }

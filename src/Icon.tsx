@@ -26,6 +26,7 @@ const paths: Record<string, string> = {
     "M9 4v3a2 2 0 0 1-2 2H4M20 9h-3a2 2 0 0 1-2-2V4M15 20v-3a2 2 0 0 1 2-2h3M4 15h3a2 2 0 0 1 2 2v3",
   x: "M6 6l12 12M18 6L6 18",
   list: "M4 6h16M4 12h16M4 18h10",
+  sliders: "M4 7h9m4 0h3M15 5v4M4 12h3m4 0h9M9 10v4M4 17h11m4 0h1M17 15v4",
   more: "M12 5a1 1 0 1 0 .01 0M12 12a1 1 0 1 0 .01 0M12 19a1 1 0 1 0 .01 0",
   external: "M14 4h6v6M20 4l-9 9M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4",
 };
@@ -53,6 +54,15 @@ export function Icon({ name }: { name: string }) {
             d="M8 14.3V6.9a5 5 0 0 1 9.4-2.4L18 5.7M8 9.7l4-2.3"
           />
         ))
+      ) : name === "panelOpen" ? (
+        <>
+          <path d={paths.panel} />
+          <path
+            d="M4 4h5v16H4q-2 0-2-2V6q0-2 2-2Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </>
       ) : (
         <path
           d={paths[name]}

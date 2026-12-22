@@ -119,9 +119,6 @@ dialog::backdrop {
   color: var(--ink);
   background: var(--soft);
 }
-.tbIcon[aria-pressed="true"] {
-  color: var(--accent);
-}
 .winControls {
   display: flex;
   align-items: stretch;
@@ -252,9 +249,147 @@ aside {
 aside .new {
   margin: 0 13px;
 }
+.navHead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 13px 4px 23px;
+}
 .navLabel {
   display: block;
-  padding: 12px 13px 4px 23px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.navHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.navFilterBtn {
+  position: relative;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.navFilterBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.navFilterBtn:hover:not(:disabled),
+.navFilterBtn[aria-expanded="true"] {
+  color: var(--fg);
+  background: var(--bg2);
+}
+.navFilterBtn svg {
+  width: 15px;
+  height: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .navFilterBtn.spinning svg {
+    animation: navSpin 0.8s linear infinite;
+  }
+}
+@keyframes navSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.navFilterDot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.menu.listMenu {
+  top: 0;
+  left: calc(100% + 8px);
+  right: auto;
+  bottom: auto;
+  width: 280px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #0004;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 30;
+}
+@media (max-width: 800px) {
+  .menu.listMenu {
+    top: calc(100% + 4px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+.listMenuRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.listMenuLabel {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 0 2px;
+}
+.listSeg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg2);
+}
+.menu.listMenu .listSeg button {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.menu.listMenu .listSeg button:hover {
+  color: var(--fg);
+  background: transparent;
+}
+.menu.listMenu .listSeg button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg);
+  font-weight: 500;
+  box-shadow: 0 1px 2px #0001;
+}
+.listMenuDivider {
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+.listMenuActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.menu.listMenu .listMenuActions button {
+  width: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+  gap: 6px;
+  border-radius: 6px;
+}
+.menu.listMenu .listMenuActions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.navEmpty {
+  padding: 18px 10px;
+  text-align: center;
   font-size: 12px;
   color: var(--muted);
 }
@@ -552,6 +687,13 @@ summary,
   font-size: 13px;
   padding: 5px 0;
 }
+summary > .clip {
+  min-width: 0;
+}
+summary > span:not(.clip) {
+  flex: none;
+  white-space: nowrap;
+}
 details[open] > summary svg:last-child {
   transform: rotate(90deg);
 }
@@ -750,6 +892,9 @@ details[open] > summary svg:last-child {
   gap: 9px;
   text-align: left;
   font-size: 13px;
+}
+.thread.flat {
+  padding-left: 10px;
 }
 .thread svg {
   width: 16px;

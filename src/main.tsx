@@ -25,6 +25,24 @@ import {
   type Chat,
   type Event,
 } from "./chat";
+import {
+  defaultListPrefs,
+  filterAndSortChats,
+  hasActiveFilters,
+  isChatUnread,
+  loadListPrefs,
+  loadReadState,
+  markAllRead,
+  markChatRead,
+  orderProjects,
+  saveListPrefs,
+  saveReadState,
+  type AgentFilter,
+  type GroupMode,
+  type ListPrefs,
+  type SortOrder,
+  type TimeFilter,
+} from "./sidebar";
 
 const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
@@ -184,8 +202,8 @@ function App({ initial }: { initial: Project }) {
   const [chats, setChats] = useState(() => [blank(initial, "codex")]);
   const [active, setActive] = useState(chats[0].id);
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
-  const [side, setSide] = useState(() => innerWidth > 800);
-  const [dock, setDock] = useState(() => innerWidth > 1040 && isTauri());
+  const [side, setSide] = useState(true);
+  const [dock, setDock] = useState(false);
   const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
@@ -203,6 +221,9 @@ function App({ initial }: { initial: Project }) {
   const searchInput = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState("");
   const [folded, setFolded] = useState<number[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [listPrefs, setListPrefs] = useState<ListPrefs>(loadListPrefs);
+  const [readState, setReadState] = useState(() => loadReadState());
   const positions = useRef(new Map<string, number>());
   const stream = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -219,6 +240,17 @@ function App({ initial }: { initial: Project }) {
 
   const { catalog, loading, problem } = current;
   const history = chatHistory(chats, "");
+  const filteredHistory = filterAndSortChats(history, listPrefs);
+  const filtering = listPrefs.agent !== "all" || listPrefs.time !== "all";
+  const filtersActive = hasActiveFilters(listPrefs);
+  const unreadCount = history.filter((c) =>
+    isChatUnread(c, readState, active),
+  ).length;
+  const visible = orderProjects(
+    projects,
+    filteredHistory,
+    !filtering,
+  );
   const localSearchHits = chatHistory(chats, search).map((c) => ({
     key: c.id,
     chatId: c.id,
@@ -257,7 +289,6 @@ function App({ initial }: { initial: Project }) {
       (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
     );
   })();
-  const visible = projects;
 
   async function loadModels(model?: string) {
     const token = crypto.randomUUID();
@@ -307,6 +338,17 @@ function App({ initial }: { initial: Project }) {
   useEffect(() => {
     if (native && !catalog && !loading && !problem) void loadModels();
   }, [active, agent, project]);
+  function refreshSessions() {
+    if (!native || refreshing) return;
+    setRefreshing(true);
+    void Promise.allSettled(
+      agents.map((a) =>
+        invoke<SessionSummary[]>("list_sessions", { agent: a }).then((items) => {
+          setChats((prev) => mergeRemoteSessions(prev, items));
+        }),
+      ),
+    ).finally(() => setRefreshing(false));
+  }
   useEffect(() => {
     if (!native) return;
     let alive = true;
@@ -321,6 +363,12 @@ function App({ initial }: { initial: Project }) {
       alive = false;
     };
   }, [native]);
+  useEffect(() => {
+    saveListPrefs(listPrefs);
+  }, [listPrefs]);
+  useEffect(() => {
+    saveReadState(readState);
+  }, [readState]);
   useLayoutEffect(() => {
     if (native) void invoke("theme", { dark }).catch(console.error);
   }, [dark]);
@@ -424,6 +472,7 @@ function App({ initial }: { initial: Project }) {
     setSearch("");
     selectedId.current = id;
     const target = chats.find((c) => c.id === id);
+    if (target) setReadState((prev) => markChatRead(prev, target));
     patch(id, (c) => ({ ...c, unread: false }));
     setActive(id);
     setMenu("");
@@ -481,6 +530,15 @@ function App({ initial }: { initial: Project }) {
     if (innerWidth <= 800) setSide(false);
     setMenu("");
     selectedId.current = id;
+    setReadState((prev) =>
+      markChatRead(prev, {
+        id,
+        agent: s.agent,
+        nativeId: s.nativeId,
+        updatedAt: s.updatedAt,
+        turns: [],
+      }),
+    );
     setChats((prev) =>
       mergeRemoteSessions(prev, [s]).map((c) =>
         c.id === id
@@ -623,7 +681,7 @@ function App({ initial }: { initial: Project }) {
             aria-pressed={side}
             onClick={() => setSide(!side)}
           >
-            <Icon name="panel" />
+            <Icon name={side ? "panelOpen" : "panel"} />
           </button>
           <button
             className="tbIcon"
@@ -673,7 +731,7 @@ function App({ initial }: { initial: Project }) {
               setDock(!dock);
             }}
           >
-            <Icon name="panel" />
+            <Icon name={dock ? "panelOpen" : "panel"} />
           </button>
         </div>
         {platform === "windows" && <WindowControls />}
@@ -693,54 +751,247 @@ function App({ initial }: { initial: Project }) {
             <Icon name="plus" />
             新建对话<kbd className="push">Ctrl K</kbd>
           </button>
-          <small className="navLabel">{visible.length ? "项目" : "暂无对话"}</small>
-          <nav>
-            {visible.map((p) => (
-              <section key={p.id}>
-                <button
-                  className="folder"
-                  title={p.path}
-                  onClick={() =>
-                    setFolded((f) =>
-                      f.includes(p.id)
-                        ? f.filter((x) => x !== p.id)
-                        : [...f, p.id],
-                    )
-                  }
-                >
-                  <Icon name="folder" />
-                  <span className="clip">{projectName(p)}</span>
-                  <span className="push">
-                    <Icon name={folded.includes(p.id) ? "right" : "down"} />
-                  </span>
-                </button>
-                {!folded.includes(p.id) &&
-                  history
-                    .filter((c) => c.project.id === p.id)
-                    .map((c) => (
+          <div className="navHead">
+            <small className="navLabel">会话列表</small>
+            <div className="navHeadActions">
+              <button
+                className={
+                  refreshing ? "navFilterBtn spinning" : "navFilterBtn"
+                }
+                title="刷新会话列表"
+                aria-label="刷新会话列表"
+                disabled={!native || refreshing}
+                onClick={refreshSessions}
+              >
+                <Icon name="refresh" />
+              </button>
+              <button
+                className="navFilterBtn"
+                title="排序与过滤"
+                aria-label="排序与过滤"
+                aria-expanded={menu === "list"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenu((m) => (m === "list" ? "" : "list"));
+                }}
+              >
+                <Icon name="sliders" />
+                {filtersActive && (
+                  <span className="navFilterDot" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            {menu === "list" && (
+              <div
+                className="menu listMenu"
+                role="dialog"
+                aria-label="排序与过滤"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="listMenuRow">
+                  <span className="listMenuLabel">分组</span>
+                  <div className="listSeg">
+                    {(
+                      [
+                        ["project", "按项目"],
+                        ["none", "不分组"],
+                      ] as [GroupMode, string][]
+                    ).map(([v, label]) => (
                       <button
-                        key={c.id}
-                        className={
-                          active === c.id ? "thread selected" : "thread"
-                        }
-                        onClick={() => select(c.id)}
+                        key={v}
+                        aria-pressed={listPrefs.group === v}
+                        onClick={() => setListPrefs((p) => ({ ...p, group: v }))}
                       >
-                        <Icon name={c.agent} />
-                        <span className="clip">{chatTitle(c)}</span>
-                        <small className="push">
-                          {c.status ||
-                            (c.unread ? (
-                              <span className="unread">
-                                ● {c.turns.at(-1)?.outcome}
-                              </span>
-                            ) : (
-                              c.turns.at(-1)?.time || shortTime(c.updatedAt)
-                            ))}
-                        </small>
+                        {label}
                       </button>
                     ))}
-              </section>
-            ))}
+                  </div>
+                </div>
+                <div className="listMenuRow">
+                  <span className="listMenuLabel">排序</span>
+                  <div className="listSeg">
+                    {(
+                      [
+                        ["desc", "最新在前"],
+                        ["asc", "最早在前"],
+                      ] as [SortOrder, string][]
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        aria-pressed={listPrefs.order === v}
+                        onClick={() => setListPrefs((p) => ({ ...p, order: v }))}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="listMenuRow">
+                  <span className="listMenuLabel">Agent</span>
+                  <div className="listSeg">
+                    {(
+                      [
+                        ["all", "全部"],
+                        ["codex", "Codex"],
+                        ["agy", "Antigravity"],
+                      ] as [AgentFilter, string][]
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        aria-pressed={listPrefs.agent === v}
+                        onClick={() => setListPrefs((p) => ({ ...p, agent: v }))}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="listMenuRow">
+                  <span className="listMenuLabel">时间</span>
+                  <div className="listSeg">
+                    {(
+                      [
+                        ["all", "全部"],
+                        ["today", "今天"],
+                        ["7d", "7 天"],
+                        ["30d", "30 天"],
+                      ] as [TimeFilter, string][]
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        aria-pressed={listPrefs.time === v}
+                        onClick={() => setListPrefs((p) => ({ ...p, time: v }))}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="listMenuDivider" />
+                <div className="listMenuActions">
+                  <button
+                    disabled={unreadCount === 0}
+                    onClick={() => {
+                      setReadState((prev) => markAllRead(prev, history));
+                      setChats((prev) =>
+                        prev.some((c) => c.unread)
+                          ? prev.map((c) => (c.unread ? { ...c, unread: false } : c))
+                          : prev,
+                      );
+                      setMenu("");
+                    }}
+                  >
+                    <Icon name="check" />
+                    {unreadCount > 0
+                      ? `全部标为已读 (${unreadCount})`
+                      : "全部已读"}
+                  </button>
+                  {filtersActive && (
+                    <button
+                      className="push"
+                      onClick={() => setListPrefs(defaultListPrefs())}
+                    >
+                      重置
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          <nav>
+            {listPrefs.group === "project" ? (
+              visible.length ? (
+                visible.map((p) => (
+                  <section key={p.id}>
+                    <button
+                      className="folder"
+                      title={p.path}
+                      onClick={() =>
+                        setFolded((f) =>
+                          f.includes(p.id)
+                            ? f.filter((x) => x !== p.id)
+                            : [...f, p.id],
+                        )
+                      }
+                    >
+                      <Icon name="folder" />
+                      <span className="clip">{projectName(p)}</span>
+                      <span className="push">
+                        <Icon name={folded.includes(p.id) ? "right" : "down"} />
+                      </span>
+                    </button>
+                    {!folded.includes(p.id) &&
+                      filteredHistory
+                        .filter((c) => c.project.id === p.id)
+                        .map((c) => {
+                          const unread = isChatUnread(c, readState, active);
+                          const timeText =
+                            c.turns.at(-1)?.time || shortTime(c.updatedAt);
+                          return (
+                            <button
+                              key={c.id}
+                              className={
+                                active === c.id ? "thread selected" : "thread"
+                              }
+                              onClick={() => select(c.id)}
+                            >
+                              <Icon name={c.agent} />
+                              <span className="clip">{chatTitle(c)}</span>
+                              <small className="push">
+                                {c.status ||
+                                  (unread ? (
+                                    <span className="unread">
+                                      ●{" "}
+                                      {c.unread
+                                        ? c.turns.at(-1)?.outcome
+                                        : timeText}
+                                    </span>
+                                  ) : (
+                                    timeText
+                                  ))}
+                              </small>
+                            </button>
+                          );
+                        })}
+                  </section>
+                ))
+              ) : (
+                <div className="navEmpty">无匹配对话</div>
+              )
+            ) : filteredHistory.length ? (
+              filteredHistory.map((c) => {
+                const unread = isChatUnread(c, readState, active);
+                const timeText = c.turns.at(-1)?.time || shortTime(c.updatedAt);
+                return (
+                  <button
+                    key={c.id}
+                    className={
+                      active === c.id
+                        ? "thread flat selected"
+                        : "thread flat"
+                    }
+                    title={`${projectName(c.project)} · ${chatTitle(c)}`}
+                    onClick={() => select(c.id)}
+                  >
+                    <Icon name={c.agent} />
+                    <span className="clip">{chatTitle(c)}</span>
+                    <small className="push">
+                      {c.status ||
+                        (unread ? (
+                          <span className="unread">
+                            ●{" "}
+                            {c.unread ? c.turns.at(-1)?.outcome : timeText}
+                          </span>
+                        ) : (
+                          timeText
+                        ))}
+                    </small>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="navEmpty">无匹配对话</div>
+            )}
           </nav>
           <footer>原生会话 · 实时读取</footer>
         </aside>

@@ -91,7 +91,7 @@ test("停止后保留已有正文，后台终态未读，迟到消息不能重�
     { delta: "迟到" },
   ])
     chats = receive(chats, "a", 1, e, 200, true);
-  expect(chats[0]).toMatchObject({ unread: true, status: "" });
+  expect(chats[0]).toMatchObject({ unread: true, status: "", updatedAt: 200 });
   expect(chats[0].turns[1]).toMatchObject({
     outcome: "已停止",
     ended: 200,
@@ -172,7 +172,7 @@ test("原生会话合并去重、排序，不作为新对话草稿复用，并�
   expect(merged[2].nativeId).toBe("a1");
   expect(newChatDraft(merged, localDraft.project)).toBe(localDraft);
   expect(chatHistory(merged, "原生").map((c) => c.nativeId)).toEqual(["c1"]);
-  // 重复合并不新增条目
+  // 重复合并不新增条目，元数据未变时保持引用不变
   const again = mergeRemoteSessions(merged, [
     {
       agent: "codex",
@@ -184,4 +184,25 @@ test("原生会话合并去重、排序，不作为新对话草稿复用，并�
     },
   ]);
   expect(again).toBe(merged);
+  // 远端更新时间戳与标题时原位同步，不丢失本地状态
+  const refreshed = mergeRemoteSessions(
+    merged.map((c) => (c.nativeId === "c1" ? { ...c, draft: "未发送" } : c)),
+    [
+      {
+        agent: "codex",
+        nativeId: "c1",
+        project: 0,
+        cwd: "demo",
+        title: "原生任务（新标题）",
+        updatedAt: 350,
+      },
+    ],
+  );
+  expect(refreshed.length).toBe(3);
+  expect(refreshed[1]).toMatchObject({
+    nativeId: "c1",
+    title: "原生任务（新标题）",
+    updatedAt: 350,
+    draft: "未发送",
+  });
 });
