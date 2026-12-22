@@ -105,10 +105,7 @@ export function ModelPicker({
                           style={
                             {
                               "--fill":
-                                (level /
-                                  Math.max(1, catalog.levels.length - 1)) *
-                                  100 +
-                                "%",
+                                level / Math.max(1, catalog.levels.length - 1),
                             } as React.CSSProperties
                           }
                           onChange={(e) => changeLevel(e.target.valueAsNumber)}

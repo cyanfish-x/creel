@@ -804,17 +804,19 @@ details[open] > summary svg:last-child {
   width: 13px;
 }
 #strength {
+  --thumb: 24px;
+  --stop: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill));
   appearance: none;
   display: block;
   width: calc(100% - 16px);
   margin: 12px 8px 4px;
   border-radius: 20px;
-  height: 24px;
+  height: var(--thumb);
   cursor: pointer;
   background: linear-gradient(
     to right,
-    var(--accent) var(--fill),
-    #89929d40 var(--fill)
+    var(--accent) var(--stop),
+    #89929d40 var(--stop)
   );
 }
 #strength:focus {
@@ -827,8 +829,8 @@ details[open] > summary svg:last-child {
 #strength::-webkit-slider-thumb {
   appearance: none;
   background: white;
-  width: 24px;
-  height: 24px;
+  width: var(--thumb);
+  height: var(--thumb);
   border-radius: 50%;
   box-shadow: 0 1px 6px #0004;
 }
