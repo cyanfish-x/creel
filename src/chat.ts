@@ -60,6 +60,7 @@ export type Chat = {
   loadingHistory?: boolean;
   historyError?: string;
   catalog?: import("./models").Catalog;
+  contextUsage?: import("./usage").ContextUsage;
   preferredMode?: string;
   loading?: string;
   retryModel?: string;
@@ -82,6 +83,7 @@ export type LoadedSession = {
   turns: Turn[];
   model?: string;
   effort?: string;
+  contextUsage?: import("./usage").ContextUsage;
 };
 export type Event = {
   receivedAt?: number;
@@ -96,6 +98,9 @@ export type Event = {
   approval?: Approval;
   approvalResolved?: ApprovalResolved;
   boundary?: boolean;
+  contextUsage?: import("./usage").ContextUsage;
+  contextCompacted?: boolean;
+  rateLimits?: import("./usage").UsageSnapshot;
 };
 
 export function newChatDraft(chats: Chat[], project: Project) {
@@ -191,6 +196,28 @@ export function receive(
 ): Chat[] {
   const chat = chats.find((c) => c.id === id);
   if (!chat?.status || index !== chat.turns.length - 1) return chats;
+  if (event.contextUsage || event.contextCompacted) {
+    const prev = chat.contextUsage;
+    const compacted = Boolean(event.contextCompacted || prev?.compacted);
+    const incoming = event.contextUsage;
+    const isZeroPlaceholder =
+      incoming &&
+      incoming.usedTokens === 0 &&
+      !incoming.breakdown &&
+      (prev?.usedTokens ?? 0) > 0;
+    const nextUsage =
+      incoming && !isZeroPlaceholder
+        ? { ...incoming, ...(compacted ? { compacted: true } : {}) }
+        : prev
+          ? { ...prev, ...(compacted ? { compacted: true } : {}) }
+          : { usedTokens: 0, compacted: true, updatedAt: now };
+    return chats.map((c) =>
+      c === chat ? { ...c, contextUsage: nextUsage } : c,
+    );
+  }
+  if (event.rateLimits) {
+    return chats;
+  }
   const t = chat.turns[index],
     blocks = [...(t.blocks ?? [])];
   let { messages, reply, notice, outcome } = t;

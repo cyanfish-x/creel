@@ -1,0 +1,310 @@
+.usageWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.row .usageTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.row .usageTrigger:hover,
+.row .usageTrigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+
+/* 覆盖 style.css 中的全局 svg { width: 18px; height: 18px } */
+.usageWrap svg.usageRing {
+  display: block;
+  width: var(--ring-size, 14px);
+  height: var(--ring-size, 14px);
+  transform: rotate(-90deg);
+  flex: none;
+}
+
+.usageRingTrack {
+  stroke: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+.usageRingFill {
+  transition: stroke-dashoffset 0.2s ease, stroke 0.2s ease;
+}
+
+.usageRingFill.idle {
+  stroke: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+.usageRingFill.ok {
+  stroke: var(--accent);
+}
+
+.usageRingFill.warn {
+  stroke: #d9822b;
+}
+
+.usageRingFill.danger {
+  stroke: #d14343;
+}
+
+.usagePopover {
+  position: absolute;
+  right: -2px;
+  bottom: calc(100% + 10px);
+  width: 276px;
+  border: 1px solid color-mix(in srgb, var(--line) 92%, var(--ink) 8%);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 8px 24px #101d281f, 0 1px 3px #101d280f;
+  z-index: 40;
+  overflow: hidden;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.usageSection {
+  padding: 11px 13px;
+}
+
+.usageSection + .usageSection {
+  border-top: 1px solid var(--line);
+}
+
+.usageHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.usageTitle {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.usageRefresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.usageWrap .usageRefresh svg {
+  width: 13px;
+  height: 13px;
+}
+
+.usageRefresh:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.usageRefresh:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.usageRefresh.spinning svg {
+  animation: usageSpin 0.8s linear infinite;
+}
+
+@keyframes usageSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.usageStatRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.usagePct {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.usageSub {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.usageBar {
+  display: flex;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  overflow: hidden;
+  margin-bottom: 9px;
+}
+
+.usageBarFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.usageBarFill.ok {
+  background: color-mix(in srgb, var(--ink) 62%, transparent);
+}
+
+.usageBarFill.warn {
+  background: #d9822b;
+}
+
+.usageBarFill.danger {
+  background: #d14343;
+}
+
+.usageList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.usageDetailRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.usageDetailLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.usageDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 72%, transparent);
+  flex: none;
+}
+
+.usageDot.muted {
+  background: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+.usageDot.hollow {
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+.usageDetailValue {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.usageGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.usageGroup + .usageGroup {
+  margin-top: 11px;
+}
+
+.usageGroupName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.usageBucket {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.usageBucketMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.usageBucketLabel {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usageBucketReset {
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--muted) 88%, transparent);
+}
+
+.usageBucketRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding-top: 1px;
+}
+
+.usageEmpty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.usageError {
+  margin: 0;
+  font-size: 12px;
+  color: #c24141;
+  line-height: 1.45;
+}
+
+.usageErrorInline {
+  margin-bottom: 8px;
+  font-size: 11.5px;
+}
+
+.usageBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 18px;
+}

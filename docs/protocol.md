@@ -57,4 +57,14 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **读取历史**：Codex `thread/resume` 在线程被其他进程占用时报 `-32600: thread ... already has an active writer`，而 `thread/list` 中 `status.type` 仍显示 `notLoaded` 无法预判；改用 `thread/read({ threadId, includeTurns: true })` 约 151 ms 即可绕过写锁返回完整 `thread.turns[]`。Agy `session/load` 单次约 19 ms，返回 `configOptions` 并按时间序通过 `session/update` 回放 `user_message_chunk`、`tool_call`（已带完整状态与输出）、`agent_thought_chunk` 和 `agent_message_chunk`。
 - **全文搜索**：Codex `thread/search` 可用，必须传 `searchTerm` 并在 `initialize` 中声明 `capabilities: { experimentalApi: true }`，实测约 1146 ms，返回 `{ data: [{ thread, snippet }], nextCursor, backwardsCursor }`（`thread/list` 的 `searchTerm` 仅匹配标题）。因依赖 `experimentalApi`，升级 Codex CLI 后需复核字段与可用性。Agy ACP 未暴露 `search` RPC；实测在单条连接内顺序 `session/load` 全部 11 条会话总耗时 203 ms（平均 18 ms/条），可用于纯内存文本缓存搜索。
 
+### 上下文与额度实测
+
+2026-12-22，Windows x64，Codex CLI 0.179.0、Antigravity CLI 1.6.1，一次性临时目录最小请求（仅回复 `OK`）。
+
+- **Codex 额度**：`account/rateLimits/read` 返回 `rateLimits` 与 `rateLimitsByLimitId`（含 `primary` 300m / `secondary` 10080m、`usedPercent`、`resetsAt`、`planType`）；轮次中也会推送 `account/rateLimits/updated`。
+- **Codex 上下文**：轮次中推送 `thread/tokenUsage/updated`，含 `tokenUsage.last`、`tokenUsage.total` 与 `modelContextWindow`（实测 `258400`）；`thread/read(includeTurns: true)` 顶层和轮次均**不含** token 占用。前端取 `last.totalTokens` 作为当前窗口占用。
+- **Agy 额度**：只读子命令 `agy usage --json` 返回 `command.data.groups[]`（`Gemini Models` / `Claude and GPT models`），每组含 `5h` 和 `weekly` bucket（`remaining_fraction`、可选 `reset_time`、`description`）。未使用过的分组 `reset_time` 为空。
+- **Agy 上下文**：`initialize` 声明 `_meta.antigravity.turnUsage: true`；轮次中先后收到初始 `{"sessionUpdate":"usage_update","used":0,"size":1048576}` 与真实 `{"sessionUpdate":"usage_update","used":16692,"size":1048576,"_meta":{"antigravity":{"turnUsage":{...}}}}`。
+- **细粒度拆解**：两端均不暴露 `Instructions and tools` 与 `Conversation` 的独立占比，界面仅展示协议真实返回的已用/总量、缓存/输入/输出/推理细分与压缩标记。
+
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。

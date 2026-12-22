@@ -78,10 +78,12 @@ mod approval;
 mod history;
 mod history_cache;
 mod models;
+pub mod usage;
 use approval::deny;
 pub use history::{cache_agy_texts, list, load, search_agy_cache, search_codex};
 pub use history_cache::HistoryCache;
 pub use models::ModelCache;
+pub use usage::UsageCache;
 
 fn initialize(agy: bool) -> Value {
     let info = json!({"name":"creel","version":env!("CARGO_PKG_VERSION")});
@@ -360,6 +362,26 @@ async fn exchange(
                         }
                         if let Some(event) = activity(&msg) {
                             emit(event)?;
+                        }
+                        if method == "thread/tokenUsage/updated" {
+                            if let Some(cu) = usage::parse_codex_context_usage(&msg, usage::now_ms()) {
+                                emit(json!({"contextUsage": cu}))?;
+                            }
+                        } else if method == "context/compacted" {
+                            emit(json!({"contextCompacted": true}))?;
+                        } else if method == "account/rateLimits/updated" {
+                            let snap = usage::parse_codex_rate_limits(p, usage::now_ms());
+                            if !snap["groups"].as_array().is_none_or(|g| g.is_empty()) {
+                                emit(json!({"rateLimits": snap}))?;
+                            }
+                        } else if method == "session/update"
+                            && p["update"]["sessionUpdate"] == "usage_update"
+                        {
+                            if let Some(cu) =
+                                usage::parse_agy_context_usage(&p["update"], usage::now_ms())
+                            {
+                                emit(json!({"contextUsage": cu}))?;
+                            }
                         }
                         if let Some(s) = delta(&msg) {
                             let mut e = json!({"delta":s});

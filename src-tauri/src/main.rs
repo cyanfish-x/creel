@@ -121,6 +121,83 @@ async fn fetch_and_store_list(
     Ok(items)
 }
 
+struct UsageRefreshGuard {
+    cache: agent::UsageCache,
+    agent: String,
+}
+
+impl Drop for UsageRefreshGuard {
+    fn drop(&mut self) {
+        self.cache.end_refresh(&self.agent);
+    }
+}
+
+fn spawn_usage_refresh(
+    handle: tauri::AppHandle,
+    usage_cache: agent::UsageCache,
+    agent: String,
+    cwd: PathBuf,
+) {
+    if !usage_cache.begin_refresh(&agent) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _refresh = UsageRefreshGuard {
+            cache: usage_cache.clone(),
+            agent: agent.clone(),
+        };
+        let lock = usage_cache.lock(&agent);
+        let _guard = lock.lock().await;
+        if let Ok(snap) = agent::usage::fetch(&agent, &cwd).await {
+            usage_cache.store(&agent, snap.clone());
+            let _ = handle.emit(
+                "usage-updated",
+                json!({"agent": agent, "snapshot": snap}),
+            );
+        }
+    });
+}
+
+#[tauri::command]
+async fn get_usage(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    usage_cache: State<'_, agent::UsageCache>,
+    agent: String,
+    force: Option<bool>,
+) -> Result<Value, String> {
+    let force = force.unwrap_or(false);
+    let cwd = state.lock().unwrap().folders[0].clone();
+    if !force {
+        if let Some((cached, fresh)) = usage_cache.cached_any(&agent) {
+            if !fresh {
+                spawn_usage_refresh(app, usage_cache.inner().clone(), agent, cwd);
+            }
+            return Ok(cached);
+        }
+    }
+    // 已有 in-flight 刷新时直接等待并复用结果，避免手动刷新或轮次结束触发重复子进程。
+    let is_owner = usage_cache.begin_refresh(&agent);
+    let _refresh = is_owner.then(|| UsageRefreshGuard {
+        cache: usage_cache.inner().clone(),
+        agent: agent.clone(),
+    });
+    let lock = usage_cache.lock(&agent);
+    let _guard = lock.lock().await;
+    if !is_owner {
+        if let Some((cached, _)) = usage_cache.cached_any(&agent) {
+            return Ok(cached);
+        }
+    } else if !force {
+        if let Some(cached) = usage_cache.cached(&agent) {
+            return Ok(cached);
+        }
+    }
+    let snap = agent::usage::fetch(&agent, &cwd).await?;
+    usage_cache.store(&agent, snap.clone());
+    Ok(snap)
+}
+
 #[tauri::command]
 async fn list_sessions(
     state: State<'_, Shared>,
@@ -233,6 +310,7 @@ async fn search_sessions(
 async fn load_session(
     state: State<'_, Shared>,
     history_cache: State<'_, agent::HistoryCache>,
+    usage_cache: State<'_, agent::UsageCache>,
     project: usize,
     agent: String,
     chat: Option<String>,
@@ -250,13 +328,18 @@ async fn load_session(
     let updated_at = history_cache
         .summary_updated_at(&agent, &native_id)
         .unwrap_or(0);
-    let loaded = if let Some(cached) = history_cache.get_replay(&agent, &native_id, updated_at) {
+    let mut loaded = if let Some(cached) = history_cache.get_replay(&agent, &native_id, updated_at) {
         cached
     } else {
         let fresh = agent::load(&agent, &cwd, &native_id, app_data_dir.as_deref()).await?;
         history_cache.put_replay(&agent, &native_id, updated_at, fresh.clone());
         fresh
     };
+    if let Some(ctx) = usage_cache.get_context(&agent, &native_id) {
+        if let Some(obj) = loaded.as_object_mut() {
+            obj.insert("contextUsage".to_owned(), ctx);
+        }
+    }
     if let Some(chat_id) = chat {
         let mut store = state.lock().unwrap();
         let session = store.sessions.entry((project, agent, chat_id)).or_default();
@@ -337,12 +420,14 @@ async fn models(
 #[tauri::command]
 async fn send(
     state: State<'_, Shared>,
+    cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
+    usage_cache: State<'_, agent::UsageCache>,
     project: usize,
     agent: String,
     chat: String,
     text: String,
-    choice: Value,
+    mut choice: Value,
     events: Channel<Value>,
 ) -> Result<(), String> {
     let key = (project, agent.clone(), chat);
@@ -369,6 +454,19 @@ async fn send(
         };
         (cwd, native, dir)
     };
+    // 对照当前 (agent, cwd) 已发现的 Skill 白名单校验前端传来的 path，防止任意路径注入。
+    if let Some(obj) = choice.as_object_mut() {
+        if let Some(raw_skills) = obj.remove("skills") {
+            if agent == "codex" {
+                let cwd_key = normalize_path(&cwd);
+                let allowed = cache.filter_allowed_skills(&agent, &cwd_key, &raw_skills);
+                if !allowed.is_empty() {
+                    obj.insert("skills".to_owned(), Value::Array(allowed));
+                }
+            }
+        }
+    }
+    let latest_ctx = Mutex::new(None::<Value>);
     let result = agent::run(
         &agent,
         &cwd,
@@ -377,9 +475,20 @@ async fn send(
         (&text, &choice),
         rx,
         arx,
-        |event| events.send(event).map_err(|e| e.to_string()),
+        |event| {
+            if let Some(cu) = event.get("contextUsage") {
+                *latest_ctx.lock().unwrap() = Some(cu.clone());
+            }
+            if let Some(rl) = event.get("rateLimits") {
+                usage_cache.store(&agent, rl.clone());
+            }
+            events.send(event).map_err(|e| e.to_string())
+        },
     )
     .await;
+    if let (Some(nid), Some(cu)) = (id.as_deref(), latest_ctx.into_inner().unwrap()) {
+        usage_cache.store_context(&agent, nid, cu);
+    }
     let mut store = state.lock().unwrap();
     if let Some(nid) = id.as_deref() {
         history_cache.invalidate_session(&agent, nid);
@@ -410,15 +519,38 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             let cache_dir = app.path().app_cache_dir().ok();
+            let no_project_dir = app
+                .path()
+                .app_data_dir()
+                .ok()
+                .map(|d| d.join("no-project"));
+            if let Some(dir) = no_project_dir {
+                match std::fs::create_dir_all(&dir) {
+                    Ok(()) => {
+                        let state = app.state::<Shared>();
+                        let mut store = state.lock().unwrap();
+                        let id = intern_folder(&mut store, dir);
+                        store.no_project_id = Some(id);
+                    }
+                    Err(e) => {
+                        eprintln!("初始化无项目目录失败: {e}");
+                    }
+                }
+            }
             let model_cache = cache_dir
                 .clone()
                 .map(agent::ModelCache::with_dir)
                 .unwrap_or_default();
             let history_cache = cache_dir
+                .clone()
                 .map(agent::HistoryCache::with_dir)
+                .unwrap_or_default();
+            let usage_cache = cache_dir
+                .map(agent::UsageCache::with_dir)
                 .unwrap_or_default();
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
+            app.manage(usage_cache.clone());
             // 启动时后台预热双端模型与会话列表，配合 inflight 去重避免与首屏请求重复拉起 CLI。
             let initial_cwd = app.state::<Shared>().lock().unwrap().folders[0].clone();
             let initial_key = normalize_path(&initial_cwd);
@@ -447,6 +579,13 @@ fn main() {
                         );
                     }
                 });
+
+                spawn_usage_refresh(
+                    app_handle.clone(),
+                    usage_cache.clone(),
+                    agent_name.to_owned(),
+                    initial_cwd.clone(),
+                );
             }
             let config = &app.config().app.windows[0];
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
@@ -465,10 +604,12 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             initial_folder,
+            no_project_folder,
             fs::fs,
             git::git,
             theme,
             models,
+            get_usage,
             list_sessions,
             search_sessions,
             load_session,

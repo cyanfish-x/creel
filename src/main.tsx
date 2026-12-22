@@ -8,6 +8,9 @@ import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
 import { Reply } from "./Reply";
 import { ModelPicker } from "./ModelPicker";
+import { UsagePopover } from "./UsagePopover";
+import type { UsageSnapshot } from "./usage";
+import "./usage.css";
 import { resolveMode, selectModel, type Catalog } from "./models";
 import { Select } from "./Select";
 import {
@@ -249,6 +252,15 @@ function App({
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState("");
+  const [usageByAgent, setUsageByAgent] = useState<
+    Partial<Record<Agent, UsageSnapshot>>
+  >({});
+  const [usageLoading, setUsageLoading] = useState<
+    Partial<Record<Agent, boolean>>
+  >({});
+  const [usageError, setUsageError] = useState<Partial<Record<Agent, string>>>(
+    {},
+  );
   const [folded, setFolded] = useState<number[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [listPrefs, setListPrefs] = useState<ListPrefs>(loadListPrefs);
@@ -368,6 +380,30 @@ function App({
       // 后台静默刷新失败时保留现有缓存，避免打断正常使用。
     }
   }
+  const loadUsage = useCallback(
+    async (target: Agent, force = false) => {
+      if (!isTauri()) return;
+      setUsageLoading((prev) => ({ ...prev, [target]: true }));
+      if (force) setUsageError((prev) => ({ ...prev, [target]: "" }));
+      try {
+        const snap = await invoke<UsageSnapshot>("get_usage", {
+          agent: target,
+          force,
+        });
+        setUsageByAgent((prev) => ({ ...prev, [target]: snap }));
+        setUsageError((prev) => ({ ...prev, [target]: "" }));
+      } catch (err) {
+        setUsageError((prev) => ({
+          ...prev,
+          [target]: err instanceof Error ? err.message : String(err),
+        }));
+      } finally {
+        setUsageLoading((prev) => ({ ...prev, [target]: false }));
+      }
+    },
+    [],
+  );
+
   async function loadModels(model?: string) {
     const prevMode = catalog?.mode ?? current.preferredMode;
     const localTarget =
@@ -487,9 +523,20 @@ function App({
         }
       },
     );
+    const unlistenUsagePromise = listen<{
+      agent: Agent;
+      snapshot: UsageSnapshot;
+    }>("usage-updated", (event) => {
+      if (alive && event.payload?.snapshot) {
+        const snap = event.payload.snapshot;
+        setUsageByAgent((prev) => ({ ...prev, [snap.agent]: snap }));
+        setUsageError((prev) => ({ ...prev, [snap.agent]: "" }));
+      }
+    });
     return () => {
       alive = false;
       void unlistenPromise.then((unlisten) => unlisten());
+      void unlistenUsagePromise.then((unlisten) => unlisten());
     };
   }, [native]);
   useEffect(() => {
@@ -661,6 +708,7 @@ function App({
         patch(id, (c) => ({
           ...c,
           turns: data.turns,
+          ...(data.contextUsage ? { contextUsage: data.contextUsage } : {}),
           loaded: true,
           loadingHistory: false,
           historyError: "",
@@ -850,9 +898,20 @@ function App({
       ],
     }));
     const events = new Channel<Event>();
+    let sawContext = false;
     const enqueue = eventQueue(
       (batch) => {
         const background = selectedId.current !== active;
+        if (batch.some((e) => e.contextUsage)) sawContext = true;
+        const latestRateLimits = [...batch]
+          .reverse()
+          .find((e) => e.rateLimits)?.rateLimits;
+        if (latestRateLimits) {
+          setUsageByAgent((prev) => ({
+            ...prev,
+            [latestRateLimits.agent]: latestRateLimits,
+          }));
+        }
 
         setChats((prev) =>
           batch.reduce(
@@ -861,17 +920,26 @@ function App({
             prev,
           ),
         );
+        const ended = batch.find((e) => e.finished);
+        if (ended && (ended.error !== "已停止" || sawContext)) {
+          void loadUsage(agent, true);
+        }
       },
       () => selectedId.current !== active || document.hidden,
     );
     events.onmessage = enqueue;
     try {
+      const selectedSkills =
+        agent === "codex"
+          ? extractSelectedSkills(draft, catalog?.commands)
+          : [];
       await invoke("send", {
         ...params,
         choice: {
           model: catalog?.model,
           effort: catalog?.effort,
           mode: effectiveMode,
+          ...(selectedSkills.length ? { skills: selectedSkills } : {}),
         },
         text: draft,
         events,
@@ -1219,10 +1287,10 @@ function App({
                             >
                               <Icon name={c.agent} />
                               <span className="clip">{chatTitle(c)}</span>
-                    <small
-                      className="push threadTime"
-                      title={fullTime && fullTime !== timeText ? fullTime : undefined}
-                    >
+                              <small
+                                className="push threadTime"
+                                title={fullTime && fullTime !== timeText ? fullTime : undefined}
+                              >
                                 {c.status === "等待审批" ? (
                                   <span className="waiting">等待审批</span>
                                 ) : (
@@ -1271,10 +1339,10 @@ function App({
                   >
                     <Icon name={c.agent} />
                     <span className="clip">{chatTitle(c)}</span>
-                              <small
-                                className="push threadTime"
-                                title={fullTime && fullTime !== timeText ? fullTime : undefined}
-                              >
+                    <small
+                      className="push threadTime"
+                      title={fullTime && fullTime !== timeText ? fullTime : undefined}
+                    >
                       {c.status === "等待审批" ? (
                         <span className="waiting">等待审批</span>
                       ) : (
@@ -1599,6 +1667,23 @@ function App({
                 loadModels={loadModels}
                 changeLevel={changeLevel}
               />
+              {native && (
+                <UsagePopover
+                  open={menu === "usage"}
+                  toggle={() => {
+                    const next = menu === "usage" ? "" : "usage";
+                    setMenu(next);
+                    if (next === "usage") void loadUsage(agent, false);
+                  }}
+                  contextUsage={current.contextUsage}
+                  hasHistory={turns.length > 0}
+                  usage={usageByAgent[agent]}
+                  loading={usageLoading[agent]}
+                  error={usageError[agent]}
+                  now={nowTick}
+                  onRefresh={() => void loadUsage(agent, true)}
+                />
+              )}
               <button
                 className="send"
                 disabled={
