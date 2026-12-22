@@ -669,3 +669,88 @@ async fn interactive_approvals_are_non_blocking_and_resolve_out_of_order() {
     assert!(evs.iter().any(|e| e["approvalResolved"]["id"] == "a2" && e["approvalResolved"]["outcome"] == "denied"));
     assert!(evs.iter().any(|e| e["approvalResolved"]["id"] == "a1" && e["approvalResolved"]["outcome"] == "allowed"));
 }
+
+#[tokio::test]
+async fn agy_query_catalog_probes_all_model_levels_in_one_session() {
+    let frames = [
+        json!({"id":1,"result":{}}),
+        json!({"id":2,"result":{
+            "sessionId":"s1",
+            "configOptions":[
+                {"id":"model","currentValue":"m1","options":[{"value":"m1","name":"Model 1"},{"value":"m2","name":"Model 2"}]},
+                {"id":"thought_level","currentValue":"high","options":[{"value":"low"},{"value":"high"}]}
+            ]
+        }}),
+        json!({"id":10,"result":{
+            "configOptions":[
+                {"id":"model","currentValue":"m2","options":[{"value":"m1","name":"Model 1"},{"value":"m2","name":"Model 2"}]},
+                {"id":"thought_level","currentValue":"medium","options":[{"value":"low"},{"value":"medium"}]}
+            ]
+        }}),
+    ];
+    let input = frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    let result = models::query_catalog(
+        "agy",
+        Path::new("demo"),
+        Some("m2".into()),
+        (&mut output, input.as_bytes()),
+    )
+    .await
+    .unwrap();
+    let requests: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0]["method"], "initialize");
+    assert_eq!(requests[1]["method"], "session/new");
+    assert_eq!(requests[2]["method"], "session/set_config_option");
+    assert_eq!(requests[2]["params"]["value"], "m2");
+    assert_eq!(result["model"], "m2");
+    assert_eq!(result["effort"], "medium");
+    assert!(models::is_agy_fully_probed(&result));
+    assert_eq!(result["models"][0]["levels"], json!([{"value":"low"},{"value":"high"}]));
+    assert_eq!(result["models"][1]["levels"], json!([{"value":"low"},{"value":"medium"}]));
+}
+
+#[tokio::test]
+async fn model_cache_persists_disk_marks_stale_and_switches_locally() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = models::ModelCache::with_dir(dir.path().to_path_buf());
+    let sample = json!({
+        "models": [
+            {"value": "m1", "name": "M1", "levels": [{"value": "high"}], "effort": "high"},
+            {"value": "m2", "name": "M2", "levels": [{"value": "low"}, {"value": "medium"}], "effort": "medium"}
+        ],
+        "model": "m1",
+        "levels": [{"value": "high"}],
+        "effort": "high"
+    });
+    cache.store("agy", "proj-a", &sample, 1000);
+    // 等待异步落盘完成。
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    let reloaded = models::ModelCache::with_dir(dir.path().to_path_buf());
+    let hit = reloaded
+        .get("agy", Path::new("proj-a"), "proj-a", Some("m2".into()), false)
+        .await
+        .unwrap();
+    assert_eq!(hit["stale"], true);
+    assert_eq!(hit["model"], "m2");
+    assert_eq!(hit["effort"], "medium");
+    assert_eq!(hit["levels"], json!([{"value":"low"},{"value":"medium"}]));
+
+    // 跨项目复用兜底快照同样返回 stale: true。
+    let fallback = reloaded
+        .get("agy", Path::new("proj-b"), "proj-b", None, false)
+        .await
+        .unwrap();
+    assert_eq!(fallback["stale"], true);
+    assert_eq!(fallback["model"], "m1");
+}

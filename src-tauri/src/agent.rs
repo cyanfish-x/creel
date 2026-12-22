@@ -79,7 +79,7 @@ mod history;
 mod models;
 use approval::deny;
 pub use history::{cache_agy_texts, list, load, search_agy_cache, search_codex};
-pub use models::catalog;
+pub use models::ModelCache;
 
 fn initialize(agy: bool) -> Value {
     let info = json!({"name":"creel","version":env!("CARGO_PKG_VERSION")});

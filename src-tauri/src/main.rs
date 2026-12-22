@@ -5,7 +5,7 @@ mod git;
 
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, Manager, State};
 use tokio::sync::{mpsc, oneshot};
 
 #[derive(Default)]
@@ -243,9 +243,11 @@ fn theme(window: tauri::Window, dark: bool) -> Result<(), String> {
 #[tauri::command]
 async fn models(
     state: State<'_, Shared>,
+    cache: State<'_, agent::ModelCache>,
     project: usize,
     agent: String,
     model: Option<String>,
+    force: Option<bool>,
 ) -> Result<Value, String> {
     let cwd = state
         .lock()
@@ -254,7 +256,10 @@ async fn models(
         .get(project)
         .ok_or("项目不存在")?
         .clone();
-    agent::catalog(&agent, &cwd, model).await
+    let cwd_key = normalize_path(&cwd);
+    cache
+        .get(&agent, &cwd, &cwd_key, model, force.unwrap_or(false))
+        .await
 }
 
 #[tauri::command]
@@ -329,6 +334,22 @@ fn main() {
     }
     tauri::Builder::default()
         .setup(|app| {
+            let cache_dir = app.path().app_cache_dir().ok();
+            let model_cache = cache_dir
+                .map(agent::ModelCache::with_dir)
+                .unwrap_or_default();
+            app.manage(model_cache.clone());
+            // 启动时后台预热双端模型与档位目录，配合 inflight 去重避免与首屏请求重复拉起 CLI。
+            let initial_cwd = app.state::<Shared>().lock().unwrap().folders[0].clone();
+            let initial_key = normalize_path(&initial_cwd);
+            for agent_name in ["agy", "codex"] {
+                let cache = model_cache.clone();
+                let cwd = initial_cwd.clone();
+                let key = initial_key.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = cache.get(agent_name, &cwd, &key, None, true).await;
+                });
+            }
             let config = &app.config().app.windows[0];
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
             #[cfg(target_os = "windows")]

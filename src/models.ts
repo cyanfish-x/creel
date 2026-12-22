@@ -11,6 +11,7 @@ export type Catalog = {
   effort?: string;
   modes?: ModeOption[];
   mode?: string;
+  stale?: boolean;
 };
 export function selectModel(
   data: Catalog,

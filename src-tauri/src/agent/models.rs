@@ -1,5 +1,25 @@
 use super::*;
-use tokio::io::{AsyncBufRead, Lines};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    sync::{Arc, Mutex as StdMutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncBufRead, Lines},
+    sync::Mutex as AsyncMutex,
+};
+
+const FRESH_TTL_MS: i64 = 5 * 60 * 1000;
+const CACHE_FILE: &str = "models-cache.json";
+const CACHE_VERSION: u32 = 1;
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 async fn request(
     input: &mut (impl AsyncWrite + Unpin),
@@ -37,6 +57,26 @@ fn option(result: &Value, key: &str) -> Value {
         .unwrap_or_default()
 }
 
+async fn set_with_id(
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    id: u64,
+    session: &str,
+    key: &str,
+    value: &str,
+) -> Result<Value> {
+    let result = request(
+        input,
+        lines,
+        json!({"id":id,"method":"session/set_config_option","params":{"sessionId":session,"configId":key,"value":value}}),
+    )
+    .await?;
+    if option(&result, key)["currentValue"] != value {
+        return Err(format!("CLI 未确认 {key} = {value}"));
+    }
+    Ok(result)
+}
+
 async fn set(
     input: &mut (impl AsyncWrite + Unpin),
     lines: &mut Lines<impl AsyncBufRead + Unpin>,
@@ -49,11 +89,7 @@ async fn set(
         "thought_level" => 6,
         _ => 7,
     };
-    let result=request(input,lines,json!({"id":id,"method":"session/set_config_option","params":{"sessionId":session,"configId":key,"value":value}})).await?;
-    if option(&result, key)["currentValue"] != value {
-        return Err(format!("CLI 未确认 {key} = {value}"));
-    }
-    Ok(result)
+    set_with_id(input, lines, id, session, key, value).await
 }
 
 pub(super) async fn apply(
@@ -70,63 +106,397 @@ pub(super) async fn apply(
     Ok(())
 }
 
-pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Value> {
-    let mut child = spawn(name, cwd, None, false)?;
-    let mut input = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+fn level_options(result: &Value) -> (Vec<Value>, Value) {
+    let level = option(result, "thought_level");
+    let options = level["options"].as_array().cloned().unwrap_or_default();
+    let current = level["currentValue"].clone();
+    (options, current)
+}
+
+fn with_model_levels(base: &Value, levels: Vec<Value>, effort: &Value) -> Value {
+    let mut item = base.clone();
+    if let Some(obj) = item.as_object_mut() {
+        obj.insert("levels".to_owned(), Value::Array(levels));
+        if effort.is_string() {
+            obj.insert("effort".to_owned(), effort.clone());
+        }
+    }
+    item
+}
+
+pub(super) fn apply_cached_model(catalog: &Value, requested: Option<&str>) -> Option<Value> {
+    let models = catalog["models"].as_array()?;
+    if models.is_empty() {
+        return None;
+    }
+    let Some(id) = requested else {
+        return Some(catalog.clone());
+    };
+    let target = models.iter().find(|m| m["value"].as_str() == Some(id))?;
+    let levels = target.get("levels")?.as_array()?;
+    let mut out = catalog.clone();
+    out["model"] = json!(id);
+    out["levels"] = Value::Array(levels.clone());
+    let effort = target
+        .get("effort")
+        .filter(|e| e.as_str().is_some_and(|s| levels.iter().any(|l| l["value"].as_str() == Some(s))))
+        .cloned()
+        .or_else(|| levels.first().map(|l| l["value"].clone()))
+        .unwrap_or(Value::Null);
+    out["effort"] = effort;
+    Some(out)
+}
+
+pub(super) fn is_valid_catalog(catalog: &Value) -> bool {
+    catalog["models"]
+        .as_array()
+        .is_some_and(|models| !models.is_empty())
+}
+
+pub(super) fn is_agy_fully_probed(catalog: &Value) -> bool {
+    catalog["models"]
+        .as_array()
+        .is_some_and(|models| !models.is_empty() && models.iter().all(|m| m["levels"].is_array()))
+}
+
+pub(super) async fn query_catalog(
+    name: &str,
+    cwd: &Path,
+    requested_model: Option<String>,
+    (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
+) -> Result<Value> {
+    let mut lines = BufReader::new(output).lines();
     let agy = name == "agy";
-    let query = async {
-        request(&mut input, &mut lines, initialize(agy)).await?;
-        if agy {
-            // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
-            let result = request(&mut input, &mut lines, session(true, cwd, &None, None)).await?;
-            let mut result = result;
-            if let Some(model) = model {
-                let id = result["sessionId"].as_str().ok_or("缺少会话 ID")?;
-                result = set(&mut input, &mut lines, id, "model", &model).await?;
+    request(&mut input, &mut lines, initialize(agy)).await?;
+    if agy {
+        // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
+        // 单次会话内顺带探测全部模型档位，让后续切换模型零进程启动。
+        let result = request(&mut input, &mut lines, session(true, cwd, &None, None)).await?;
+        let session_id = result["sessionId"].as_str().map(str::to_owned);
+        let m = option(&result, "model");
+        let initial_model = m["currentValue"].as_str().map(str::to_owned);
+        let (initial_levels, initial_effort) = level_options(&result);
+        let raw_options = m["options"].as_array().cloned().unwrap_or_default();
+
+        let mut models = Vec::with_capacity(raw_options.len());
+        let mut next_id = 10u64;
+        for opt in &raw_options {
+            let opt_id = opt["value"].as_str();
+            if opt_id.is_some() && opt_id == initial_model.as_deref() {
+                models.push(with_model_levels(opt, initial_levels.clone(), &initial_effort));
+                continue;
             }
-            let m = option(&result, "model");
-            let level = option(&result, "thought_level");
-            Ok(
-                json!({"models":m["options"],"model":m["currentValue"],"levels":level["options"],"effort":level["currentValue"],"modes":approval::agy_modes(),"mode":"ask"}),
-            )
-        } else {
-            write(&mut input, json!({"method":"initialized"})).await?;
-            let mut models = vec![];
-            let mut cursor = Value::Null;
-            loop {
-                let list = request(
-                    &mut input,
-                    &mut lines,
-                    json!({"id":2,"method":"model/list","params":{"cursor":cursor}}),
-                )
-                .await?;
-                for m in list["data"].as_array().ok_or("模型列表不可用")? {
-                    let levels = m["supportedReasoningEfforts"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|l| json!({"value":l["reasoningEffort"]}))
-                        .collect::<Vec<_>>();
-                    models.push(json!({"value":m["model"],"name":m["displayName"],"levels":levels,"effort":m["defaultReasoningEffort"],"default":m["isDefault"]}));
-                }
-                cursor = list["nextCursor"].clone();
-                if cursor.is_null() {
-                    break;
+            if let (Some(sid), Some(target_id)) = (session_id.as_deref(), opt_id) {
+                let req_id = next_id;
+                next_id += 1;
+                if let Ok(sw) = set_with_id(&mut input, &mut lines, req_id, sid, "model", target_id).await {
+                    let (levels, effort) = level_options(&sw);
+                    models.push(with_model_levels(opt, levels, &effort));
+                    continue;
                 }
             }
-            let config = request(
+            models.push(opt.clone());
+        }
+
+        let mut out_model = m["currentValue"].clone();
+        let mut out_levels = Value::Array(initial_levels);
+        let mut out_effort = initial_effort;
+
+        if let Some(target) = requested_model.as_deref() {
+            if let Some(found) = models.iter().find(|item| item["value"].as_str() == Some(target)) {
+                if let Some(levels) = found["levels"].as_array() {
+                    out_model = json!(target);
+                    out_levels = Value::Array(levels.clone());
+                    out_effort = found.get("effort").cloned().unwrap_or(Value::Null);
+                } else if let Some(sid) = session_id.as_deref() {
+                    let sw = set(&mut input, &mut lines, sid, "model", target).await?;
+                    let (levels, effort) = level_options(&sw);
+                    out_model = json!(target);
+                    out_levels = Value::Array(levels.clone());
+                    out_effort = effort.clone();
+                    if let Some(slot) = models.iter_mut().find(|item| item["value"].as_str() == Some(target)) {
+                        *slot = with_model_levels(slot, levels, &effort);
+                    }
+                }
+            } else if let Some(sid) = session_id.as_deref() {
+                let sw = set(&mut input, &mut lines, sid, "model", target).await?;
+                let (levels, effort) = level_options(&sw);
+                out_model = json!(target);
+                out_levels = Value::Array(levels);
+                out_effort = effort;
+            }
+        }
+
+        Ok(json!({
+            "models": models,
+            "model": out_model,
+            "levels": out_levels,
+            "effort": out_effort,
+            "modes": approval::agy_modes(),
+            "mode": "ask"
+        }))
+    } else {
+        write(&mut input, json!({"method":"initialized"})).await?;
+        let mut models = vec![];
+        let mut cursor = Value::Null;
+        let mut page_id = 2u64;
+        loop {
+            let list = request(
                 &mut input,
                 &mut lines,
-                json!({"id":3,"method":"config/read","params":{"cwd":cwd}}),
+                json!({"id":page_id,"method":"model/list","params":{"cursor":cursor}}),
             )
             .await?;
-            Ok(
-                json!({"models":models,"model":config["config"]["model"],"effort":config["config"]["model_reasoning_effort"],"modes":approval::codex_modes(),"mode":"read-only"}),
-            )
+            page_id += 1;
+            for m in list["data"].as_array().ok_or("模型列表不可用")? {
+                let levels = m["supportedReasoningEfforts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|l| json!({"value":l["reasoningEffort"]}))
+                    .collect::<Vec<_>>();
+                models.push(json!({"value":m["model"],"name":m["displayName"],"levels":levels,"effort":m["defaultReasoningEffort"],"default":m["isDefault"]}));
+            }
+            cursor = list["nextCursor"].clone();
+            if cursor.is_null() {
+                break;
+            }
         }
-    };
-    timeout(Duration::from_secs(25), query)
+        let config = request(
+            &mut input,
+            &mut lines,
+            json!({"id":page_id,"method":"config/read","params":{"cwd":cwd}}),
+        )
+        .await?;
+        Ok(json!({
+            "models": models,
+            "model": config["config"]["model"],
+            "effort": config["config"]["model_reasoning_effort"],
+            "modes": approval::codex_modes(),
+            "mode": "read-only"
+        }))
+    }
+}
+
+pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Value> {
+    let mut child = spawn(name, cwd, None, false)?;
+    let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let outcome = timeout(Duration::from_secs(25), query_catalog(name, cwd, model, pipes))
         .await
-        .map_err(|_| "读取模型超时")?
+        .map_err(|_| "读取模型超时")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct CacheEntry {
+    catalog: Value,
+    fetched_at: i64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    from_disk: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct DiskCache {
+    version: u32,
+    entries: HashMap<String, CacheEntry>,
+}
+
+#[derive(Default)]
+struct CacheState {
+    entries: HashMap<String, CacheEntry>,
+    inflight: HashMap<String, Arc<AsyncMutex<()>>>,
+}
+
+#[derive(Clone, Default)]
+pub struct ModelCache {
+    path: Option<PathBuf>,
+    state: Arc<StdMutex<CacheState>>,
+    write_lock: Arc<StdMutex<()>>,
+}
+
+fn project_key(agent: &str, cwd_key: &str) -> String {
+    format!("{agent}:{cwd_key}")
+}
+
+fn agent_key(agent: &str) -> String {
+    format!("{agent}:*")
+}
+
+fn with_stale(mut catalog: Value, stale: bool) -> Value {
+    if stale {
+        catalog["stale"] = json!(true);
+    } else if let Some(obj) = catalog.as_object_mut() {
+        obj.remove("stale");
+    }
+    catalog
+}
+
+fn is_entry_stale(agent: &str, entry: &CacheEntry, now: i64) -> bool {
+    entry.from_disk
+        || now.saturating_sub(entry.fetched_at) >= FRESH_TTL_MS
+        || (agent == "agy" && !is_agy_fully_probed(&entry.catalog))
+}
+
+impl ModelCache {
+    pub fn with_dir(cache_dir: PathBuf) -> Self {
+        let file = cache_dir.join(CACHE_FILE);
+        let entries = load_disk_cache(&file);
+        Self {
+            path: Some(file),
+            state: Arc::new(StdMutex::new(CacheState {
+                entries,
+                inflight: HashMap::new(),
+            })),
+            write_lock: Arc::new(StdMutex::new(())),
+        }
+    }
+
+    fn lookup(&self, agent: &str, cwd_key: &str, model: Option<&str>, now: i64) -> Option<Value> {
+        let state = self.state.lock().unwrap();
+        if let Some(entry) = state.entries.get(&project_key(agent, cwd_key)) {
+            if is_valid_catalog(&entry.catalog) {
+                if let Some(selected) = apply_cached_model(&entry.catalog, model) {
+                    return Some(with_stale(selected, is_entry_stale(agent, entry, now)));
+                }
+            }
+        }
+        if let Some(entry) = state.entries.get(&agent_key(agent)) {
+            if is_valid_catalog(&entry.catalog) {
+                if let Some(selected) = apply_cached_model(&entry.catalog, model) {
+                    // 跨项目复用先返回旧值，同时提示前端后台按当前项目刷新。
+                    return Some(with_stale(selected, true));
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn store(&self, agent: &str, cwd_key: &str, catalog: &Value, fetched_at: i64) {
+        if !is_valid_catalog(catalog) {
+            return;
+        }
+        let clean = with_stale(catalog.clone(), false);
+        let entry = CacheEntry {
+            catalog: clean,
+            fetched_at,
+            from_disk: false,
+        };
+        let save_target = {
+            let mut state = self.state.lock().unwrap();
+            state
+                .entries
+                .insert(project_key(agent, cwd_key), entry.clone());
+            state.entries.insert(agent_key(agent), entry);
+            self.path.clone()
+        };
+        if let Some(path) = save_target {
+            let state = self.state.clone();
+            let write_lock = self.write_lock.clone();
+            tokio::task::spawn_blocking(move || {
+                // 串行化落盘并读取最新快照，避免并发写同一个 .tmp 文件或旧快照覆盖新快照。
+                let _guard = write_lock.lock().unwrap();
+                let entries = state.lock().unwrap().entries.clone();
+                let disk = DiskCache {
+                    version: CACHE_VERSION,
+                    entries,
+                };
+                save_disk_cache(&path, &disk);
+            });
+        }
+    }
+
+    fn key_lock(&self, key: &str) -> Arc<AsyncMutex<()>> {
+        let mut state = self.state.lock().unwrap();
+        state
+            .inflight
+            .entry(key.to_owned())
+            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
+            .clone()
+    }
+
+    pub async fn get(
+        &self,
+        agent: &str,
+        cwd: &Path,
+        cwd_key: &str,
+        model: Option<String>,
+        force: bool,
+    ) -> Result<Value> {
+        let now = now_ms();
+        if !force {
+            if let Some(hit) = self.lookup(agent, cwd_key, model.as_deref(), now) {
+                return Ok(hit);
+            }
+        }
+        let key = project_key(agent, cwd_key);
+        let request_started = now_ms();
+        let lock = self.key_lock(&key);
+        let _guard = lock.lock().await;
+
+        let after_lock = now_ms();
+        if !force {
+            if let Some(hit) = self.lookup(agent, cwd_key, model.as_deref(), after_lock) {
+                return Ok(hit);
+            }
+        } else {
+            let state = self.state.lock().unwrap();
+            if let Some(entry) = state.entries.get(&key) {
+                if !entry.from_disk && entry.fetched_at >= request_started {
+                    if let Some(selected) = apply_cached_model(&entry.catalog, model.as_deref()) {
+                        return Ok(with_stale(selected, false));
+                    }
+                }
+            }
+        }
+
+        // 全量探测不传 model，避免把特定模型写进缓存；返回时再切换到请求模型。
+        let fetched = catalog(agent, cwd, None).await?;
+        let fetched_at = now_ms();
+        self.store(agent, cwd_key, &fetched, fetched_at);
+        if let Some(req) = model.as_deref() {
+            if let Some(selected) = apply_cached_model(&fetched, Some(req)) {
+                return Ok(with_stale(selected, false));
+            }
+            return catalog(agent, cwd, model).await;
+        }
+        Ok(with_stale(fetched, false))
+    }
+}
+
+fn load_disk_cache(path: &Path) -> HashMap<String, CacheEntry> {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    let Ok(mut disk) = serde_json::from_str::<DiskCache>(&raw) else {
+        return HashMap::new();
+    };
+    if disk.version != CACHE_VERSION {
+        return HashMap::new();
+    }
+    disk.entries.retain(|_, entry| is_valid_catalog(&entry.catalog));
+    // 跨重启复用磁盘快照以实现秒开，同时标记 from_disk 触发一次后台静默核验。
+    for entry in disk.entries.values_mut() {
+        entry.from_disk = true;
+    }
+    disk.entries
+}
+
+fn save_disk_cache(path: &Path, disk: &DiskCache) {
+    if let Some(parent) = path.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    let Ok(json) = serde_json::to_vec(disk) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, json).is_ok() {
+        let _ = fs::rename(&tmp, path);
+    }
 }

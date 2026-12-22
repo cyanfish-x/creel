@@ -298,30 +298,83 @@ function App({ initial }: { initial: Project }) {
     );
   })();
 
+  async function refreshModelsSilently(
+    chatId: string,
+    targetAgent: Agent,
+    projectId: number,
+  ) {
+    try {
+      const fresh = await invoke<Catalog>("models", {
+        agent: targetAgent,
+        project: projectId,
+        force: true,
+      });
+      patch(chatId, (c) => {
+        if (c.agent !== targetAgent || c.project.id !== projectId || c.loading)
+          return c;
+        const prev = c.catalog;
+        const prevMode = prev?.mode ?? c.preferredMode;
+        const keepModel =
+          prev?.model && fresh.models.some((m) => m.value === prev.model)
+            ? prev.model
+            : fresh.model;
+        const raw = selectModel(fresh, keepModel, prev?.effort, prevMode);
+        const data: Catalog = {
+          ...raw,
+          mode: resolveMode(raw.modes, prevMode, raw.mode),
+          stale: false,
+        };
+        return { ...c, catalog: data, preferredMode: data.mode };
+      });
+    } catch {
+      // 后台静默刷新失败时保留现有缓存，避免打断正常使用。
+    }
+  }
   async function loadModels(model?: string) {
+    const prevMode = catalog?.mode ?? current.preferredMode;
+    const localTarget =
+      model && catalog?.models.find((m) => m.value === model && m.levels);
+    if (localTarget && catalog) {
+      const raw = selectModel(catalog, model, "", prevMode);
+      const data: Catalog = {
+        ...raw,
+        mode: resolveMode(raw.modes, prevMode, raw.mode),
+        stale: catalog.stale,
+      };
+      patch(active, (c) => ({
+        ...c,
+        catalog: data,
+        preferredMode: data.mode,
+        problem: "",
+        retryModel: undefined,
+      }));
+      return;
+    }
     const token = crypto.randomUUID();
-    patch(active, (c) => ({ ...c, loading: token, problem: "" }));
+    const chatId = active;
+    const targetAgent = agent;
+    const projectId = project.id;
+    patch(chatId, (c) => ({ ...c, loading: token, problem: "" }));
     const update = (values: Partial<Chat>) =>
-      patch(active, (c) =>
+      patch(chatId, (c) =>
         c.loading === token ? { ...c, ...values, loading: undefined } : c,
       );
     try {
-      const prevMode = catalog?.mode ?? current.preferredMode;
-      const raw =
-        model && agent === "codex" && catalog
-          ? selectModel(catalog, model, "", prevMode)
-          : selectModel(
-              await invoke<Catalog>("models", {
-                agent,
-                project: project.id,
-                model,
-              }),
-            );
-      const data = {
+      const fetched = await invoke<Catalog>("models", {
+        agent: targetAgent,
+        project: projectId,
+        model,
+      });
+      const raw = selectModel(fetched);
+      const data: Catalog = {
         ...raw,
         mode: resolveMode(raw.modes, prevMode, raw.mode),
+        stale: fetched.stale,
       };
       update({ catalog: data, preferredMode: data.mode, retryModel: undefined });
+      if (fetched.stale) {
+        void refreshModelsSilently(chatId, targetAgent, projectId);
+      }
     } catch (e) {
       update({ problem: String(e), retryModel: model });
     }
