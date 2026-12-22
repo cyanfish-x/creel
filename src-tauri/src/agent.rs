@@ -110,7 +110,23 @@ fn initialize(agy: bool) -> Value {
     json!({"id":1,"method":"initialize","params":init})
 }
 
-fn spawn(name: &str, cwd: &Path) -> Result<tokio::process::Child> {
+pub const AGY_CLI_DIR: &str = "antigravity-cli";
+pub const AGY_APP_DIR: &str = "antigravity";
+
+fn spawn_args<'a>(agy: bool, app_data_dir: Option<&'a str>) -> Vec<&'a str> {
+    if agy {
+        let mut args = vec!["acp"];
+        if let Some(dir) = app_data_dir {
+            args.push("--app-data-dir");
+            args.push(dir);
+        }
+        args
+    } else {
+        vec!["app-server", "--stdio"]
+    }
+}
+
+fn spawn(name: &str, cwd: &Path, app_data_dir: Option<&str>) -> Result<tokio::process::Child> {
     let agy = match name {
         "agy" => true,
         "codex" => false,
@@ -120,11 +136,7 @@ fn spawn(name: &str, cwd: &Path) -> Result<tokio::process::Child> {
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let child = cmd
-        .args(if agy {
-            &["acp"][..]
-        } else {
-            &["app-server", "--stdio"][..]
-        })
+        .args(spawn_args(agy, app_data_dir))
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -139,11 +151,12 @@ pub async fn run(
     name: &str,
     cwd: &Path,
     native: &mut Option<String>,
+    app_data_dir: Option<&str>,
     prompt: (&str, &Value),
     stop: oneshot::Receiver<()>,
     emit: impl Fn(Value) -> Result<()>,
 ) -> Result<()> {
-    let mut child = spawn(name, cwd)?;
+    let mut child = spawn(name, cwd, app_data_dir)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     let outcome = exchange(name, cwd, native, prompt, stop, emit, pipes).await;
     if timeout(Duration::from_secs(1), child.wait()).await.is_err() {

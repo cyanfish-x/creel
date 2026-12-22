@@ -20,7 +20,16 @@ struct Store {
     folders: Vec<PathBuf>,
     sessions: HashMap<(usize, String, String), Session>,
     agy_summaries: Vec<Value>,
+    agy_sources: HashMap<String, String>,
     agy_cache: HashMap<String, String>,
+}
+
+fn record_agy_sources(store: &mut Store, items: &[Value]) {
+    for item in items {
+        if let (Some(id), Some(dir)) = (item["nativeId"].as_str(), item["appDataDir"].as_str()) {
+            store.agy_sources.insert(id.to_owned(), dir.to_owned());
+        }
+    }
 }
 
 type Shared = Mutex<Store>;
@@ -76,6 +85,7 @@ async fn list_sessions(state: State<'_, Shared>, agent: String) -> Result<Value,
         }
     }
     if agent == "agy" {
+        record_agy_sources(&mut store, &items);
         store.agy_summaries = items.clone();
     }
     Ok(json!(items))
@@ -102,11 +112,12 @@ async fn search_sessions(state: State<'_, Shared>, query: String) -> Result<Valu
                         item["project"] = json!(pid);
                     }
                 }
+                record_agy_sources(&mut store, &list);
                 store.agy_summaries = list.clone();
                 agy_summaries = list;
             }
         }
-        let to_fetch: Vec<(String, String)> = {
+        let to_fetch: Vec<(String, String, Option<String>)> = {
             let store = state.lock().unwrap();
             agy_summaries
                 .iter()
@@ -116,7 +127,11 @@ async fn search_sessions(state: State<'_, Shared>, query: String) -> Result<Valu
                     if store.agy_cache.contains_key(id) {
                         None
                     } else {
-                        Some((id.to_owned(), scwd.to_owned()))
+                        let source = s["appDataDir"]
+                            .as_str()
+                            .map(str::to_owned)
+                            .or_else(|| store.agy_sources.get(id).cloned());
+                        Some((id.to_owned(), scwd.to_owned(), source))
                     }
                 })
                 .collect()
@@ -159,14 +174,15 @@ async fn load_session(
     chat: Option<String>,
     native_id: String,
 ) -> Result<Value, String> {
-    let cwd = state
-        .lock()
-        .unwrap()
-        .folders
-        .get(project)
-        .ok_or("项目不存在")?
-        .clone();
-    let loaded = agent::load(&agent, &cwd, &native_id).await?;
+    let (cwd, app_data_dir) = {
+        let store = state.lock().unwrap();
+        let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        let dir = (agent == "agy")
+            .then(|| store.agy_sources.get(&native_id).cloned())
+            .flatten();
+        (cwd, dir)
+    };
+    let loaded = agent::load(&agent, &cwd, &native_id, app_data_dir.as_deref()).await?;
     if let Some(chat_id) = chat {
         let mut store = state.lock().unwrap();
         let session = store.sessions.entry((project, agent, chat_id)).or_default();
@@ -231,7 +247,7 @@ async fn send(
 ) -> Result<(), String> {
     let key = (project, agent.clone(), chat);
     let (tx, rx) = oneshot::channel();
-    let (cwd, mut id) = {
+    let (cwd, mut id, app_data_dir) = {
         let mut store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         let session = store.sessions.entry(key.clone()).or_default();
@@ -240,13 +256,35 @@ async fn send(
         }
         session.busy = true;
         session.stop = Some(tx);
-        (cwd, session.native.clone())
+        let native = session.native.clone();
+        let dir = if agent == "agy" {
+            native
+                .as_deref()
+                .and_then(|nid| store.agy_sources.get(nid).cloned())
+        } else {
+            None
+        };
+        (cwd, native, dir)
     };
-    let result = agent::run(&agent, &cwd, &mut id, (&text, &choice), rx, |event| {
-        events.send(event).map_err(|e| e.to_string())
-    })
+    let result = agent::run(
+        &agent,
+        &cwd,
+        &mut id,
+        app_data_dir.as_deref(),
+        (&text, &choice),
+        rx,
+        |event| events.send(event).map_err(|e| e.to_string()),
+    )
     .await;
     let mut store = state.lock().unwrap();
+    if agent == "agy" {
+        if let Some(nid) = id.as_deref() {
+            store
+                .agy_sources
+                .entry(nid.to_owned())
+                .or_insert_with(|| agent::AGY_CLI_DIR.to_owned());
+        }
+    }
     let session = store.sessions.get_mut(&key).unwrap();
     session.native = id;
     session.busy = false;

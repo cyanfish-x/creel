@@ -67,7 +67,7 @@ pub(super) async fn apply(
 }
 
 pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Value> {
-    let mut child = spawn(name, cwd)?;
+    let mut child = spawn(name, cwd, None)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let agy = name == "agy";

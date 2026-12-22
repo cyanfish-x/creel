@@ -231,7 +231,7 @@ pub fn search_agy_cache(
     out
 }
 
-pub(super) fn parse_agy_list(result: &Value) -> Vec<Value> {
+pub(super) fn parse_agy_list_with_source(result: &Value, app_data_dir: &str) -> Vec<Value> {
     let mut out = Vec::new();
     for item in result["sessions"].as_array().into_iter().flatten() {
         let Some(native_id) = non_empty(&item["sessionId"]) else {
@@ -250,9 +250,41 @@ pub(super) fn parse_agy_list(result: &Value) -> Vec<Value> {
             "cwd": cwd,
             "title": title,
             "updatedAt": updated_at,
+            "appDataDir": app_data_dir,
         }));
     }
     out
+}
+
+#[cfg(test)]
+pub(super) fn parse_agy_list(result: &Value) -> Vec<Value> {
+    parse_agy_list_with_source(result, AGY_CLI_DIR)
+}
+
+pub(super) fn merge_agy_lists(batches: impl IntoIterator<Item = Vec<Value>>) -> Vec<Value> {
+    let mut by_id: HashMap<String, Value> = HashMap::new();
+    for items in batches {
+        for item in items {
+            let Some(id) = non_empty(&item["nativeId"]) else {
+                continue;
+            };
+            let ts = item["updatedAt"].as_i64().unwrap_or(0);
+            match by_id.get(id) {
+                Some(existing) if existing["updatedAt"].as_i64().unwrap_or(0) >= ts => {}
+                _ => {
+                    by_id.insert(id.to_owned(), item);
+                }
+            }
+        }
+    }
+    let mut merged: Vec<Value> = by_id.into_values().collect();
+    merged.sort_by(|a, b| {
+        b["updatedAt"]
+            .as_i64()
+            .unwrap_or(0)
+            .cmp(&a["updatedAt"].as_i64().unwrap_or(0))
+    });
+    merged
 }
 
 fn text_from_content(content: &Value) -> String {
@@ -443,33 +475,20 @@ fn config_value(result: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-pub async fn list(name: &str, cwd: &Path) -> Result<Vec<Value>> {
-    let mut child = spawn(name, cwd)?;
+async fn list_agy_dir(cwd: &Path, app_data_dir: &str) -> Result<Vec<Value>> {
+    let mut child = spawn("agy", cwd, Some(app_data_dir))?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let agy = name == "agy";
     let query = async {
-        request_with_updates(&mut input, &mut lines, initialize(agy), |_| {}).await?;
-        if agy {
-            let res = request_with_updates(
-                &mut input,
-                &mut lines,
-                json!({"id":2,"method":"session/list","params":{}}),
-                |_| {},
-            )
-            .await?;
-            Ok(parse_agy_list(&res))
-        } else {
-            write(&mut input, json!({"method":"initialized"})).await?;
-            let res = request_with_updates(
-                &mut input,
-                &mut lines,
-                json!({"id":2,"method":"thread/list","params":{}}),
-                |_| {},
-            )
-            .await?;
-            Ok(parse_codex_list(&res))
-        }
+        request_with_updates(&mut input, &mut lines, initialize(true), |_| {}).await?;
+        let res = request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"session/list","params":{}}),
+            |_| {},
+        )
+        .await?;
+        Ok(parse_agy_list_with_source(&res, app_data_dir))
     };
     let outcome = timeout(Duration::from_secs(20), query)
         .await
@@ -478,8 +497,58 @@ pub async fn list(name: &str, cwd: &Path) -> Result<Vec<Value>> {
     outcome
 }
 
-pub async fn load(name: &str, cwd: &Path, native_id: &str) -> Result<Value> {
-    let mut child = spawn(name, cwd)?;
+pub async fn list(name: &str, cwd: &Path) -> Result<Vec<Value>> {
+    if name == "agy" {
+        let (cli_res, app_res) = tokio::join!(
+            list_agy_dir(cwd, AGY_CLI_DIR),
+            list_agy_dir(cwd, AGY_APP_DIR),
+        );
+        let mut batches = Vec::new();
+        let mut first_err = None;
+        for res in [cli_res, app_res] {
+            match res {
+                Ok(items) => batches.push(items),
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                }
+            }
+        }
+        if batches.is_empty() {
+            return Err(first_err.unwrap_or_else(|| "读取会话列表失败".into()));
+        }
+        return Ok(merge_agy_lists(batches));
+    }
+    let mut child = spawn(name, cwd, None)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let query = async {
+        request_with_updates(&mut input, &mut lines, initialize(false), |_| {}).await?;
+        write(&mut input, json!({"method":"initialized"})).await?;
+        let res = request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"thread/list","params":{}}),
+            |_| {},
+        )
+        .await?;
+        Ok(parse_codex_list(&res))
+    };
+    let outcome = timeout(Duration::from_secs(20), query)
+        .await
+        .map_err(|_| "读取会话列表超时")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub async fn load(
+    name: &str,
+    cwd: &Path,
+    native_id: &str,
+    app_data_dir: Option<&str>,
+) -> Result<Value> {
+    let mut child = spawn(name, cwd, app_data_dir)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let agy = name == "agy";
@@ -515,7 +584,7 @@ pub async fn load(name: &str, cwd: &Path, native_id: &str) -> Result<Value> {
 }
 
 pub async fn search_codex(cwd: &Path, term: &str) -> Result<Vec<Value>> {
-    let mut child = spawn("codex", cwd)?;
+    let mut child = spawn("codex", cwd, None)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let init = json!({
@@ -545,14 +614,15 @@ pub async fn search_codex(cwd: &Path, term: &str) -> Result<Vec<Value>> {
     outcome
 }
 
-pub async fn cache_agy_texts(
+async fn cache_agy_texts_dir(
     cwd: &Path,
+    app_data_dir: &str,
     sessions: &[(String, String)],
 ) -> Result<HashMap<String, String>> {
     if sessions.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut child = spawn("agy", cwd)?;
+    let mut child = spawn("agy", cwd, Some(app_data_dir))?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {
@@ -587,4 +657,43 @@ pub async fn cache_agy_texts(
         .map_err(|_| "缓存 Agy 会话内容超时")?;
     let _ = child.kill().await;
     outcome
+}
+
+pub async fn cache_agy_texts(
+    cwd: &Path,
+    sessions: &[(String, String, Option<String>)],
+) -> Result<HashMap<String, String>> {
+    if sessions.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut grouped: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for (id, scwd, source) in sessions {
+        let dir = source.as_deref().unwrap_or(AGY_CLI_DIR).to_owned();
+        grouped
+            .entry(dir)
+            .or_default()
+            .push((id.clone(), scwd.clone()));
+    }
+    let mut all_texts = HashMap::new();
+    let mut first_err = None;
+    let mut any_ok = false;
+    for (dir, items) in grouped {
+        match cache_agy_texts_dir(cwd, &dir, &items).await {
+            Ok(texts) => {
+                any_ok = true;
+                all_texts.extend(texts);
+            }
+            Err(err) => {
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
+        }
+    }
+    if !any_ok {
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+    }
+    Ok(all_texts)
 }

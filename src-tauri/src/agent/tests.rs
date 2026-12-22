@@ -474,3 +474,45 @@ fn history_search_codex_and_agy_cache() {
     assert_eq!(hits.len(), 1);
     assert!(hits[0]["snippet"].as_str().unwrap().contains("顶栏"));
 }
+
+#[test]
+fn agy_dual_directory_spawn_and_merge() {
+    assert_eq!(spawn_args(true, None), vec!["acp"]);
+    assert_eq!(
+        spawn_args(true, Some(AGY_APP_DIR)),
+        vec!["acp", "--app-data-dir", "antigravity"]
+    );
+    assert_eq!(
+        spawn_args(true, Some(AGY_CLI_DIR)),
+        vec!["acp", "--app-data-dir", "antigravity-cli"]
+    );
+    assert_eq!(spawn_args(false, Some(AGY_APP_DIR)), vec!["app-server", "--stdio"]);
+
+    let cli = history::parse_agy_list_with_source(
+        &json!({
+            "sessions": [
+                {"sessionId": "shared", "cwd": "D:\\creel", "title": "旧版", "updatedAt": "2026-12-20T00:00:00Z"},
+                {"sessionId": "cli-only", "cwd": "D:\\creel", "title": "CLI 会话", "updatedAt": "2026-12-21T00:00:00Z"}
+            ]
+        }),
+        AGY_CLI_DIR,
+    );
+    let app = history::parse_agy_list_with_source(
+        &json!({
+            "sessions": [
+                {"sessionId": "shared", "cwd": "d:\\creel", "title": "新版", "updatedAt": "2026-12-22T01:00:00Z"},
+                {"sessionId": "app-only", "cwd": "d:\\creel", "title": "App 会话", "updatedAt": "2026-12-22T02:00:00Z"}
+            ]
+        }),
+        AGY_APP_DIR,
+    );
+    let merged = history::merge_agy_lists([cli, app]);
+    assert_eq!(merged.len(), 3);
+    assert_eq!(merged[0]["nativeId"], "app-only");
+    assert_eq!(merged[0]["appDataDir"], AGY_APP_DIR);
+    assert_eq!(merged[1]["nativeId"], "shared");
+    assert_eq!(merged[1]["title"], "新版");
+    assert_eq!(merged[1]["appDataDir"], AGY_APP_DIR);
+    assert_eq!(merged[2]["nativeId"], "cli-only");
+    assert_eq!(merged[2]["appDataDir"], AGY_CLI_DIR);
+}
