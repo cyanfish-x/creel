@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { newChatDraft, receive } from "../src/chat";
+import { chatHistory, newChatDraft, receive } from "../src/chat";
 
 function chat(id) {
   return {
@@ -15,20 +15,25 @@ function chat(id) {
   };
 }
 
-test("新建入口找回本项目最新的首条草稿，已在该草稿时允许另开对话", () => {
-  const current = chat("history");
-  const draft = { ...chat("draft"), agent: "agy", turns: [], status: "", draft: "第一行\n第二行" };
-  const chats = [
-    { ...draft, id: "other", project: { id: 1, path: "other" } },
-    { ...draft, id: "empty", draft: "" },
-    current,
-    draft,
-    { ...draft, id: "older" },
-  ];
-  expect(newChatDraft(chats, current)).toBe(draft);
-  expect(newChatDraft(chats, chats[4])).toBe(draft);
-  expect(newChatDraft(chats, draft)).toBeUndefined();
-  expect(newChatDraft(chats.slice(0, 3), current)).toBeUndefined();
+test("同项目复用空白或已输入的首条草稿，续聊草稿不参与", () => {
+  const sent = chat("history");
+  const empty = { ...chat("empty"), turns: [], status: "", draft: "" };
+  const other = { ...empty, project: { id: 1, path: "other" } };
+  const draft = { ...empty, agent: "agy", draft: "第一行\n第二行" };
+  expect(newChatDraft([other, sent], sent.project)).toBeUndefined();
+  expect(newChatDraft([other, sent, empty], empty.project)).toBe(empty);
+  expect(newChatDraft([other, sent, draft], draft.project)).toBe(draft);
+  expect(newChatDraft([other, sent, draft], sent.project)).toBe(draft);
+});
+
+test("首条发送前不进入历史和搜索，发送后按首条问题检索", () => {
+  const draft = { ...chat("new"), turns: [], draft: "Hello" };
+  const sent = { ...draft, draft: "", turns: [{ question: "Hello" }] };
+  expect(chatHistory([draft], "")).toEqual([]);
+  expect(chatHistory([draft], "新建对话")).toEqual([]);
+  expect(chatHistory([draft], "hello")).toEqual([]);
+  expect(chatHistory([sent], "")).toEqual([sent]);
+  expect(chatHistory([sent], "hello")).toEqual([sent]);
 });
 
 test("同项目同助手交错输出，切换列表顺序后仍按会话和轮次追加", () => {

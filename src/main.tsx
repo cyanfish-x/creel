@@ -8,6 +8,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 import {
   changeTurn,
+  chatHistory,
   newChatDraft,
   receive,
   type Agent,
@@ -54,13 +55,10 @@ function App({ initial }: { initial: Project }) {
   const native = isTauri();
 
   const { catalog, loading, problem } = current;
-  const matches = (c: Chat) =>
-    (c.turns[0]?.question ?? "新建对话")
-      .toLowerCase()
-      .includes(search.toLowerCase());
-  const visible = projects.filter((p) =>
-    chats.some((c) => c.project === p && matches(c)),
-  );
+  const history = chatHistory(chats, search);
+  const visible = search
+    ? projects.filter((p) => history.some((c) => c.project === p))
+    : projects;
 
   async function loadModels(model?: string) {
     const token = crypto.randomUUID();
@@ -124,28 +122,28 @@ function App({ initial }: { initial: Project }) {
     input.current?.focus();
   }
   function openNewChat() {
-    const saved = newChatDraft(chats, current);
-    if (!saved) return create(project);
-    setFolded((f) => f.filter((id) => id !== project.id));
-    select(saved.id);
+    openDraft(project);
   }
-  function create(p: Project, a = agent) {
-    const c = blank(p, a);
-    setChats((prev) => [c, ...prev]);
-    setFolded((f) => f.filter((id) => id !== p.id));
-    select(c.id);
-  }
-  function choose(a: Agent) {
-    if (turns.length && a !== agent) create(project, a);
-    else if (a !== agent)
-      patch(active, (c) => ({
+  function openDraft(target: Project, requestedAgent?: Agent) {
+    const saved = newChatDraft(chats, target);
+    const next = saved ?? (turns.length ? blank(target, requestedAgent ?? agent) : current);
+    if (!saved && turns.length) setChats((prev) => [next, ...prev]);
+    const nextAgent = requestedAgent ?? next.agent;
+    if (next.project !== target || next.agent !== nextAgent)
+      patch(next.id, (c) => ({
         ...c,
-        agent: a,
+        project: target,
+        agent: nextAgent,
         catalog: undefined,
         loading: undefined,
         problem: "",
         retryModel: undefined,
       }));
+    setFolded((f) => f.filter((id) => id !== target.id));
+    select(next.id);
+  }
+  function choose(a: Agent) {
+    if (a !== agent) openDraft(project, a);
     setMenu("");
   }
   async function pick() {
@@ -155,17 +153,7 @@ function App({ initial }: { initial: Project }) {
     switchProject(selected);
   }
   function switchProject(selected: Project) {
-    if (selected === project) return;
-    if (turns.length) create(selected);
-    else
-      patch(active, (c) => ({
-        ...c,
-        project: selected,
-        catalog: undefined,
-        loading: undefined,
-        problem: "",
-        retryModel: undefined,
-      }));
+    if (selected !== project) openDraft(selected);
   }
   function changeLevel(i: number) {
     if (catalog)
@@ -273,8 +261,8 @@ function App({ initial }: { initial: Project }) {
                   </span>
                 </button>
                 {(!folded.includes(p.id) || search) &&
-                  chats
-                    .filter((c) => c.project === p && matches(c))
+                  history
+                    .filter((c) => c.project === p)
                     .map((c) => (
                       <button
                         key={c.id}
@@ -285,7 +273,7 @@ function App({ initial }: { initial: Project }) {
                       >
                         <Icon name={c.agent} />
                         <span className="clip">
-                          {c.turns[0]?.question || "新建对话"}
+                          {c.turns[0].question}
                         </span>
                         <small className="push">
                           {c.status || c.turns.at(-1)?.time}
