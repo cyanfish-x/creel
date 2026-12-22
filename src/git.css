@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--bg);
   font-size: 13px;
   min-height: 0;
 }
@@ -522,7 +522,7 @@
   height: 7px;
   border-radius: 50%;
   border: 1px solid #9ba8b0;
-  background: var(--panel);
+  background: var(--bg);
 }
 .gRevision.outgoing:after {
   background: var(--accent);
@@ -736,7 +736,7 @@
     display: none;
   }
 }
-.workspaceShell.dockClosed > .gitDock {
+.workspaceShell.dockClosed .stageCard > .gitDock {
   margin-right: calc(var(--dock-w) * -1);
   border-left-color: transparent;
   opacity: 0;
@@ -744,11 +744,11 @@
   visibility: hidden;
   box-shadow: none;
 }
-.workspaceShell.dockClosed > .gitDock .gGrip {
+.workspaceShell.dockClosed .stageCard > .gitDock .gGrip {
   display: none;
 }
 @media (max-width: 1040px) {
-  .workspaceShell.dockClosed > .gitDock {
+  .workspaceShell.dockClosed .stageCard > .gitDock {
     margin-right: 0;
     transform: translateX(100%);
   }
@@ -773,21 +773,21 @@
   display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .workspaceShell > main {
+  .stageCard > main {
     transition:
       flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       opacity 0.2s ease,
       transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s linear 0s;
   }
-  .workspaceShell.dockMax > main {
+  .workspaceShell.dockMax .stageCard > main {
     transition:
       flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       opacity 0.16s ease,
       transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s linear 0.28s;
   }
-  .workspaceShell > .gitDock {
+  .stageCard > .gitDock {
     transition:
       flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
@@ -796,7 +796,7 @@
       border-left-color 0.2s ease,
       visibility 0s linear 0s;
   }
-  .workspaceShell.dockClosed > .gitDock {
+  .workspaceShell.dockClosed .stageCard > .gitDock {
     transition:
       flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
       margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
@@ -805,8 +805,8 @@
       border-left-color 0.2s ease,
       visibility 0s linear 0.28s;
   }
-  .workspaceShell:has(.gGrip:active) > main,
-  .workspaceShell:has(.gGrip:active) > .gitDock {
+  .workspaceShell:has(.gGrip:active) .stageCard > main,
+  .workspaceShell:has(.gGrip:active) .stageCard > .gitDock {
     transition: none;
   }
 }

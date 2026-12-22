@@ -21,6 +21,7 @@ export function Select({
   placement = "bottom",
   variant = "default",
   minWidth = 148,
+  showArrow = true,
 }: {
   value: string;
   options: SelectOption[];
@@ -31,6 +32,7 @@ export function Select({
   placement?: "top" | "bottom";
   variant?: "default" | "ghost";
   minWidth?: number;
+  showArrow?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -80,7 +82,7 @@ export function Select({
         }}
       >
         <span className="ui-select-label">{current?.label ?? value}</span>
-        <Icon name="down" />
+        {showArrow && <Icon name="down" />}
       </button>
       {open && (
         <div
