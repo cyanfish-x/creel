@@ -39,5 +39,5 @@ test("生成通知只推进目标会话，不能撤销停止或重启已结束�
 test("拒绝提示与后续正文同时保留", () => {
   const denied = receive([chat("a")], "a", 1, { notice: "未授权" });
   const [a] = receive(denied, "a", 1, { delta: "继续" });
-  expect(a.turns[1]).toEqual({ question: "本轮", reply: "继续", notice: "未授权" });
+  expect(a.turns[1]).toMatchObject({ question: "本轮", reply: "继续", notice: "未授权" });
 });

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | React 调用方与事件类型 | `bun run check` | 检查 src 中的类型，JSON 实际字段还需协议测试 |
 | 串流、停止状态回退、拒绝提示消失 | `bun test tests/chat.test.js` | [交错事件](../tests/chat.test.js)驱动[会话更新](../src/chat.ts)，核对目标轮、其他会话和草稿 |
+| 表格、代码、工具分段、切换模型 | `bun test tests/render.test.tsx` | [渲染用例](../tests/render.test.tsx)覆盖分块 Markdown、HTML 隔离与档位变化，实际样式在桌面复核 |
 | 提前停止 | `cargo test --manifest-path src-tauri/Cargo.toml codex_stop_waits_for_started` | 回执到达后请求停止，收到 started 前不能中断，之后只发一次，核对两个 ID 和终态 |
 | 续聊重复、审批和断流 | `cargo test --manifest-path src-tauri/Cargo.toml agent::tests` | [协议用例](../src-tauri/src/agent/tests.rs)通过内存读写运行[真实协议循环](../src-tauri/src/agent.rs)，比较出站请求、界面事件和返回值 |
 
@@ -16,6 +17,7 @@
 ## 何时扩大验证
 
 - 改布局、输入或切换逻辑时，验证新建两段对话、各自输入不同草稿、来回切换并确认草稿与助手对应。浏览器只验证本地交互。
+- 参照[原型](../prototype/index.html)点击输入框右下角，再点模型名，选完应返回强度面板。核对无档位、切换失败与 Esc 逐层返回。切换深浅主题时观察原生标题栏。对话只比视口高几十像素时，滚到顶部切换再返回仍应在顶部。
 - 改 Tauri 命令、Channel、进程管理或升级 CLI 时，运行 `bun tauri dev`，在真实窗口核对初始目录、切换项目和受影响操作。内存回放不覆盖进程释放、真实权限策略或跨进程投递。
 - 真实发送会消耗用量并留下历史。获准后在一次性目录按[桌面端回归](protocol.md#桌面端回归)用不同测试码验证并发、续聊和停止，停止后再发一轮确认可用。涉及退出清理时检查本轮客户端进程是否退出，区分常驻守护进程。发布或打包入口变化时再按 README 构建，关掉开发服务器后复测 EXE。
 

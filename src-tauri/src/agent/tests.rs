@@ -56,7 +56,7 @@ async fn agy_resume_filters_history_and_refuses_permission() {
         "agy",
         Path::new("demo"),
         &mut native,
-        "继续",
+        ("继续", &Value::Null),
         rx,
         |event| {
             events.borrow_mut().push(event);
@@ -88,7 +88,7 @@ async fn agy_resume_filters_history_and_refuses_permission() {
         events.into_inner(),
         [
             json!({"notice":"生成中"}),
-            json!({"notice":"未授权，已拒绝 session/request_permission"}),
+            json!({"activity":{"label":"权限请求已拒绝","detail":"session/request_permission"}}),
             json!({"delta":"新答案"}),
         ]
     );
@@ -102,11 +102,12 @@ async fn codex_stop_waits_for_started() {
     let mut lines = BufReader::new(incoming).lines();
     let (tx, rx) = oneshot::channel();
     let mut native = None;
+    let choice = json!({"model":"demo-model","effort":"low"});
     let task = exchange(
         "codex",
         Path::new("demo"),
         &mut native,
-        "hello",
+        ("hello", &choice),
         rx,
         |_| Ok(()),
         (writer, reader),
@@ -151,7 +152,10 @@ async fn codex_stop_waits_for_started() {
     assert_eq!(request!()["method"], "initialize");
     assert_eq!(request!()["method"], "initialized");
     assert_eq!(request!()["method"], "thread/start");
-    assert_eq!(request!()["method"], "turn/start");
+    let turn = request!();
+    assert_eq!(turn["method"], "turn/start");
+    assert_eq!(turn["params"]["model"], "demo-model");
+    assert_eq!(turn["params"]["effort"], "low");
     tx.send(()).unwrap();
     drain!();
     tokio::select! {
@@ -201,7 +205,7 @@ async fn broken_stream_never_reports_success() {
             "codex",
             Path::new("demo"),
             &mut native,
-            "hello",
+            ("hello", &Value::Null),
             rx,
             |event| panic!("意外事件 {event}"),
             (Vec::new(), input.as_bytes()),
@@ -224,4 +228,69 @@ fn codex_refuses_commands_and_file_changes() {
             json!({"id":42,"result":{"decision":"decline"}})
         );
     }
+}
+
+#[tokio::test]
+async fn agy_applies_model_before_effort_and_requires_confirmation() {
+    for confirmed in [true, false] {
+        let effort = if confirmed { "low" } else { "high" };
+        let frames = [
+            json!({"id":1,"result":{}}),
+            json!({"id":2,"result":{"sessionId":"demo"}}),
+            json!({"id":5,"result":{"configOptions":[{"id":"model","currentValue":"next"}]}}),
+            json!({"id":6,"result":{"configOptions":[{"id":"thought_level","currentValue":effort}]}}),
+            json!({"id":3,"result":{"stopReason":"end_turn"}}),
+        ];
+        let input = frames
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut output = Vec::new();
+        let (_tx, rx) = oneshot::channel();
+        let result = exchange(
+            "agy",
+            Path::new("demo"),
+            &mut None,
+            ("q", &json!({"model":"next","effort":"low"})),
+            rx,
+            |_| Ok(()),
+            (&mut output, input.as_bytes()),
+        )
+        .await;
+        let calls: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect();
+        assert_eq!(
+            calls[2]["params"],
+            json!({"configId":"model","sessionId":"demo","value":"next"})
+        );
+        assert_eq!(
+            calls[3]["params"],
+            json!({"configId":"thought_level","sessionId":"demo","value":"low"})
+        );
+        if confirmed {
+            result.unwrap();
+            assert_eq!(calls[4]["method"], "session/prompt");
+        } else {
+            assert!(result.unwrap_err().contains("未确认"));
+            assert_eq!(calls.len(), 4);
+        }
+    }
+}
+
+#[test]
+fn command_details_are_separate_from_text() {
+    let event = json!({"method":"item/completed","params":{"item":{"type":"commandExecution","command":"echo hello","aggregatedOutput":"hello","status":"completed"}}});
+    assert!(delta(&event).is_none());
+    assert_eq!(
+        activity(&event).unwrap()["activity"]["detail"],
+        "echo hello\nhello"
+    );
+    assert_eq!(
+        activity(&json!({"method":"item/started","params":{"item":{"type":"agentMessage"}}})),
+        Some(json!({"boundary":true}))
+    );
 }

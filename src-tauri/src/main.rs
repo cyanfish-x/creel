@@ -52,12 +52,41 @@ fn stop(state: State<Shared>, project: usize, agent: String, chat: String) {
 }
 
 #[tauri::command]
+fn theme(window: tauri::Window, dark: bool) -> Result<(), String> {
+    window
+        .set_theme(Some(if dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        }))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn models(
+    state: State<'_, Shared>,
+    project: usize,
+    agent: String,
+    model: Option<String>,
+) -> Result<Value, String> {
+    let cwd = state
+        .lock()
+        .unwrap()
+        .folders
+        .get(project)
+        .ok_or("项目不存在")?
+        .clone();
+    agent::catalog(&agent, &cwd, model).await
+}
+
+#[tauri::command]
 async fn send(
     state: State<'_, Shared>,
     project: usize,
     agent: String,
     chat: String,
     text: String,
+    choice: Value,
     events: Channel<Value>,
 ) -> Result<(), String> {
     let key = (project, agent.clone(), chat);
@@ -73,7 +102,7 @@ async fn send(
         session.stop = Some(tx);
         (cwd, session.native.clone())
     };
-    let result = agent::run(&agent, &cwd, &mut id, &text, rx, |event| {
+    let result = agent::run(&agent, &cwd, &mut id, (&text, &choice), rx, |event| {
         events.send(event).map_err(|e| e.to_string())
     })
     .await;
@@ -97,6 +126,8 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             initial_folder,
+            theme,
+            models,
             pick_folder,
             send,
             stop

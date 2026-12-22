@@ -47,7 +47,9 @@ bun tauri dev
 
 ### 3. Start your first chat
 
-The interface is currently in Chinese. Choose an assistant, then click the project name above the input box to select a trusted working directory. Try asking “How does this project start up? Show me the entry points in the order they run.” Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
+The interface is currently in Chinese. Choose an assistant, then click the project name above the input box and choose 打开文件夹 to select a trusted working directory. Click the model in the lower right to adjust reasoning effort. Click its name again in the panel to switch models. Available levels depend on the model. Changes made during a reply apply to the next turn.
+
+Try asking “How does this project start up? Show me the entry points in the order they run.” Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
 
 > [!IMPORTANT]
 > Sending a message runs the local CLI and may count against your account quota. Creel requests a read-only sandbox for Codex. Antigravity uses your local settings. Creel declines interactive permission requests, but previously authorized tools can still run.

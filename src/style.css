@@ -120,10 +120,7 @@ nav button,
   text-overflow: ellipsis;
   overflow: hidden;
 }
-h4 {
-  margin: 16px 10px 6px;
-  overflow-wrap: anywhere;
-}
+
 header {
   padding: 0 18px;
   height: 59px;
@@ -157,19 +154,11 @@ button.selected {
   color: var(--accent);
   border-color: var(--accent);
 }
-.agy {
-  color: #5682ec;
-}
-.codex,
-.agy {
-  font-size: 18px;
-}
 article section {
   margin: 30px 0;
   font-size: 15px;
 }
 .question,
-.reply,
 .error {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -193,6 +182,7 @@ article section {
   padding: 10px 0 16px;
 }
 .context {
+  position: relative;
   margin: 0 12px -20px;
   padding: 0 16px 20px;
   height: 61px;
@@ -241,7 +231,8 @@ textarea {
   background: #087969;
   color: white;
   border-radius: 50%;
-  width: 34px;
+  flex: 0 0 34px;
+  padding: 0;
   height: 34px;
   justify-content: center;
   font-size: 19px;
@@ -266,5 +257,338 @@ aside footer {
   }
   .row {
     gap: 5px;
+  }
+}
+
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  vertical-align: middle;
+}
+.brand button,
+header button {
+  padding: 8px;
+}
+button svg:last-child:not(:first-child),
+.agent svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+.send svg,
+.brand button svg {
+  width: 20px;
+  height: 20px;
+}
+.search,
+.by,
+summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.search,
+nav > small {
+  padding-left: 10px;
+  color: var(--muted);
+}
+.search input {
+  min-width: 0;
+  width: 100%;
+  padding-left: 0;
+}
+.folder {
+  font-weight: 600;
+  margin-top: 8px;
+}
+.folder span.push {
+  display: flex;
+}
+kbd,
+.by small {
+  font: 12px "Segoe UI";
+  color: var(--muted);
+}
+.by {
+  font-weight: 600;
+}
+.reply {
+  overflow-wrap: anywhere;
+}
+.reply p {
+  margin: 0.75em 0;
+}
+.reply :is(h1, h2, h3) {
+  font-size: 1.16em;
+  margin: 1em 0 0.5em;
+}
+.reply code {
+  font:
+    0.91em/1.65 Consolas,
+    monospace;
+  background: var(--soft);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+.reply pre {
+  overflow: auto;
+  white-space: pre;
+  background: var(--soft);
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.reply pre code {
+  padding: 0;
+}
+.table {
+  overflow: auto;
+}
+.reply table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+}
+.reply :is(td, th) {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  min-width: 5em;
+}
+.reply blockquote {
+  margin: 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+summary,
+.copy {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 5px 0;
+}
+details[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.menu {
+  z-index: 2;
+  max-height: calc(100dvh - 160px);
+  overflow: auto;
+  box-shadow: 0 6px 26px #14232d22;
+  white-space: normal;
+}
+.menu small {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 4px 8px;
+}
+.menu.workspace {
+  bottom: 100%;
+  left: 0;
+  max-width: 100%;
+  max-height: calc(100dvh - 235px);
+}
+.row {
+  gap: 5px;
+  container-type: inline-size;
+}
+#effort {
+  font-size: 13px;
+}
+#effort {
+  gap: 6px;
+  min-width: 0;
+  background: #89929d16;
+  border-radius: 18px;
+  padding: 5px 11px;
+}
+#effort:hover {
+  background: #89929d30;
+}
+#effort span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+#effort b {
+  color: var(--muted);
+  font-weight: 500;
+}
+.menu[data-type="effort"] {
+  bottom: 56px;
+  left: auto;
+  right: 12px;
+  width: min(286px, 100% - 24px);
+  border-radius: 16px;
+  max-height: min(356px, 100dvh - 120px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 9px;
+}
+#value {
+  display: block;
+  text-align: center;
+  font-size: 16px;
+  color: var(--accent);
+  font-weight: 600;
+}
+#choose {
+  justify-content: center;
+  padding: 2px 4px;
+  gap: 3px;
+  font-size: 13px;
+}
+#choose svg {
+  width: 13px;
+}
+#strength {
+  appearance: none;
+  display: block;
+  width: calc(100% - 16px);
+  margin: 12px 8px 4px;
+  border-radius: 20px;
+  height: 24px;
+  cursor: pointer;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--fill),
+    #89929d40 var(--fill)
+  );
+}
+#strength:focus {
+  outline: none;
+}
+#strength:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+#strength::-webkit-slider-thumb {
+  appearance: none;
+  background: white;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: 0 1px 6px #0004;
+}
+.ticks {
+  display: flex;
+  justify-content: space-between;
+}
+.ticks button {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px;
+}
+.menu [aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.menu [data-model] svg {
+  margin-left: auto;
+}
+#back {
+  position: sticky;
+  top: -9px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@container (max-width:395px) {
+  .agent {
+    font-size: 0;
+    gap: 2px;
+  }
+}
+
+#strength {
+  padding: 0;
+}
+#effort span {
+  white-space: nowrap;
+}
+#effort b:empty {
+  display: none;
+}
+.menu [data-model],
+#choose {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.scrim {
+  display: none;
+}
+#back svg {
+  transform: rotate(180deg);
+}
+.thread {
+  padding: 8px 10px 8px 21px;
+  gap: 9px;
+  text-align: left;
+  font-size: 13px;
+}
+.thread svg {
+  width: 16px;
+}
+.thread.selected {
+  font-weight: 600;
+}
+.badge {
+  font-size: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #53ad94;
+}
+.by svg {
+  width: 23px;
+  height: 23px;
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.breadcrumb {
+  flex-shrink: 0;
+  max-width: 25%;
+}
+@media (max-width: 800px) {
+  .breadcrumb, .slash, .badge {
+    display: none;
+  }
+  header strong {
+    margin-right: auto;
+  }
+  aside {
+    position: absolute;
+    z-index: 4;
+    height: 100%;
+    box-shadow: 0 0 0 100vw #0002;
+  }
+  .scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+  }
+  .scrim:hover {
+    background: transparent;
+  }
+  .context {
+    gap: 4px;
+  }
+  .context button {
+    padding: 5px;
   }
 }

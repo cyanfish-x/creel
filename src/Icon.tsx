@@ -1,0 +1,50 @@
+// 与 prototype/index.html 共用图形路径。
+
+const paths: Record<string, string> = {
+  plus: "M12 5v14M5 12h14",
+  panel: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+  folder: "M2 7V5q0-1 2-1h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z",
+  down: "M6 9l6 6 6-6",
+  right: "M9 6l6 6-6 6",
+  up: "M12 20V4m-7 7 7-7 7 7",
+  screen: "M2 4h20v13H2zM12 17v4m-5 0h10",
+  file: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6",
+  term: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
+  check: "M4 12l5 5L20 6",
+  copy: "M9 9h12v12H9zM15 6V3H3v12h3",
+  stop: "M7 7h10v10H7z",
+};
+paths.agy =
+  "M12 0C13.5 8 16 10.5 24 12 16 13.5 13.5 16 12 24 10.5 16 8 13.5 0 12 8 10.5 10.5 8 12 0";
+paths.moon = "M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z";
+paths.sun =
+  "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4";
+export function Icon({ name }: { name: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {name === "codex" ? (
+        Array.from({ length: 6 }, (_, n) => (
+          <path
+            key={n}
+            transform={`rotate(${n * 60} 12 12)`}
+            d="M8 14.3V6.9a5 5 0 0 1 9.4-2.4L18 5.7M8 9.7l4-2.3"
+          />
+        ))
+      ) : (
+        <path
+          d={paths[name]}
+          {...(name === "agy" ? { fill: "#4775ee", stroke: "none" } : {})}
+        />
+      )}
+    </svg>
+  );
+}

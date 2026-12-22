@@ -95,14 +95,20 @@ fn delta(msg: &Value) -> Option<&str> {
     }
 }
 
-pub async fn run(
-    name: &str,
-    cwd: &Path,
-    native: &mut Option<String>,
-    text: &str,
-    stop: oneshot::Receiver<()>,
-    emit: impl Fn(Value) -> Result<()>,
-) -> Result<()> {
+mod models;
+pub use models::catalog;
+
+fn initialize(agy: bool) -> Value {
+    let info = json!({"name":"creel","version":env!("CARGO_PKG_VERSION")});
+    let init = if agy {
+        json!({"protocolVersion":1,"clientInfo":info,"clientCapabilities":{}})
+    } else {
+        json!({"clientInfo":info})
+    };
+    json!({"id":1,"method":"initialize","params":init})
+}
+
+fn spawn(name: &str, cwd: &Path) -> Result<tokio::process::Child> {
     let agy = match name {
         "agy" => true,
         "codex" => false,
@@ -111,7 +117,7 @@ pub async fn run(
     let mut cmd = Command::new(executable(name)?);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
-    let mut child = cmd
+    let child = cmd
         .args(if agy {
             &["acp"][..]
         } else {
@@ -124,8 +130,20 @@ pub async fn run(
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| e.to_string())?;
+    Ok(child)
+}
+
+pub async fn run(
+    name: &str,
+    cwd: &Path,
+    native: &mut Option<String>,
+    prompt: (&str, &Value),
+    stop: oneshot::Receiver<()>,
+    emit: impl Fn(Value) -> Result<()>,
+) -> Result<()> {
+    let mut child = spawn(name, cwd)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    let outcome = exchange(name, cwd, native, text, stop, emit, pipes).await;
+    let outcome = exchange(name, cwd, native, prompt, stop, emit, pipes).await;
     if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
@@ -136,24 +154,15 @@ async fn exchange(
     name: &str,
     cwd: &Path,
     native: &mut Option<String>,
-    text: &str,
+    prompt: (&str, &Value),
     stop: oneshot::Receiver<()>,
     emit: impl Fn(Value) -> Result<()>,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<()> {
+    let (text, choice) = prompt;
     let agy = name == "agy";
     let mut lines = BufReader::new(output).lines();
-    let info = json!({"name":"creel","version":env!("CARGO_PKG_VERSION")});
-    let init = if agy {
-        json!({"protocolVersion":1,"clientInfo":info,"clientCapabilities":{}})
-    } else {
-        json!({"clientInfo":info})
-    };
-    write(
-        &mut input,
-        json!({"id":1,"method":"initialize","params":init}),
-    )
-    .await?;
+    write(&mut input, initialize(agy)).await?;
     let mut sent = false;
     let mut turn = None;
     let mut stopping = false;
@@ -181,7 +190,9 @@ async fn exchange(
             let method = msg["method"].as_str().unwrap_or_default();
             if !method.is_empty() && msg.get("id").is_some() {
                 write(&mut input, deny(&msg)).await?;
-                emit(json!({"notice":format!("未授权，已拒绝 {method}")}))?;
+                if sent {
+                    emit(json!({"activity":{"label":"权限请求已拒绝","detail":method}}))?;
+                }
                 continue;
             }
             if let Some(e) = msg["error"]["message"].as_str() {
@@ -201,13 +212,27 @@ async fn exchange(
                     } else {
                         &result["thread"]["id"]
                     };
-                    *native = Some(id.as_str().ok_or("缺少原生会话 ID")?.to_owned());
+                    let id = id.as_str().ok_or("缺少原生会话 ID")?;
+                    *native = Some(id.to_owned());
+                    if agy {
+                        tokio::select! {
+                            _=&mut stop=>break Err("已停止".into()),
+                            res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"配置超时")??,
+                        }
+                    }
                     let part = json!([{"type":"text","text":text}]);
-                    let req = if agy {
+                    let mut req = if agy {
                         json!({"id":3,"method":"session/prompt","params":{"sessionId":id,"prompt":part}})
                     } else {
                         json!({"id":3,"method":"turn/start","params":{"threadId":id,"input":part}})
                     };
+                    if !agy {
+                        for field in ["model", "effort"] {
+                            if let Some(value) = choice[field].as_str() {
+                                req["params"][field] = json!(value);
+                            }
+                        }
+                    }
                     write(&mut input, req).await?;
                     sent = true;
                     emit(json!({"notice":"生成中"}))?;
@@ -220,6 +245,9 @@ async fn exchange(
                     }
                 }
                 _ if sent => {
+                    if let Some(event) = activity(&msg) {
+                        emit(event)?;
+                    }
                     if let Some(s) = delta(&msg) {
                         emit(json!({"delta":s}))?;
                     }
@@ -254,6 +282,44 @@ async fn exchange(
             write(&mut input, cancel).await?;
             interrupted = true;
         }
+    }
+}
+
+fn activity(msg: &Value) -> Option<Value> {
+    let p = &msg["params"];
+    let item = &p["item"];
+    let u = &p["update"];
+    match msg["method"].as_str()? {
+        "item/started" if item["type"] == "agentMessage" => Some(json!({"boundary":true})),
+        "item/completed" if item["type"] == "commandExecution" => {
+            let label = match item["status"].as_str() {
+                Some("completed") => "已执行命令",
+                Some("declined") => "命令被拒绝",
+                Some("failed") => "命令失败",
+                _ => "命令结束",
+            };
+            Some(
+                json!({"activity":{"label":label,"detail":format!("{}\n{}",item["command"].as_str().unwrap_or_default(),item["aggregatedOutput"].as_str().unwrap_or_default()).trim()}}),
+            )
+        }
+        "session/update"
+            if matches!(
+                u["sessionUpdate"].as_str(),
+                Some("tool_call" | "tool_call_update")
+            ) =>
+        {
+            let detail = u["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c["content"]["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(
+                json!({"activity":{"id":u["toolCallId"],"label":u["title"],"status":u["status"],"detail":detail}}),
+            )
+        }
+        _ => None,
     }
 }
 

@@ -1,13 +1,28 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
+import { Reply } from "./Reply";
+import { ModelPicker } from "./ModelPicker";
+import { selectModel, type Catalog } from "./models";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
-import { changeTurn, receive, type Agent, type Project, type Chat, type Event } from "./chat";
+import {
+  changeTurn,
+  receive,
+  type Agent,
+  type Project,
+  type Chat,
+  type Event,
+} from "./chat";
 
 const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
 const projectName = (p: Project) =>
   p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
+// 只容忍缩放导致的亚像素误差，短对话滚到顶部也应能保持位置。
+function atBottom(el: HTMLElement) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+}
 function blank(project: Project, agent: Agent): Chat {
   return {
     project,
@@ -19,21 +34,15 @@ function blank(project: Project, agent: Agent): Chat {
   };
 }
 
-function Brand({ agent }: { agent: Agent }) {
-  return (
-    <span className={agent} aria-hidden>
-      {agent === "agy" ? "✦" : "◉"}
-    </span>
-  );
-}
-
 function App({ initial }: { initial: Project }) {
   const [chats, setChats] = useState(() => [blank(initial, "codex")]);
   const [active, setActive] = useState(chats[0].id);
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
-  const [side, setSide] = useState(true);
+  const [side, setSide] = useState(() => innerWidth > 800);
   const [search, setSearch] = useState("");
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState("");
+  const [folded, setFolded] = useState<number[]>([]);
+  const positions = useRef(new Map<string, number>());
   const stream = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
@@ -43,6 +52,60 @@ function App({ initial }: { initial: Project }) {
   const projects = [...new Set(chats.map((c) => c.project))];
   const native = isTauri();
 
+  const { catalog, loading, problem } = current;
+  const matches = (c: Chat) =>
+    (c.turns[0]?.question ?? "新建对话")
+      .toLowerCase()
+      .includes(search.toLowerCase());
+  const visible = projects.filter((p) =>
+    chats.some((c) => c.project === p && matches(c)),
+  );
+
+  async function loadModels(model?: string) {
+    const token = crypto.randomUUID();
+    patch(active, (c) => ({ ...c, loading: token, problem: "" }));
+    const update = (values: Partial<Chat>) =>
+      patch(active, (c) =>
+        c.loading === token ? { ...c, ...values, loading: undefined } : c,
+      );
+    try {
+      const data =
+        model && agent === "codex" && catalog
+          ? selectModel(catalog, model, "")
+          : selectModel(
+              await invoke<Catalog>("models", {
+                agent,
+                project: project.id,
+                model,
+              }),
+            );
+      update({ catalog: data, retryModel: undefined });
+    } catch (e) {
+      update({ problem: String(e), retryModel: model });
+    }
+  }
+  useEffect(() => {
+    if (native && !catalog && !loading && !problem) void loadModels();
+  }, [active, agent, project]);
+  useLayoutEffect(() => {
+    if (native) void invoke("theme", { dark }).catch(console.error);
+  }, [dark]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenu(menu === "models" ? "strength" : "");
+      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        create();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  useLayoutEffect(() => {
+    const el = stream.current!;
+    el.scrollTop = positions.current.get(active) ?? el.scrollHeight;
+    follow.current = atBottom(el);
+  }, [active]);
   useLayoutEffect(() => {
     const el = stream.current!;
     if (follow.current) el.scrollTop = el.scrollHeight;
@@ -51,28 +114,58 @@ function App({ initial }: { initial: Project }) {
     setChats((prev) => prev.map((c) => (c.id === id ? update(c) : c)));
   }
   function select(id: string) {
-    follow.current = true;
+    if (atBottom(stream.current!)) positions.current.delete(active);
+    else positions.current.set(active, stream.current!.scrollTop);
+    if (innerWidth <= 800) setSide(false);
+    setSearch("");
     setActive(id);
-    setMenu(false);
+    setMenu("");
     input.current?.focus();
   }
   function create(p = project, a = agent) {
     const c = blank(p, a);
     setChats((prev) => [c, ...prev]);
-    setSearch("");
+    setFolded((f) => f.filter((id) => id !== p.id));
     select(c.id);
   }
   function choose(a: Agent) {
     if (turns.length && a !== agent) create(project, a);
-    else patch(active, (c) => ({ ...c, agent: a }));
-    setMenu(false);
+    else if (a !== agent)
+      patch(active, (c) => ({
+        ...c,
+        agent: a,
+        catalog: undefined,
+        loading: undefined,
+        problem: "",
+        retryModel: undefined,
+      }));
+    setMenu("");
   }
   async function pick() {
     const p = await invoke<Project | null>("pick_folder");
     if (!p) return;
     const selected = projects.find((x) => x.path === p.path) ?? p;
+    switchProject(selected);
+  }
+  function switchProject(selected: Project) {
+    if (selected === project) return;
     if (turns.length) create(selected);
-    else patch(active, (c) => ({ ...c, project: selected }));
+    else
+      patch(active, (c) => ({
+        ...c,
+        project: selected,
+        catalog: undefined,
+        loading: undefined,
+        problem: "",
+        retryModel: undefined,
+      }));
+  }
+  function changeLevel(i: number) {
+    if (catalog)
+      patch(active, (c) => ({
+        ...c,
+        catalog: { ...catalog, effort: catalog.levels[i].value },
+      }));
   }
   async function submit() {
     const params = { agent, project: project.id, chat: active };
@@ -81,21 +174,35 @@ function App({ initial }: { initial: Project }) {
       await invoke("stop", params);
       return;
     }
-    if (!draft.trim() || !native) return;
+    if (!draft.trim() || !native || loading) return;
     follow.current = true;
+    setMenu("");
     const index = turns.length;
     patch(active, (c) => ({
       ...c,
       status: "连接中",
       draft: "",
-      turns: [...c.turns, { question: draft, reply: "", notice: "" }],
+      turns: [
+        ...c.turns,
+        {
+          question: draft,
+          time: new Date().toTimeString().slice(0, 5),
+          reply: "",
+          notice: "",
+        },
+      ],
     }));
     const events = new Channel<Event>();
     events.onmessage = (event) => {
       setChats((prev) => receive(prev, active, index, event));
     };
     try {
-      await invoke("send", { ...params, text: draft, events });
+      await invoke("send", {
+        ...params,
+        choice: { model: catalog?.model, effort: catalog?.effort },
+        text: draft,
+        events,
+      });
     } catch (error) {
       setChats((prev) =>
         changeTurn(prev, active, index, (t) => ({
@@ -108,7 +215,7 @@ function App({ initial }: { initial: Project }) {
     }
   }
   return (
-    <div className={dark ? "app dark" : "app"} onClick={() => setMenu(false)}>
+    <div className={dark ? "app dark" : "app"} onClick={() => setMenu("")}>
       {side && (
         <aside>
           <div className="brand">
@@ -122,61 +229,94 @@ function App({ initial }: { initial: Project }) {
                 setDark(!dark);
               }}
             >
-              {dark ? "☀" : "☾"}
+              <Icon name={dark ? "sun" : "moon"} />
             </button>
           </div>
           <button className="new" onClick={() => create()}>
-            ＋　新建对话
+            <Icon name="plus" />
+            新建对话<kbd className="push">Ctrl K</kbd>
           </button>
-          <input
-            placeholder="搜索对话"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <label className="search">
+            <Icon name="search" />
+            <input
+              placeholder="搜索对话"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
           <nav>
-            {projects.map((p) => (
+            <small>{visible.length ? "项目" : "未找到对话"}</small>
+            {visible.map((p) => (
               <section key={p.id}>
-                <h4 title={p.path}>{projectName(p)}</h4>
-                {chats
-                  .filter(
-                    (c) =>
-                      c.project === p &&
-                      (c.turns[0]?.question ?? "新建对话").includes(search),
-                  )
-                  .map((c) => (
-                    <button
-                      key={c.id}
-                      className={active === c.id ? "selected" : ""}
-                      onClick={() => select(c.id)}
-                    >
-                      <Brand agent={c.agent} />
-                      <span className="clip">
-                        {c.turns[0]?.question || "新建对话"}
-                      </span>
-                      {c.status && <small className="push">{c.status}</small>}
-                    </button>
-                  ))}
+                <button
+                  className="folder"
+                  title={p.path}
+                  onClick={() =>
+                    setFolded((f) =>
+                      f.includes(p.id)
+                        ? f.filter((x) => x !== p.id)
+                        : [...f, p.id],
+                    )
+                  }
+                >
+                  <Icon name="folder" />
+                  <span className="clip">{projectName(p)}</span>
+                  <span className="push">
+                    <Icon name={folded.includes(p.id) ? "right" : "down"} />
+                  </span>
+                </button>
+                {(!folded.includes(p.id) || search) &&
+                  chats
+                    .filter((c) => c.project === p && matches(c))
+                    .map((c) => (
+                      <button
+                        key={c.id}
+                        className={
+                          active === c.id ? "thread selected" : "thread"
+                        }
+                        onClick={() => select(c.id)}
+                      >
+                        <Icon name={c.agent} />
+                        <span className="clip">
+                          {c.turns[0]?.question || "新建对话"}
+                        </span>
+                        <small className="push">
+                          {c.status || c.turns.at(-1)?.time}
+                        </small>
+                      </button>
+                    ))}
               </section>
             ))}
           </nav>
           <footer>本地会话 · 仅本次运行</footer>
         </aside>
       )}
+      {side && (
+        <button
+          className="scrim"
+          aria-label="收起侧栏"
+          onClick={() => setSide(false)}
+        />
+      )}
       <main>
         <header>
           <button title="切换侧栏" onClick={() => setSide(!side)}>
-            ◫
+            <Icon name="panel" />
           </button>
-          <span title={project.path}>{projectName(project)}</span> /{" "}
+          <span className="clip breadcrumb" title={project.path}>
+            {projectName(project)}
+          </span>
+          <span className="slash">/</span>
           <strong className="clip">{title}</strong>
-          <span className="push">{status || names[agent]}</span>
+          <span className="push badge">{status || names[agent]}</span>
+          <button title="新建对话" onClick={() => create()}>
+            <Icon name="plus" />
+          </button>
         </header>
         <article
           ref={stream}
           onScroll={(e) => {
-            const el = e.currentTarget;
-            follow.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+            follow.current = atBottom(e.currentTarget);
           }}
         >
           <div className="wrap">
@@ -190,20 +330,21 @@ function App({ initial }: { initial: Project }) {
                     className={a === agent ? "selected" : ""}
                     onClick={() => choose(a)}
                   >
-                    <Brand agent={a} />
+                    <Icon name={a} />
                     {names[a]}
                   </button>
                 ))}
               </div>
             )}
             {turns.map((t, i) => (
-              <section key={i}>
+              <section key={`${active}-${i}`}>
                 <div className="question">{t.question}</div>
-                <strong>
-                  <Brand agent={agent} /> {names[agent]}
+                <strong className="by">
+                  <Icon name={agent} />
+                  {names[agent]}
+                  <small>{t.time}</small>
                 </strong>
-                <div className="reply">{t.reply}</div>
-                {t.notice && <div className="error">{t.notice}</div>}
+                <Reply turn={t} />
                 {i === turns.length - 1 && status && <small>{status}…</small>}
               </section>
             ))}
@@ -211,10 +352,40 @@ function App({ initial }: { initial: Project }) {
         </article>
         <div className="wrap composer">
           <div className="context">
-            此计算机　│{" "}
-            <button disabled={!native} title={project.path} onClick={pick}>
-              <span className="clip">{projectName(project)}</span>⌄
+            <Icon name="screen" />
+            此计算机
+            <button
+              title={project.path}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenu(menu === "workspace" ? "" : "workspace");
+              }}
+            >
+              <Icon name="folder" />
+              <span className="clip">{projectName(project)}</span>
+              <Icon name="down" />
             </button>
+            {menu === "workspace" && (
+              <div className="menu workspace">
+                <small>
+                  {turns.length ? "切换将新建独立对话" : "选择项目"}
+                </small>
+                {projects.map((p) => (
+                  <button
+                    key={p.id}
+                    title={p.path}
+                    onClick={() => switchProject(p)}
+                  >
+                    <Icon name="folder" />
+                    <span className="clip">{projectName(p)}</span>
+                  </button>
+                ))}
+                <button disabled={!native} onClick={pick}>
+                  <Icon name="plus" />
+                  打开文件夹
+                </button>
+              </div>
+            )}
           </div>
           <div className="box">
             <textarea
@@ -237,12 +408,12 @@ function App({ initial }: { initial: Project }) {
               }}
             />
             <div className="row">
-              {menu && (
+              {menu === "agent" && (
                 <div className="menu">
                   {turns.length > 0 && <small>切换助手将新建对话</small>}
                   {agents.map((a) => (
                     <button key={a} onClick={() => choose(a)}>
-                      <Brand agent={a} />
+                      <Icon name={a} />
                       {names[a]}
                     </button>
                   ))}
@@ -250,29 +421,45 @@ function App({ initial }: { initial: Project }) {
               )}
               <button
                 className="agent"
+                title={names[agent]}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setMenu(!menu);
+                  setMenu(menu === "agent" ? "" : "agent");
                 }}
               >
-                <Brand agent={agent} />
-                {names[agent]} ⌄
+                <Icon name={agent} />
+                {names[agent]} <Icon name="down" />
               </button>
-              <small className="push">原生默认模型</small>
+              <ModelPicker
+                chat={current}
+                native={native}
+                menu={menu}
+                setMenu={setMenu}
+                loadModels={loadModels}
+                changeLevel={changeLevel}
+              />
               <button
                 className="send"
                 disabled={
-                  !native || status === "停止中" || (!status && !draft.trim())
+                  !native ||
+                  status === "停止中" ||
+                  (!status && (!!loading || !draft.trim()))
                 }
                 title={status ? "停止" : "发送"}
                 onClick={submit}
               >
-                {status ? "■" : "↑"}
+                <Icon name={status ? "stop" : "up"} />
               </button>
             </div>
           </div>
           <footer>
-            {native ? "权限请求默认拒绝" : "请在 Creel 桌面端发送消息"}
+            {native
+              ? problem
+                ? catalog
+                  ? "切换失败，保留原模型"
+                  : "模型读取失败，将使用 CLI 默认值"
+                : "权限请求默认拒绝"
+              : "请在 Creel 桌面端发送消息"}
             <span className="push">Shift + Enter 换行</span>
           </footer>
         </div>
