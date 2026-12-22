@@ -60,6 +60,7 @@ export type CodeViewerHandle = {
   findNext: () => SearchStatus;
   findPrev: () => SearchStatus;
   clearSearch: () => void;
+  jumpToLine: (line: number) => void;
 };
 
 type Props = {
@@ -235,6 +236,28 @@ function themeExtension(dark: boolean): Extension {
 }
 
 const setCreelSearch = StateEffect.define<SearchQuery | null>();
+const setCreelJumpLine = StateEffect.define<number | null>();
+
+const creelJumpLineDeco = Decoration.line({ class: "cm-creelJumpLine" });
+
+const creelJumpLineField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    let next = tr.docChanged ? value.map(tr.changes) : value;
+    for (const e of tr.effects) {
+      if (e.is(setCreelJumpLine)) {
+        if (e.value == null || e.value < 1 || e.value > tr.state.doc.lines) {
+          next = Decoration.none;
+        } else {
+          const line = tr.state.doc.line(e.value);
+          next = Decoration.set([creelJumpLineDeco.range(line.from)]);
+        }
+      }
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 const creelSearchField = StateField.define<SearchQuery | null>({
   create: () => null,
@@ -376,6 +399,21 @@ export const CodeViewer = forwardRef<CodeViewerHandle, Props>(
             ],
           });
         },
+        jumpToLine(line: number) {
+          const view = viewRef.current;
+          if (!view) return;
+          const total = view.state.doc.lines;
+          if (total <= 0) return;
+          const clamped = Math.max(1, Math.min(total, Math.floor(line)));
+          const info = view.state.doc.line(clamped);
+          view.dispatch({
+            selection: { anchor: info.from },
+            effects: [
+              setCreelJumpLine.of(clamped),
+              EditorView.scrollIntoView(info.from, { y: "center" }),
+            ],
+          });
+        },
       }),
       [],
     );
@@ -398,6 +436,7 @@ export const CodeViewer = forwardRef<CodeViewerHandle, Props>(
           highlightSelectionMatches(),
           creelSearchField,
           creelSearchHighlighter,
+          creelJumpLineField,
           search({ top: true }),
           keymap.of([
             {

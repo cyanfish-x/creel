@@ -9,7 +9,12 @@ export type DockContext = {
 };
 
 export type GitPayload = Record<string, never>;
-export type FilePayload = { path: string; projectId: number };
+export type FileJumpTarget = { line: number; seq: number };
+export type FilePayload = {
+  path: string;
+  projectId: number;
+  jumpTo?: FileJumpTarget;
+};
 
 export type DockTab =
   | {
@@ -148,9 +153,12 @@ export function openFileTab(
   state: DockState,
   ctx: DockContext,
   rawPath: string,
+  line?: number,
 ): DockState {
   const path = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
   if (!path) return state;
+  const validLine =
+    line != null && Number.isInteger(line) && line > 0 ? line : undefined;
   const sKey = scopeKeyFor("chat", ctx);
   const existing = state.tabs.find(
     (t) =>
@@ -160,8 +168,22 @@ export function openFileTab(
       t.payload.path === path,
   );
   const id = existing?.id ?? `file:${ctx.projectId}:${ctx.chatId}:${path}`;
+  const nextJump = (prev?: FileJumpTarget): FileJumpTarget | undefined =>
+    validLine ? { line: validLine, seq: (prev?.seq ?? 0) + 1 } : prev;
   const tabs = existing
-    ? state.tabs
+    ? validLine
+      ? state.tabs.map((t) =>
+          t.id === existing.id && t.kind === "file"
+            ? {
+                ...t,
+                payload: {
+                  ...t.payload,
+                  jumpTo: nextJump(t.payload.jumpTo),
+                },
+              }
+            : t,
+        )
+      : state.tabs
     : [
         ...state.tabs,
         {
@@ -170,7 +192,11 @@ export function openFileTab(
           scope: "chat" as const,
           scopeKey: sKey,
           title: baseName(path),
-          payload: { path, projectId: ctx.projectId },
+          payload: {
+            path,
+            projectId: ctx.projectId,
+            ...(validLine ? { jumpTo: { line: validLine, seq: 1 } } : {}),
+          },
         },
       ];
   const prevRecent = state.recentFiles[ctx.projectId] ?? [];

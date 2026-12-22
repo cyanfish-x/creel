@@ -24,6 +24,9 @@ type Props = {
   setState: React.Dispatch<React.SetStateAction<DockState>>;
   ctx: DockContext;
   projectLabel: string;
+  chatTitle: string;
+  maximized: boolean;
+  onShowChat: () => void;
   dark: boolean;
   activity: string;
   gitDrafts: Map<number, string>;
@@ -38,6 +41,9 @@ export function DockPanel({
   setState,
   ctx,
   projectLabel,
+  chatTitle,
+  maximized,
+  onShowChat,
   dark,
   activity,
   gitDrafts,
@@ -61,8 +67,8 @@ export function DockPanel({
     }
   }
 
-  function handleOpenFile(relPath: string) {
-    setState((prev) => openFileTab(prev, ctx, relPath));
+  function handleOpenFile(relPath: string, line?: number) {
+    setState((prev) => openFileTab(prev, ctx, relPath, line));
   }
 
   const gitChangeCount = gitStatus[ctx.projectId]?.files.length ?? 0;
@@ -83,6 +89,21 @@ export function DockPanel({
       />
 
       <div className="dockTabBar">
+        {maximized && (
+          <>
+            <button
+              type="button"
+              className="dockChatTab"
+              title={`${chatTitle}（返回对话）`}
+              aria-label={`返回对话：${chatTitle}`}
+              onClick={onShowChat}
+            >
+              <Icon name="chat" />
+              <span className="dockTabTitle">{chatTitle}</span>
+            </button>
+            <span className="dockTabDivider" aria-hidden="true" />
+          </>
+        )}
         <div className="dockTabs" role="tablist" aria-label="右侧栏标签页">
           {tabs.map((tab) => {
             const isActive = tab.id === currentId;
@@ -159,6 +180,7 @@ export function DockPanel({
                   projectId={tab.payload.projectId}
                   projectLabel={projectLabel}
                   path={tab.payload.path}
+                  jumpTo={tab.payload.jumpTo}
                   dark={dark}
                   onOpenFile={handleOpenFile}
                 />

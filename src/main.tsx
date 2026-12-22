@@ -1,6 +1,9 @@
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
-import { initialDockState } from "./dock";
+import { initialDockState, openFileTab } from "./dock";
+import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
+import { baseName } from "./fs";
+import { normalizeProjectRelPath, splitMentions } from "./fileRef";
 import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
 import { Reply } from "./Reply";
@@ -15,7 +18,7 @@ import {
   type Settings,
 } from "./settings";
 import { SettingsDialog } from "./SettingsDialog";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -241,7 +244,7 @@ function App({ initial }: { initial: Project }) {
   const [readState, setReadState] = useState(() => loadReadState());
   const positions = useRef(new Map<string, number>());
   const stream = useRef<HTMLElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<ComposerInputHandle>(null);
   const [away, setAway] = useState(false);
   const selectedId = useRef(active);
   const follow = useRef(true);
@@ -732,6 +735,18 @@ function App({ initial }: { initial: Project }) {
       optionId,
     });
   }
+  const openFilePreview = useCallback(
+    (rawPath: string, line?: number) => {
+      if (!native) return;
+      const rel = normalizeProjectRelPath(rawPath, project.path);
+      if (!rel) return;
+      setDockState((prev) =>
+        openFileTab(prev, { projectId: project.id, chatId: active }, rel, line),
+      );
+      setDock(true);
+    },
+    [native, project.id, project.path, active],
+  );
   async function submit() {
     const params = { agent, project: project.id, chat: active };
     if (status) {
@@ -1165,6 +1180,7 @@ function App({ initial }: { initial: Project }) {
           onClick={() => setSide(false)}
         />
       )}
+      <div className="stageCard">
       <main>
         <header>
           <span className="clip breadcrumb" title={project.path}>
@@ -1227,7 +1243,28 @@ function App({ initial }: { initial: Project }) {
               )}
             {turns.map((t, i) => (
               <section key={`${active}-${i}`}>
-                <div className="question">{t.question}</div>
+                <div className="question">
+                  {splitMentions(t.question, project.path).map((part, idx) => {
+                    if (typeof part === "string") return part;
+                    const label = part.ref.line
+                      ? `${baseName(part.ref.path)}:${part.ref.line}`
+                      : baseName(part.ref.path);
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="mentionPill"
+                        title={`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}（点击预览）`}
+                        onClick={() =>
+                          openFilePreview(part.ref.path, part.ref.line)
+                        }
+                      >
+                        <Icon name="file" />
+                        <span className="mentionPillText">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
                 <strong className="by">
                   <Icon name={agent} />
                   {names[agent]}
@@ -1237,6 +1274,8 @@ function App({ initial }: { initial: Project }) {
                   turn={t}
                   status={i === turns.length - 1 ? status : ""}
                   onApprove={respondPermission}
+                  projectPath={project.path}
+                  onOpenFile={native ? openFilePreview : undefined}
                 />
               </section>
             ))}
@@ -1306,24 +1345,21 @@ function App({ initial }: { initial: Project }) {
             )}
           </div>
           <div className="box">
-            <textarea
+            <ComposerInput
               ref={input}
-              autoFocus
-              placeholder={"给 " + names[agent] + " 发送消息…"}
+              placeholder={"给 " + names[agent] + " 发送消息…（输入 @ 引用文件）"}
               value={draft}
-              onChange={(e) =>
-                patch(active, (c) => ({ ...c, draft: e.target.value }))
+              projectId={project.id}
+              projectPath={project.path}
+              recentFiles={dockState.recentFiles[project.id] ?? []}
+              native={native}
+              onChange={(next) =>
+                patch(active, (c) => ({ ...c, draft: next }))
               }
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  if (!status) void submit();
-                }
+              onSubmit={() => {
+                if (!status) void submit();
               }}
+              onOpenFile={openFilePreview}
             />
             <div className="row">
               {menu === "agent" && (
@@ -1356,6 +1392,7 @@ function App({ initial }: { initial: Project }) {
                   placement="top"
                   align="left"
                   minWidth={0}
+                  showArrow={false}
                   value={effectiveMode}
                   options={permissionModes.map((m) => ({
                     value: m.value,
@@ -1408,6 +1445,9 @@ function App({ initial }: { initial: Project }) {
           setState={setDockState}
           ctx={{ projectId: project.id, chatId: active }}
           projectLabel={projectName(project)}
+          chatTitle={title}
+          maximized={dock && dockMax}
+          onShowChat={() => setDockMax(false)}
           dark={dark}
           activity={status}
           gitDrafts={gitDrafts.current}
@@ -1422,6 +1462,7 @@ function App({ initial }: { initial: Project }) {
           }}
         />
       )}
+      </div>
       </div>
       <dialog
         ref={searchDialog}

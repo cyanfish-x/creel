@@ -1,0 +1,217 @@
+.composerInputWrap {
+  position: relative;
+  width: 100%;
+}
+
+.composerEditor .cm-editor {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  min-height: 57px;
+  max-height: 220px;
+}
+
+.composerEditor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.composerEditor .cm-scroller {
+  overflow: auto;
+  font-family: inherit;
+  line-height: 1.55;
+}
+
+.composerEditor .cm-content {
+  padding: 2px 6px;
+  min-height: 57px;
+  caret-color: var(--ink);
+}
+
+.composerEditor .cm-line {
+  padding: 0;
+}
+
+.composerEditor .cm-placeholder {
+  color: var(--muted, #68747e);
+  opacity: 0.85;
+}
+
+/* 行内文件引用胶囊（输入框 & 对话共用） */
+.mentionPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 1.48em;
+  padding: 0 6px;
+  margin: 0 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 11%, var(--bg));
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.9em;
+  font-weight: 500;
+  line-height: 1.2;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.mentionPill:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.mentionPill svg {
+  width: 12.5px;
+  height: 12.5px;
+  flex: none;
+  opacity: 0.88;
+}
+
+.mentionPillText {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* AI 回复中的可点击文件链接与行内代码路径 */
+.fileRefLink {
+  display: inline;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.fileRefLink:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  text-decoration-color: var(--accent);
+}
+
+.inlineFileCode {
+  display: inline;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 5px;
+  background: var(--soft);
+  color: var(--accent);
+  font: 0.91em/1.55 Consolas, monospace;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.inlineFileCode:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--soft));
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+/* @ 文件搜索浮层 */
+.mentionPopup {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: calc(100% + 10px);
+  max-height: 290px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 12px 32px #101d2828;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.dark .mentionPopup {
+  box-shadow: 0 14px 36px #00000066;
+}
+
+.mentionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  flex: none;
+}
+
+.mentionHead small {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mentionList {
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.mentionItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mentionItem:hover,
+.mentionItem.active {
+  background: var(--soft);
+}
+
+.mentionItem svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex: none;
+}
+
+.mentionItem.active svg {
+  color: var(--accent);
+}
+
+.mentionName {
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+
+.mentionDir {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.mentionItem mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  padding: 0;
+}
+
+.mentionEmpty {
+  padding: 14px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}

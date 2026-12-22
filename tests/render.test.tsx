@@ -201,3 +201,25 @@ test("BranchPicker 非仓库不渲染，正常分支与游离 HEAD 显示正确�
   expect(detachedHtml).toContain("disabled=");
   expect(detachedHtml).toContain("生成中暂不可切换分支");
 });
+
+test("Reply 将项目内文件链接、@路径 和路径型行内代码渲染为可点击按钮", () => {
+  const turn = stream([
+    {
+      delta:
+        "见 [main.tsx](src/main.tsx#L12)、`src/dock.ts:30`、@package.json 和 `G:\\下载`\n\n```\nsrc/inside-fence.ts\n```",
+    },
+  ]);
+  const html = renderToStaticMarkup(
+    <Reply
+      turn={turn}
+      projectPath="D:\\dev_work\\creel"
+      onOpenFile={() => {}}
+    />,
+  );
+  expect(html).toContain('class="fileRefLink"');
+  expect(html).toContain('class="inlineFileCode"');
+  expect(html).toContain('class="mentionPill"');
+  expect(html).toContain("<code>G:\\下载</code>");
+  expect(html).toContain("<code>src/inside-fence.ts\n</code>");
+  expect(html).not.toContain("inlineFileCode\">src/inside-fence.ts");
+});

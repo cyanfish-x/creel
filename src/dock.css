@@ -16,6 +16,38 @@
   min-width: 0;
 }
 
+.dockChatTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 220px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  flex: none;
+  min-width: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.dockChatTab:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.dockChatTab > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.dockTabDivider {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+  flex: none;
+  margin: 0 2px;
+}
+
 .dockTabs {
   display: flex;
   align-items: center;
@@ -447,6 +479,14 @@
   background-color: #f97316b8 !important;
   outline: 1px solid #fb923c;
 }
+.cmHost .cm-creelJumpLine {
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.dark .cmHost .cm-creelJumpLine {
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 
 .fvState {
   flex: 1;
@@ -481,7 +521,7 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: var(--panel);
+  background: var(--bg);
   border-left: 1px solid var(--line);
   z-index: 5;
   min-height: 0;

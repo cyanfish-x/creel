@@ -15,13 +15,16 @@ import {
   type ReadFileResult,
 } from "./fs";
 
+import type { FileJumpTarget } from "./dock";
+
 type Props = {
   active: boolean;
   projectId: number;
   projectLabel: string;
   path: string;
+  jumpTo?: FileJumpTarget;
   dark: boolean;
-  onOpenFile: (relPath: string) => void;
+  onOpenFile: (relPath: string, line?: number) => void;
 };
 
 export function FileTab({
@@ -29,6 +32,7 @@ export function FileTab({
   projectId,
   projectLabel,
   path,
+  jumpTo,
   dark,
   onOpenFile,
 }: Props) {
@@ -55,6 +59,7 @@ export function FileTab({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const viewerRef = useRef<CodeViewerHandle>(null);
   const seqRef = useRef(0);
+  const handledJumpSeqRef = useRef(0);
 
   function openSearch() {
     setMenuOpen(false);
@@ -127,6 +132,16 @@ export function FileTab({
   useEffect(() => {
     void loadFile();
   }, [projectId, path]);
+
+  useEffect(() => {
+    if (!jumpTo || !active || loading || !data?.content) return;
+    if (handledJumpSeqRef.current === jumpTo.seq) return;
+    const raf = requestAnimationFrame(() => {
+      handledJumpSeqRef.current = jumpTo.seq;
+      viewerRef.current?.jumpToLine(jumpTo.line);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [jumpTo, active, loading, data?.content]);
 
   useEffect(() => {
     if (treeOpen && !entriesByDir[""]) {

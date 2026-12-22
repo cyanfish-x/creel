@@ -74,4 +74,22 @@ describe("dock tab registry & scope isolation", () => {
     expect(state.recentFiles[1]).toEqual(["a.ts", "b.ts"]);
     expect(state.recentFiles[2]).toEqual(["c.ts"]);
   });
+
+  test("openFileTab records and increments jumpTo line sequence", () => {
+    let state = initialDockState(1);
+    state = openFileTab(state, ctxA, "src/main.tsx", 42);
+    const tab1 = visibleTabs(state, ctxA).find((t) => t.kind === "file");
+    expect(tab1?.kind === "file" ? tab1.payload.jumpTo : undefined).toEqual({
+      line: 42,
+      seq: 1,
+    });
+
+    // 同一文件再次带行号打开时更新行号并递增 seq
+    state = openFileTab(state, ctxA, "src/main.tsx", 100);
+    const tab2 = visibleTabs(state, ctxA).find((t) => t.kind === "file");
+    expect(tab2?.kind === "file" ? tab2.payload.jumpTo : undefined).toEqual({
+      line: 100,
+      seq: 2,
+    });
+  });
 });
