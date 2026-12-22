@@ -1,5 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="512" height="512">
- <rect width="32" height="32" rx="8" fill="#08796c"/>
- <path fill="#fff" d="M6 11 16 5l10 6-5 3-5-3-5 3v5l5 3 10-6v6l-10 6L6 22Z"/>
- <path fill="#76ead0" d="m12 16 5-3 5 3-5 3Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="creel-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d8d7e"/>
+      <stop offset="100%" stop-color="#055a51"/>
+    </linearGradient>
+    <linearGradient id="creel-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="30%" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#creel-bg)"/>
+  <rect x="3" y="3" width="506" height="506" rx="109" fill="none" stroke="url(#creel-rim)" stroke-width="4"/>
+  <g transform="rotate(45 256 256)">
+    <path fill="#ffffff" d="M124,166 A34,34 0 0 0 124,234 L152,234 L152,166 Z"/>
+    <path fill="#ffffff" d="M248,166 L388,166 A34,34 0 0 1 388,234 L248,234 Z"/>
+    <path fill="#ffffff" d="M124,278 A34,34 0 0 0 124,346 L264,346 L264,278 Z"/>
+    <path fill="#ffffff" d="M360,278 L388,278 A34,34 0 0 1 388,346 L360,346 Z"/>
+    <path fill="#76ead0" d="M166,124 A34,34 0 0 1 234,124 L234,264 L166,264 Z"/>
+    <path fill="#76ead0" d="M166,360 L234,360 L234,388 A34,34 0 0 1 166,388 Z"/>
+    <path fill="#76ead0" d="M278,124 A34,34 0 0 1 346,124 L346,152 L278,152 Z"/>
+    <path fill="#76ead0" d="M278,248 L346,248 L346,388 A34,34 0 0 1 278,388 Z"/>
+  </g>
 </svg>
