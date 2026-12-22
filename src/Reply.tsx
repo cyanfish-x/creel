@@ -1,7 +1,8 @@
-import { memo, useState } from "react";
+import { memo, useState, useEffect } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import type { Turn } from "./chat";
+import remend from "remend";
+import { running, type Activity, type Turn } from "./chat";
 import { Icon } from "./Icon";
 
 export const TextBlock = memo(function TextBlock({ text }: { text: string }) {
@@ -24,13 +25,166 @@ export const TextBlock = memo(function TextBlock({ text }: { text: string }) {
   );
 });
 
+// 流式阶段缓存已闭合段落。结束后整篇解析，恢复跨段引用。
+export function pieces(text: string) {
+  const parts: string[] = [];
+  let start = 0,
+    fence = "";
+  for (const m of text.matchAll(/^ {0,3}(`{3,}|~{3,})[^\n]*|\n\n+/gm)) {
+    if (m[1]) {
+      if (!fence) {
+        if (m.index > start && text.slice(m.index - 2, m.index) === "\n\n") {
+          parts.push(text.slice(start, m.index));
+          start = m.index;
+        }
+        fence = m[1];
+      } else if (
+        m[1].startsWith(fence) &&
+        !m[0].trim().slice(m[1].length).trim()
+      )
+        fence = "";
+    } else if (!fence && m.index - start >= 500) {
+      const end = m.index + m[0].length;
+      if (/^\S/.test(text.slice(end, end + 1))) {
+        parts.push(text.slice(start, end));
+        start = end;
+      }
+    }
+  }
+  let tail = text.slice(start);
+  if (!fence) {
+    tail = tail.replace(
+      /(^|\n)\|[^\n]*(?:\n\|[ :|-]*)?\n?$/,
+      (line, _sep, offset) => {
+        const prev = tail.slice(0, offset).split("\n").at(-1);
+        return prev?.startsWith("|") ||
+          /\n\|(?: *:?-+:? *\|)+$/.test(line.trim())
+          ? line
+          : "";
+      },
+    );
+    tail = remend(
+      tail.replace(/(?:^|\n)(?:#{1,6}|`{1,3})$|(?:^|\s)\*{1,2}$/g, ""),
+      { linkMode: "text-only" },
+    );
+  }
+  parts.push(tail);
+  return parts;
+}
 const states: Record<string, string> = {
   pending: "等待中",
   in_progress: "执行中",
   completed: "已完成",
   failed: "失败",
+  declined: "已拒绝",
+  stopped: "已停止",
+  unknown: "未确认",
 };
-export const Reply = memo(function Reply({ turn }: { turn: Turn }) {
+function elapsed(ms: number) {
+  if (ms < 1000) return "不足 1 秒";
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return seconds >= 60
+    ? Math.floor(seconds / 60) + " 分 " + (seconds % 60) + " 秒"
+    : seconds + " 秒";
+}
+function Clock({ start, end }: { start: number; end?: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (end != null) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [end]);
+  return <span>{elapsed((end ?? now) - start)}</span>;
+}
+const Operation = memo(function Operation({ item }: { item: Activity }) {
+  return (
+    <details>
+      <summary className={item.status === "failed" ? "error" : ""}>
+        <Icon name="term" />
+        <span className="clip" title={item.label}>
+          {item.label || "工具调用"}
+        </span>
+        <span>{states[item.status ?? ""] ?? item.status}</span>
+        {item.duration != null ? (
+          <span>{elapsed(item.duration)}</span>
+        ) : running(item) && item.start != null ? (
+          <Clock start={item.start} />
+        ) : null}
+        {item.exit != null && <span>退出码 {item.exit}</span>}
+        <Icon name="right" />
+      </summary>
+      {(item.command || item.detail) && (
+        <pre>{[item.command, item.detail].filter(Boolean).join("\n")}</pre>
+      )}
+    </details>
+  );
+});
+function timeline(blocks: (string | Activity)[]) {
+  const groups: (string | Activity[])[] = [];
+  for (const b of blocks) {
+    if (typeof b === "string") {
+      if (b) groups.push(b);
+      continue;
+    }
+    const last = groups.at(-1);
+    if (
+      Array.isArray(last) &&
+      b.kind &&
+      last[0].kind === b.kind &&
+      (last[0].label === b.label ||
+        ["commandExecution", "read", "search", "edit"].includes(b.kind))
+    )
+      last.push(b);
+    else groups.push([b]);
+  }
+  return groups;
+}
+// 长围栏增长时直接展示纯文本，闭合后交回 Markdown 解析器。
+function GrowingBlock({ text }: { text: string }) {
+  const open = /^(`{3,}|~{3,})[^\n]*\n/.exec(text);
+  if (open) {
+    const body = text.slice(open[0].length);
+    if (
+      !new RegExp(
+        "^ {0,3}" + open[1][0] + "{" + open[1].length + ",}\\s*$",
+        "m",
+      ).test(body)
+    )
+      return (
+        <pre>
+          <code>{body}</code>
+        </pre>
+      );
+  }
+  return <TextBlock text={text} />;
+}
+const Message = memo(function Message({
+  text,
+  live,
+}: {
+  text: string;
+  live: boolean;
+}) {
+  return (
+    <>
+      {(live ? pieces(text) : [text]).map((part, i) =>
+        live ? (
+          <GrowingBlock key={i} text={part} />
+        ) : (
+          <TextBlock key={i} text={part} />
+        ),
+      )}
+    </>
+  );
+});
+export const Reply = memo(function Reply({
+  turn,
+  status = "",
+}: {
+  turn: Turn;
+  status?: string;
+}) {
+  const groups = timeline(turn.blocks ?? [turn.reply]);
   const [copied, setCopied] = useState("");
   async function copy() {
     try {
@@ -44,21 +198,54 @@ export const Reply = memo(function Reply({ turn }: { turn: Turn }) {
   return (
     <>
       <div className="reply">
-        {(turn.blocks ?? [turn.reply]).map((b, i) =>
-          typeof b === "string" ? (
-            <TextBlock key={i} text={b} />
-          ) : (
-            <details key={i}>
+        {groups.map((g, i) => {
+          if (typeof g === "string")
+            return (
+              <Message
+                key={i}
+                text={g}
+                live={!!status && i === groups.length - 1}
+              />
+            );
+          if (g.length === 1) return <Operation key={i} item={g[0]} />;
+          const count = g.filter(running).length;
+          const failed = g.filter(
+            (b) => b.status === "failed" || b.status === "declined",
+          ).length;
+          return (
+            <details key={i} className="group">
               <summary>
                 <Icon name="term" />
-                {b.label || "工具调用"} {states[b.status ?? ""]}
+                {g.length} 项
+                {(
+                  {
+                    commandExecution: "命令",
+                    read: "读取",
+                    search: "搜索",
+                    edit: "编辑",
+                  } as Record<string, string>
+                )[g[0].kind!] ??
+                  g[0].label ??
+                  "操作"}
+                {count > 0 && <span>{count} 项进行中</span>}
+                {failed > 0 && (
+                  <span className="error">{failed} 项失败或拒绝</span>
+                )}
                 <Icon name="right" />
               </summary>
-              {b.detail && <pre>{b.detail}</pre>}
+              {g.map((item, j) => (
+                <Operation key={j} item={item} />
+              ))}
             </details>
-          ),
-        )}
+          );
+        })}
       </div>
+      {turn.started != null && (
+        <small className={"progress " + (status ? "live" : "")}>
+          {status || turn.outcome} ·{" "}
+          <Clock start={turn.started} end={turn.ended} />
+        </small>
+      )}
       {turn.notice && <div className="error">{turn.notice}</div>}
       {turn.reply && (
         <button className="copy" title="复制回复" onClick={copy}>

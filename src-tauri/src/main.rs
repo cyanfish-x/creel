@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agent;
+mod git;
 
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
@@ -111,7 +112,11 @@ async fn send(
     session.native = id;
     session.busy = false;
     session.stop = None;
-    result
+    drop(store);
+    // 终态与增量走同一有序通道，避免大输出晚于命令返回。
+    events
+        .send(serde_json::json!({"finished":true,"error":result.err()}))
+        .map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -126,6 +131,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             initial_folder,
+            git::git,
             theme,
             models,
             pick_folder,

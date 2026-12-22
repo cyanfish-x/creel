@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Reply } from "../src/Reply";
+import { Reply, pieces } from "../src/Reply";
 import { selectModel } from "../src/models";
 import { receive, type Chat, type Event } from "../src/chat";
 
@@ -15,7 +15,7 @@ function stream(events: Event[]) {
       turns: [{ question: "", reply: "", notice: "" }],
     },
   ];
-  for (const e of events) chats = receive(chats, "a", 0, e);
+  for (const e of events) chats = receive(chats, "a", 0, e, 100);
   return chats[0].turns[0];
 }
 
@@ -49,7 +49,14 @@ test("工具增量按 ID 原位更新，不能拼接前后两条正文", () => {
   ]);
   expect(turn.blocks).toEqual([
     "开始",
-    { id: "a", label: "分析", status: "completed", detail: "结果" },
+    {
+      id: "a",
+      label: "分析",
+      start: 100,
+      duration: 0,
+      status: "completed",
+      detail: "结果",
+    },
     "之后",
     "完成",
   ]);
@@ -70,4 +77,38 @@ test("切换模型时不沿用不支持的档位，无档位时不传 effort", (
   expect(selectModel(data, "c").effort).toBeUndefined();
   expect(() => selectModel(data, "missing")).toThrow();
   expect(data.effort).toBe("high");
+});
+test("快照原位修正正文，命令输出增量由结果覆盖，同类连续归并", () => {
+  const turn = stream([
+    { delta: "旧", messageId: "a" },
+    {
+      activity: {
+        kind: "commandExecution",
+        id: "1",
+        status: "in_progress",
+        command: "echo OK",
+      },
+    },
+    { activity: { id: "1", append: "O" } },
+    { snapshot: "新", messageId: "a" },
+    { activity: { id: "1", detail: "OK", status: "completed", exit: 0 } },
+    { activity: { kind: "commandExecution", id: "2", status: "failed" } },
+    { delta: "尾", messageId: "b" },
+  ]);
+  expect(turn.reply).toBe("新\n\n尾");
+  const html = renderToStaticMarkup(<Reply turn={turn} />);
+  expect(html).toContain("2 项命令");
+  expect(html).toContain("echo OK\nOK");
+  expect(html).toContain("退出码 0");
+});
+test("流式补全只用于展示，围栏内不切段，表头等待分隔行", () => {
+  const raw = "前言\n\n**未完";
+  const turn = stream([{ delta: raw }]);
+  expect(renderToStaticMarkup(<Reply turn={turn} status="回复中" />)).toContain(
+    "<strong>未完</strong>",
+  );
+  expect(turn.reply).toBe(raw);
+  expect(pieces("|标题|值|\n|--")).toEqual([""]);
+  const code = "```js\n" + "x".repeat(800) + "\n\ny\n```\n\n";
+  expect(pieces(code + "正文")).toEqual([code, "正文"]);
 });

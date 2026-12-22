@@ -7,16 +7,15 @@ const sets=[
 ]
 const states=sets.map((files,p)=>({
  files,opened:new Set(['','src','src/components','src/hooks','src/shaders','src/camera','src/renderer','tests']),
- changes:new Map((p?[files[0]]:[files[1],files[2],files[6]]).map(f=>[f,f.startsWith('tests/')?'A':'M'])),
- staged:new Set(),msg:'',history:[],file:null
+ ...gitPanel.init(files,p),file:null
 }))
 const state=()=>states[current.p]
 const dock=$('dock'), pane=$('pane')
-let active='files',last=-1
+let active='git',last=-1
 const opened=new Set(['files','git'])
 const tools={
  files:{label:'文件',symbol:'folder',render:tree},
- git:{label:'Git',symbol:'git',render:git}
+ git:{label:'Git',symbol:'git',render:gitPanel.render}
 }
 function tree(s){
  function rows(dir,level){
@@ -37,24 +36,23 @@ function preview(f){
  const samples={'useScroll.ts':'useLayoutEffect(() => {\n  const saved = positions.get(sessionId)\n  list.scrollTop = saved ?? list.scrollHeight\n}, [sessionId])','MessageList.tsx':'<MessageList sessionId={session.id} />','useScroll.test.ts':'it("恢复上次阅读位置", restoreScroll)','package.json':JSON.stringify({name:projects[current.p]},null,2),'README.md':'# '+projects[current.p]}
  return '<div class="faint">'+f+'</div><pre>'+esc(samples[f.split('/').pop()]||'暂无预览内容')+'</pre>'
 }
-function git(s){
- function group(staged){
-  const list=[...s.changes.keys()].filter(f=>s.staged.has(f)===staged)
-  return `<div class="section">${staged?'已暂存':'未暂存'} <small>${list.length}</small>${list.length?'<button class="push" data-all="'+Number(staged)+'">'+(staged?'全部取消':'全部暂存')+'</button>':''}</div>`+list.map(f=>`<div class="row"><button class="entry" style="min-width:0" data-path="${f}" title="${f}">${icon('file')}<span>${f.split('/').pop()}</span>${mark(s,f)}</button><button class="stage" data-stage="${f}" title="${staged?'取消暂存':'暂存'}">${icon(staged?'minus':'plus')}</button></div>${s.file===f?preview(f):''}`).join('')
- }
- return `<div class="section">${icon('git')} main <span class="push faint">模拟仓库</span></div><textarea id="message" placeholder="提交信息">${esc(s.msg)}</textarea><button class="yes" id="commit" ${s.staged.size&&s.msg.trim()?'':'disabled'}>${icon('check')}模拟提交</button>${group(true)}<hr>${group(false)}${s.history.length?'<hr><div class="section">本次提交</div>'+s.history.map(m=>'<p>'+esc(m)+'</p>').join(''):''}`
-}
 function draw(){
  const s=state()
  $('tabs').innerHTML=[...opened].map(id=>{
   const t=tools[id]
   return `<button data-tool="${id}" class="${active===id?'selected':''}">${icon(t.symbol)}${t.label}${id==='git'&&s.changes.size?'<small>'+s.changes.size+'</small>':''}</button>${active===id&&opened.size>1?'<button title="关闭标签" id="dismiss">×</button>':''}`
  }).join('')
- $('branch').innerHTML=icon('git')+' main <span class="push">'+s.changes.size+' 个更改</span>'
+ $('branch').hidden=active==='git'
+ $('branch').innerHTML=icon('git')+'<span class="branchName">'+esc(s.branch)+'</span><span class="push">模拟仓库 · '+s.changes.size+' 个更改</span>'
+ const scrolls=['.gitWork','.historyList'].map(selector=>[selector,pane.querySelector(selector)?.scrollTop])
  pane.innerHTML=tools[active].render(s)
+ if(last===current.p)for(const [selector,top] of scrolls){
+  const list=pane.querySelector(selector)
+  if(list&&top)list.scrollTop=top
+ }
  $('picker').hidden=true
 }
-window.refreshDock=()=>{if(last!==current.p){last=current.p;draw()}}
+window.refreshDock=()=>{if(last!==current.p){pane.scrollTop=0;draw();last=current.p}}
 function show(open){dock.hidden=!open;$('showDock').hidden=open;if(open)draw()}
 $('showDock').onclick=()=>show(true)
 $('hideDock').onclick=()=>show(false)
@@ -63,10 +61,10 @@ $('more').onclick=()=>{
  $('picker').hidden=!$('picker').hidden
 }
 document.addEventListener('click',e=>{if(!e.target.closest('#more'))$('picker').hidden=true})
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('picker').hidden)$('picker').hidden=true;else if(innerWidth<=1040)show(false)}})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.querySelector('dialog[open]'))return;else if(!$('picker').hidden)$('picker').hidden=true;else if(innerWidth<=1040)show(false)}})
 dock.oninput=e=>{
  if(e.target.id!=='message')return
- const s=state();s.msg=e.target.value;$('commit').disabled=!s.msg.trim()||!s.staged.size
+ const s=state();s.msg=e.target.value;gitPanel.updateCommit(s)
 }
 dock.onclick=e=>{
  const b=e.target.closest('button')
@@ -79,12 +77,8 @@ dock.onclick=e=>{
   else if(s.opened.has(d.path))s.opened.delete(d.path)
   else s.opened.add(d.path)
  }else if(b.id==='collapse')s.opened=new Set([''])
- else if(d.stage)s.staged.has(d.stage)?s.staged.delete(d.stage):s.staged.add(d.stage)
- else if(d.all)s.staged=d.all==='1'?new Set():new Set(s.changes.keys())
- else if(b.id==='commit'){
-  s.history.unshift(s.msg);s.msg=''
-  s.staged.forEach(f=>s.changes.delete(f));s.staged.clear()
- }else return
+ else if(active==='git')return gitPanel.click(s,b,draw)
+ else return
  draw()
  if(d.path&&active==='files'&&s.file===d.path)pane.lastElementChild.scrollIntoView({block:'nearest'})
 }
@@ -92,6 +86,6 @@ const grip=$('grip')
 grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
 grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))dock.style.setProperty('--width',innerWidth-e.clientX+'px')}
 window.refreshDock()
-show(innerWidth>1040)
+show(innerWidth>1040||location.hash==='#git')
 })()
 matchMedia('(max-width:800px)').addEventListener('change', e=>document.body.classList.toggle('hide',e.matches))

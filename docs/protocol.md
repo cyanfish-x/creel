@@ -44,3 +44,9 @@
 Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-6.3-Astra 切换到 GPT-6.2-Sol，档位由 7 变为 6。Antigravity 列出 8 个会话模型，从 Gemini Neon 切换到 Gemini Carbon，档位由 4 变为 3。两边均选择中档并实际发送，第二轮只要求复述，各自返回对应测试码。Codex 的表格右对齐、加粗和行内代码在 WebView2 中实测。该结果只覆盖当时账户和所选模型，不能据此推断所有档位可用。
 
 命令输出展开、拒绝提示、无档位模型、配置失败回退和停止后再发用模拟 CLI 在同一桌面程序复测，未执行真实文件操作。
+
+### 流式输出与后台会话回归
+
+2026-12-22，Windows x64，Codex CLI 0.179.0、Antigravity CLI 1.6.1。Release 桌面窗口在临时目录读取同一个测试文件。Codex 展开命令可见实际命令、测试码和退出码 0，Markdown 表格共 20 行。Antigravity 展示文件读取记录并按要求附加前缀返回测试码，续发后停止，窗口从停止中切到已停止。两次后台完成均显示未读，进入对应会话后清除。上滚后切换会话再返回仍能使用回到底部按钮。最后一次构建后在 Codex 生成时停止，收到已停止，再在同一会话续发，返回 OK，前一轮保留停止状态。
+
+升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。

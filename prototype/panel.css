@@ -26,9 +26,83 @@
 #pane pre{background:white;border:1px solid var(--line);border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px}
 #pane textarea{background:white;border:1px solid #dbe1e3;border-radius:8px;font-size:13px;padding:8px;resize:vertical}
 #pane textarea:focus{border-color:var(--teal)}
-#commit{width:100%;justify-content:center;margin:8px 0 16px}
-#commit:disabled{opacity:.5;cursor:default}
 #pane hr{border:none;border-top:1px solid var(--line);margin:14px 0}
 #pane .stage{padding:5px}
 @media(max-width:1040px){#dock{position:absolute;right:0;inset-block:0;width:min(365px,100vw);z-index:4;box-shadow:-10px 0 32px #0001}#grip{display:none}}
 @media(max-width:800px){#fresh{margin-left:auto}} .question{text-wrap:pretty} #tabs #dismiss{padding:0 4px}
+
+/* Git */
+#pane{scrollbar-width:thin}
+#pane:has(.gitView){overflow:hidden;padding-bottom:0}
+.gitView{height:100%;display:flex;flex-direction:column;padding:0 3px}
+.gitWork,.historyList{overflow:auto;scrollbar-width:thin;min-height:0}
+.gitWork{flex:1;padding-bottom:10px}
+.gitHistory{border-top:1px solid var(--line);display:flex;flex-direction:column;max-height:46%;flex:none}
+.gitHistory>button{font-weight:600;border-radius:0;flex:none;padding:11px 5px;gap:6px}
+#dock .gitHistory>button svg{width:13px}
+.historyList{padding-bottom:10px}
+.gitView .gitTop #toggleHistory[aria-pressed=true]{background:#149c831a;color:var(--teal)}
+.gitTop,.gitPrimary,.gitSection,.gitFile,.revisionMeta,.gitButtons,#createBranch{display:flex;align-items:center}
+.gitTop{gap:8px;margin:1px 0 10px}
+.gitTop .push,.gitSection>button:not(:first-child),.revisionMeta,.gitFile>button:not(.entry),#older{color:var(--muted);font-size:12px}
+.branchName,.revisionTitle span,.revisionTitle em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#branches{min-width:0;font-weight:600;font-size:14px;padding:5px 6px}
+#branches svg:first-child,.revisionMeta span,#older{color:var(--teal)}
+#branches svg:last-child,.gitSection button:first-child svg{width:13px}
+.gitTop .push,#branch .push{flex:none;white-space:nowrap}
+.gitView .gitTop,.gitPrimary{position:relative;gap:0}
+.gitView .gitTop>button:not(#branches){padding:6px;color:var(--muted)}
+.gitView .gitTop .push{margin-right:6px}
+.gitPrimary{margin:8px 0 14px}
+.gitPrimary>button{background:#087969;color:white;justify-content:center;height:34px}
+.dark .gitPrimary>button{background:#116d60}
+.gitPrimary>button{flex:1}
+.gitPrimary>button:enabled:hover{background:#076453}
+.gitMenu{position:absolute;right:0;top:calc(100% + 5px);z-index:2;width:204px;padding:5px;background:var(--surface,white);border-radius:11px;border:1px solid var(--line);box-shadow:0 6px 24px #12293a22;max-height:calc(100dvh - 155px);overflow:auto}
+.gitMenu button{width:100%;justify-content:space-between;padding:5px 10px}
+#pane .gitMenu hr{margin:4px}
+#amendMsg{border:1px solid var(--line);border-radius:8px;font-size:13px;padding:7px}
+.gitView button:disabled,#gitDialog button:disabled{opacity:.45;cursor:default}
+.gitSection{margin:9px 0 3px}
+.gitSection button,.gitFile button{padding:5px;gap:6px}
+.gitSection button:first-child{font-weight:600;margin-right:auto}
+.gitFile:hover,.gitFile:focus-within,.revisionTitle:hover{background:#80929e14;border-radius:7px}
+.gitFile .entry{flex:1;min-width:0;background:transparent;padding-left:10px}
+.gitFile b{font:600 12px Consolas;width:14px;text-align:center}
+.gitFile b:not(.green){color:#b27827}
+.dark .gitFile b:not(.green){color:#efbd72}
+.gitFile [data-discard]{opacity:0}
+.gitFile:hover [data-discard],.gitFile:focus-within [data-discard]{opacity:1}
+@media(hover:none){.gitFile [data-discard]{opacity:1}}
+#dock [data-discard]:hover,#gitDialog [data-delete]:enabled:hover{color:#d85754;background:#db57541a}
+.clean{text-align:center;padding:14px;color:var(--teal)}
+.patch{margin:4px 0 8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.patchPath{font:11px/2 Consolas,monospace;color:var(--muted);overflow-wrap:anywhere;padding:2px 7px}
+#pane .patch pre{border:0;border-radius:0;padding:0;white-space:pre;scrollbar-width:thin}
+.patch pre span{display:block;min-width:max-content;padding:0 8px}
+.patch i{width:24px}
+.revision{position:relative;margin-left:11px;padding:2px 0 10px 15px;min-width:0}
+.revision:before{content:'';position:absolute;top:13px;bottom:-13px;left:0;border-left:1px solid #91a1ae65}
+.revision:last-of-type:before{display:none}
+.revision:after{content:'';position:absolute;left:-4px;top:11px;width:7px;height:7px;border-radius:50%;border:1px solid #9ba8b0;background:#fafbfc}
+.dark .revision:after{background:#171a20}
+.revision.outgoing:after{background:var(--teal);border-color:var(--teal)}
+.revisionTitle{width:100%;padding:2px 4px;display:flex;text-align:left;font-weight:500}
+.revisionTitle em{font:11px/18px Consolas;color:var(--teal);background:#149c8314;border-radius:5px;padding:0 5px;flex:none;max-width:42%}
+.revisionMeta{padding-left:4px;gap:6px;flex-wrap:wrap}
+.revisionMeta button{font:12px Consolas;padding:4px;gap:4px}
+#dock .revisionMeta svg{width:12px;height:12px}
+#older{margin-left:20px}
+#gitDialog{width:min(370px,94vw);background:var(--surface,white);color:inherit;border:1px solid var(--line);border-radius:15px;box-shadow:0 14px 44px #17203924;padding:18px;font-size:13px;overflow-wrap:anywhere}
+#gitDialog::backdrop{background:#121c273d}
+#gitDialog strong{font-size:15px}
+#gitDialog .gitTop button{font-size:19px;padding:0 6px}
+#gitDialog>.faint{margin:16px 0 5px}
+#gitDialog input{border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+.gitButtons,#createBranch{justify-content:flex-end;gap:8px}
+.gitButtons{margin-top:20px}
+.danger{color:white;background:#bf413d}
+#gitDialog .danger:hover{background:#aa302b}
+#gitNotice{position:absolute;bottom:10px;left:12px;right:12px;padding:10px 13px;background:var(--surface,white);border:1px solid var(--line);box-shadow:0 4px 20px #1720391a;border-radius:9px;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){.pending svg{animation:gitSpin 1s linear infinite}}
+@keyframes gitSpin{to{transform:rotate(360deg)}}

@@ -245,11 +245,31 @@ async fn exchange(
                     }
                 }
                 _ if sent => {
+                    let p = &msg["params"];
+                    if p["threadId"]
+                        .as_str()
+                        .or(p["sessionId"].as_str())
+                        .is_some_and(|id| Some(id) != native.as_deref())
+                    {
+                        continue;
+                    }
+                    if let (Some(active), Some(incoming)) = (
+                        turn.as_deref(),
+                        p["turnId"].as_str().or(p["turn"]["id"].as_str()),
+                    ) {
+                        if active != incoming {
+                            continue;
+                        }
+                    }
                     if let Some(event) = activity(&msg) {
                         emit(event)?;
                     }
                     if let Some(s) = delta(&msg) {
-                        emit(json!({"delta":s}))?;
+                        let mut e = json!({"delta":s});
+                        if !agy {
+                            e["messageId"] = p["itemId"].clone();
+                        }
+                        emit(e)?;
                     }
                     match method {
                         "turn/started" => {
@@ -289,18 +309,67 @@ fn activity(msg: &Value) -> Option<Value> {
     let p = &msg["params"];
     let item = &p["item"];
     let u = &p["update"];
-    match msg["method"].as_str()? {
-        "item/started" if item["type"] == "agentMessage" => Some(json!({"boundary":true})),
-        "item/completed" if item["type"] == "commandExecution" => {
-            let label = match item["status"].as_str() {
-                Some("completed") => "已执行命令",
-                Some("declined") => "命令被拒绝",
-                Some("failed") => "命令失败",
-                _ => "命令结束",
+    let method = msg["method"].as_str()?;
+    match method {
+        "error" => Some(
+            json!({"phase":if p["willRetry"]==true {"重试中"}else{"发生错误"},"notice":p["error"]["message"]}),
+        ),
+        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+            Some(json!({"phase":"思考中"}))
+        }
+        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+            Some(json!({"activity":{"id":p["itemId"],"append":p["delta"]}}))
+        }
+        "item/mcpToolCall/progress" => Some(
+            json!({"activity":{"id":p["itemId"],"append":format!("{}\n",p["message"].as_str()?)}}),
+        ),
+        "item/started" | "item/completed" => {
+            let start = method == "item/started";
+            let kind = item["type"].as_str()?;
+            let (label, detail) = match kind {
+                "agentMessage" if start => return Some(json!({"boundary":true})),
+                "agentMessage" => {
+                    return Some(json!({"messageId":item["id"],"snapshot":item["text"].as_str()?}))
+                }
+                "reasoning" => return Some(json!({"phase":if start {"思考中"}else{"生成中"}})),
+                "commandExecution" => (
+                    "命令",
+                    item["aggregatedOutput"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                ),
+                "fileChange" => ("文件变更", item["changes"].to_string()),
+                "webSearch" => (
+                    "网络搜索",
+                    item["query"].as_str().unwrap_or_default().to_owned(),
+                ),
+                "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => (
+                    item["tool"].as_str().unwrap_or("工具调用"),
+                    [
+                        "arguments",
+                        "result",
+                        "error",
+                        "contentItems",
+                        "agentsStates",
+                    ]
+                    .iter()
+                    .filter_map(|k| item.get(*k).filter(|v| !v.is_null()).map(Value::to_string))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                ),
+                _ => return None,
             };
+            let status =
+                item["status"]
+                    .as_str()
+                    .unwrap_or(if start { "in_progress" } else { "completed" });
             Some(
-                json!({"activity":{"label":label,"detail":format!("{}\n{}",item["command"].as_str().unwrap_or_default(),item["aggregatedOutput"].as_str().unwrap_or_default()).trim()}}),
+                json!({"activity":{"id":item["id"],"kind":kind,"label":label,"detail":detail,"command":item["command"],"exit":item["exitCode"],"duration":item["durationMs"],"status":if status=="inProgress"{"in_progress"}else{status}}}),
             )
+        }
+        "session/update" if u["sessionUpdate"] == "agent_thought_chunk" => {
+            Some(json!({"phase":"思考中"}))
         }
         "session/update"
             if matches!(
@@ -312,12 +381,19 @@ fn activity(msg: &Value) -> Option<Value> {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|c| c["content"]["text"].as_str())
+                .filter_map(|c| c["content"]["text"].as_str().or(c["newText"].as_str()))
                 .collect::<Vec<_>>()
                 .join("\n");
-            Some(
-                json!({"activity":{"id":u["toolCallId"],"label":u["title"],"status":u["status"],"detail":detail}}),
-            )
+            let detail = if detail.is_empty() && !u["rawOutput"].is_null() {
+                u["rawOutput"].to_string()
+            } else {
+                detail
+            };
+            let mut a = json!({"id":u["toolCallId"],"kind":u["kind"],"label":u["title"],"status":u["status"],"detail":detail});
+            if u["sessionUpdate"] == "tool_call" && a["status"].is_null() {
+                a["status"] = json!("pending");
+            }
+            Some(json!({"activity":a}))
         }
         _ => None,
     }

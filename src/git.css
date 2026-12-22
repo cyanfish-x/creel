@@ -1,0 +1,704 @@
+.gitDock {
+  position: relative;
+  flex: none;
+  width: clamp(275px, var(--width, 26vw), min(48vw, 100vw - 765px));
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13px;
+  min-height: 0;
+}
+.gGrip {
+  position: absolute;
+  left: -4px;
+  width: 8px;
+  top: 0;
+  bottom: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.gGrip:hover,
+.gGrip:active {
+  background: #24927b40;
+}
+.flip svg {
+  transform: scaleX(-1);
+}
+.gRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.gitDock svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.gitDock small {
+  border-radius: 6px;
+  background: var(--soft);
+  font: 12px "Segoe UI", sans-serif;
+  padding: 1px 5px;
+  color: var(--muted);
+}
+.gBar {
+  height: 59px;
+  flex: none;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.gBar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.gError {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid #d8575466;
+  border-radius: 8px;
+  background: #d8575414;
+  color: #b73b37;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dark .gError {
+  color: #ff959b;
+}
+.gError button {
+  padding: 0 4px;
+  line-height: 1.2;
+  color: inherit;
+  flex: none;
+}
+.gBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0 0;
+  overflow: hidden;
+}
+.gTop {
+  position: relative;
+  gap: 6px;
+  margin: 1px 12px 10px;
+  flex: none;
+}
+.gSplit {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.gBranch {
+  min-width: 0;
+  min-height: 28px;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 4px 8px;
+  gap: 5px;
+  border-radius: 0;
+}
+.gBranch svg:first-child {
+  color: var(--accent);
+}
+.gBranch svg:last-child,
+.gSection > button:first-child svg,
+.gHistory > button svg {
+  width: 13px;
+  height: 13px;
+}
+.gSync {
+  flex: none;
+  min-height: 28px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  gap: 4px;
+}
+.gSync svg {
+  width: 14px;
+  height: 14px;
+}
+.gSync span {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+}
+.gActions > button {
+  padding: 6px;
+  color: var(--muted);
+}
+.gActions > button[aria-pressed="true"] {
+  background: #149c831a;
+  color: var(--accent);
+}
+.gMenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  z-index: 5;
+  width: 204px;
+  padding: 5px;
+  background: var(--bg);
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 24px #12293a22;
+  max-height: calc(100dvh - 155px);
+  overflow: auto;
+}
+.dark .gMenu {
+  background: #242830;
+}
+.gMenu button {
+  width: 100%;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.gMenu kbd {
+  font: 11px "Segoe UI", sans-serif;
+  color: var(--muted);
+}
+.gMenu hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 4px;
+}
+.gWork {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.gCommit {
+  flex: none;
+  padding: 0 12px;
+}
+.gChanges {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.gGroup {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gGroup.open {
+  flex: 0 1 auto;
+}
+.gGroup.open:has(+ .gGroup.open) {
+  flex: 0 0 auto;
+  max-height: 45%;
+}
+.gGroup.open + .gGroup.open {
+  flex: 1 1 0;
+  border-top: 1px solid var(--line);
+}
+.gList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 12px 8px;
+}
+.gWork textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  padding: 8px;
+  resize: vertical;
+  outline: none;
+}
+.gWork textarea:focus,
+.gDialog textarea:focus,
+.gDialog input:focus {
+  border-color: var(--accent);
+}
+.gPrimary {
+  width: 100%;
+  justify-content: center;
+  height: 34px;
+  margin: 8px 0 14px;
+  background: #087969;
+  color: #fff;
+  font-weight: 500;
+}
+.dark .gPrimary {
+  background: #116d60;
+}
+.gPrimary:enabled:hover {
+  background: #076453;
+}
+.dark .gPrimary:enabled:hover {
+  background: #138171;
+}
+.gitDock button:disabled,
+.gDialog button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.gClean {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  padding: 14px;
+  color: var(--accent);
+}
+.gNote {
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gChanges > .gNote {
+  padding: 10px 16px;
+}
+.gSection {
+  flex: none;
+  margin: 4px 12px 3px;
+  gap: 2px;
+}
+.gSection button,
+.gFile button {
+  padding: 5px;
+  gap: 6px;
+}
+.gSection > button:first-child {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.gSection > button:not(:first-child),
+.gFile > button:not(.gEntry) {
+  color: var(--muted);
+}
+.gFile {
+  gap: 2px;
+  border-radius: 7px;
+}
+.gFile:hover,
+.gFile:focus-within {
+  background: #80929e14;
+}
+.gEntry {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  padding: 5px 7px;
+  border-radius: 6px;
+  text-align: left;
+  gap: 6px;
+}
+.gFile .gEntry {
+  padding-left: 10px;
+}
+.gEntry svg {
+  color: #7e919c;
+}
+.gEntry svg:first-child {
+  width: 13px;
+  height: 13px;
+}
+.gDir {
+  width: 100%;
+  color: var(--ink);
+  font-size: 13px;
+}
+.gDir svg:first-child {
+  width: 12px;
+  height: 12px;
+}
+.gDir svg:nth-child(2) {
+  width: 14px;
+  height: 14px;
+}
+.gFile b {
+  font: 600 12px Consolas, monospace;
+  min-width: 14px;
+  text-align: center;
+}
+.gFile b:not(.positive):not(.negative) {
+  color: #b27827;
+}
+.dark .gFile b:not(.positive):not(.negative) {
+  color: #efbd72;
+}
+.positive {
+  color: var(--accent);
+}
+.negative {
+  color: #bf413d;
+}
+.dark .negative {
+  color: #ff959b;
+}
+.gDiscard {
+  opacity: 0;
+}
+.gFile:hover .gDiscard,
+.gFile:focus-within .gDiscard {
+  opacity: 1;
+}
+@media (hover: none) {
+  .gDiscard {
+    opacity: 1;
+  }
+}
+.gitDock .gDiscard:hover {
+  color: #d85754;
+  background: #db57541a;
+}
+.gitPatch {
+  margin: 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.gitPatch > div {
+  font: 11px/2 Consolas, monospace;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  padding: 2px 7px;
+  border-bottom: 1px solid var(--line);
+}
+.gitPatch pre {
+  margin: 0;
+  padding: 4px 0;
+  font: 12px/1.55 Consolas, monospace;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--bg);
+}
+.gitPatch pre .hunk > span {
+  display: block;
+  min-width: max-content;
+  padding: 0 8px;
+  white-space: pre;
+}
+.gitPatch pre .insert {
+  background: #e6f5ef;
+}
+.gitPatch pre .delete {
+  background: #fbeceb;
+}
+.dark .gitPatch pre .insert {
+  background: #18392f;
+}
+.dark .gitPatch pre .delete {
+  background: #442831;
+}
+.gitPatch i {
+  display: inline-block;
+  width: 28px;
+  font-style: normal;
+  color: var(--muted);
+  user-select: none;
+}
+.gHistory {
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  max-height: 46%;
+  flex: none;
+}
+.gHistory > button {
+  width: 100%;
+  font-weight: 600;
+  border-radius: 0;
+  flex: none;
+  padding: 11px 17px;
+  gap: 6px;
+}
+.gTimeline {
+  overflow: auto;
+  scrollbar-width: thin;
+  min-height: 0;
+  padding: 0 12px 10px;
+}
+.gRevision {
+  position: relative;
+  margin-left: 11px;
+  padding: 2px 0 10px 15px;
+  min-width: 0;
+}
+.gRevision:before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  bottom: -13px;
+  left: 0;
+  border-left: 1px solid #91a1ae65;
+}
+.gRevision:last-of-type:before {
+  display: none;
+}
+.gRevision:after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 11px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid #9ba8b0;
+  background: var(--panel);
+}
+.gRevision.outgoing:after {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.gRevision > .gEntry {
+  width: 100%;
+  padding: 2px 4px;
+  font-weight: 500;
+}
+.gRevision > .gEntry em {
+  font: 11px/18px Consolas, monospace;
+  font-style: normal;
+  color: var(--accent);
+  background: #149c8314;
+  border-radius: 5px;
+  padding: 0 5px;
+  flex: none;
+  max-width: 42%;
+}
+.gMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gMeta button {
+  font: 12px Consolas, monospace;
+  padding: 2px 4px;
+  gap: 4px;
+  color: var(--muted);
+}
+.gMeta svg {
+  width: 12px;
+  height: 12px;
+}
+.gTimeline > .positive {
+  margin-left: 20px;
+  font-size: 12px;
+}
+.gDialog {
+  width: min(370px, 94vw);
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: 0 14px 44px #17203924;
+  padding: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dark .gDialog {
+  background: #242830;
+}
+.gDialog::backdrop {
+  background: #121c273d;
+}
+.gDialog strong {
+  font-size: 15px;
+}
+.gDialog > .gRow:first-child button {
+  font-size: 19px;
+  padding: 0 6px;
+}
+.gDialog input,
+.gDialog textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 9px;
+  outline: none;
+  background: var(--bg);
+}
+.gDialog textarea {
+  margin: 10px 0 6px;
+  resize: vertical;
+  min-height: 70px;
+}
+.gDialog form.gRow {
+  margin: 10px 0 4px;
+  gap: 8px;
+}
+.gDialog form.gRow button {
+  flex: none;
+}
+.gDialog .gNote {
+  margin: 12px 0 4px;
+  padding: 0;
+}
+.gConfirm {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.gRemote {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.gRemoteHead {
+  gap: 6px;
+}
+.gRemoteHead button {
+  padding: 3px;
+  color: var(--muted);
+}
+.gRemoteUrl {
+  margin-top: 4px;
+  font: 12px/1.5 Consolas, monospace;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.gRemoteUrl small {
+  flex: none;
+  font-family: "Segoe UI", sans-serif;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--soft);
+  font-size: 11px;
+}
+.gRemoteBranches {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gRemoteBranches > .gRow {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 6px;
+}
+.gRemoteBranches > .gRow svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.gRemoteBranches > .gRow.active {
+  color: var(--accent);
+}
+.gRemoteBranches .gNote {
+  padding: 0;
+}
+.gTag {
+  font: 11px/18px "Segoe UI", sans-serif;
+  font-style: normal;
+  color: var(--accent);
+  background: #149c8314;
+  border-radius: 5px;
+  padding: 0 5px;
+  flex: none;
+}
+.yes {
+  background: #087969;
+  color: #fff;
+}
+.dark .yes {
+  background: #116d60;
+}
+.yes:enabled:hover {
+  background: #076453;
+}
+.dark .yes:enabled:hover {
+  background: #138171;
+}
+.danger {
+  color: #fff;
+  background: #bf413d;
+}
+.danger:enabled:hover {
+  background: #aa302b;
+}
+.gToast {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  right: 12px;
+  padding: 10px 13px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 20px #1720391a;
+  border-radius: 9px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  z-index: 6;
+}
+.dark .gToast {
+  background: #242830;
+}
+@media (max-width: 1040px) {
+  .gitDock {
+    position: absolute;
+    right: 0;
+    inset-block: 0;
+    width: min(365px, 100vw);
+    z-index: 4;
+    box-shadow: -10px 0 32px #0001;
+  }
+  .gGrip {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pending svg {
+    animation: gitSpin 1s linear infinite;
+  }
+}
+@keyframes gitSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

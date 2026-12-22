@@ -285,12 +285,25 @@ async fn agy_applies_model_before_effort_and_requires_confirmation() {
 fn command_details_are_separate_from_text() {
     let event = json!({"method":"item/completed","params":{"item":{"type":"commandExecution","command":"echo hello","aggregatedOutput":"hello","status":"completed"}}});
     assert!(delta(&event).is_none());
-    assert_eq!(
-        activity(&event).unwrap()["activity"]["detail"],
-        "echo hello\nhello"
-    );
+    assert_eq!(activity(&event).unwrap()["activity"]["detail"], "hello");
     assert_eq!(
         activity(&json!({"method":"item/started","params":{"item":{"type":"agentMessage"}}})),
         Some(json!({"boundary":true}))
+    );
+}
+#[test]
+fn progress_is_separate_from_the_answer() {
+    for e in [
+        json!({"method":"item/started","params":{"item":{"type":"reasoning"}}}),
+        json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"private"}}}}),
+    ] {
+        assert_eq!(activity(&e), Some(json!({"phase":"思考中"})));
+        assert!(delta(&e).is_none());
+    }
+    assert_eq!(
+        activity(
+            &json!({"method":"item/commandExecution/outputDelta","params":{"itemId":"a","delta":"ok"}})
+        ),
+        Some(json!({"activity":{"id":"a","append":"ok"}}))
     );
 }

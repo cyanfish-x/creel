@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatHistory, newChatDraft, receive } from "../src/chat";
+import { chatHistory, newChatDraft, receive, eventQueue } from "../src/chat";
 
 function chat(id) {
   return {
@@ -49,10 +49,19 @@ test("同项目同助手交错输出，切换列表顺序后仍按会话和轮�
 });
 
 test("生成通知只推进目标会话，不能撤销停止或重启已结束的会话", () => {
-  for (const [before, after] of [["连接中", "生成中"], ["停止中", "停止中"], ["", ""]]) {
-    const [a, b] = receive([{ ...chat("a"), status: before }, chat("b")], "a", 1, {
-      notice: "生成中",
-    });
+  for (const [before, after] of [
+    ["连接中", "生成中"],
+    ["停止中", "停止中"],
+    ["", ""],
+  ]) {
+    const [a, b] = receive(
+      [{ ...chat("a"), status: before }, chat("b")],
+      "a",
+      1,
+      {
+        notice: "生成中",
+      },
+    );
     expect([a.status, b.status]).toEqual([after, "连接中"]);
   }
 });
@@ -60,5 +69,66 @@ test("生成通知只推进目标会话，不能撤销停止或重启已结束�
 test("拒绝提示与后续正文同时保留", () => {
   const denied = receive([chat("a")], "a", 1, { notice: "未授权" });
   const [a] = receive(denied, "a", 1, { delta: "继续" });
-  expect(a.turns[1]).toMatchObject({ question: "本轮", reply: "继续", notice: "未授权" });
+  expect(a.turns[1]).toMatchObject({
+    question: "本轮",
+    reply: "继续",
+    notice: "未授权",
+  });
+});
+test("停止后保留已有正文，后台终态未读，迟到消息不能重启", () => {
+  let chats = [chat("a")];
+  for (const e of [
+    { phase: "思考中" },
+    { delta: "已收到" },
+    { activity: { id: "cmd", status: "in_progress" } },
+    { finished: true, error: "已停止" },
+    { delta: "迟到" },
+  ])
+    chats = receive(chats, "a", 1, e, 200, true);
+  expect(chats[0]).toMatchObject({ unread: true, status: "" });
+  expect(chats[0].turns[1]).toMatchObject({
+    outcome: "已停止",
+    ended: 200,
+    reply: "已收到",
+    blocks: ["已收到", { status: "stopped" }],
+  });
+});
+
+test("大块增量分帧，表情保持完整，结束前按顺序送达", async () => {
+  const chunks = [];
+  const original = "12345😀".repeat(300);
+  await new Promise((resolve) => {
+    const enqueue = eventQueue(
+      (batch) => {
+        chunks.push(...batch);
+        if (batch.at(-1).finished) resolve();
+      },
+      () => false,
+    );
+    enqueue({ delta: original });
+    enqueue({ activity: { id: "a", append: "1" } });
+    enqueue({ activity: { id: "a", append: "2" } });
+    enqueue({ finished: true });
+  });
+  const pieces = chunks.slice(0, -2).map((e) => e.delta);
+  expect(pieces.length).toBeGreaterThan(1);
+  expect(pieces.length).toBeLessThanOrEqual(9);
+  expect(pieces.every((s) => s.isWellFormed())).toBe(true);
+  expect(pieces.join("")).toBe(original);
+  expect(chunks.at(-2).activity.append).toBe("12");
+});
+test("断流保留部分输出，未确认的工具不能显示完成", () => {
+  const pending = receive([chat("a")], "a", 1, {
+    activity: { id: "a", status: "pending", detail: "x".repeat(100000) },
+  });
+  const [failed] = receive(pending, "a", 1, {
+    finished: true,
+    error: "CLI 已断开",
+  });
+  expect(failed.turns[1]).toMatchObject({
+    outcome: "失败",
+    notice: "CLI 已断开",
+  });
+  expect(failed.turns[1].blocks[0].status).toBe("unknown");
+  expect(failed.turns[1].blocks[0].detail.length).toBeLessThan(65536);
 });

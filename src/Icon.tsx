@@ -1,6 +1,12 @@
 // 与 prototype/index.html 共用图形路径。
 
 const paths: Record<string, string> = {
+  git: "M6 3v12m0 0a3 3 0 1 0 .01 0M18 3a3 3 0 1 0 .01 0M18 9q0 9-9 9",
+  minus: "M5 12h14",
+  refresh: "M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6M4 13a8 8 0 0 0 14 4l3-3m0 6v-6h-6",
+  history: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2",
+  undo: "M9 5l-6 6 6 6M3 11h11q7 0 7 8",
+  trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   plus: "M12 5v14M5 12h14",
   panel: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",

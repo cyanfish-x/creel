@@ -2,11 +2,21 @@ export type Agent = "codex" | "agy";
 export type Project = { id: number; path: string };
 export type Activity = {
   id?: string;
+  kind?: string;
+  command?: string;
+  append?: string;
+  exit?: number;
+  duration?: number;
+  start?: number;
   label?: string;
   detail?: string;
   status?: string;
 };
 export type Turn = {
+  started?: number;
+  ended?: number;
+  outcome?: string;
+  messages?: Record<string, number>;
   question: string;
   reply: string;
   notice: string;
@@ -18,6 +28,7 @@ export type Chat = {
   project: Project;
   agent: Agent;
   turns: Turn[];
+  unread?: boolean;
   draft: string;
   status: string;
   catalog?: import("./models").Catalog;
@@ -26,6 +37,12 @@ export type Chat = {
   problem?: string;
 };
 export type Event = {
+  receivedAt?: number;
+  phase?: string;
+  finished?: boolean;
+  error?: string;
+  messageId?: string;
+  snapshot?: string;
   delta?: string;
   notice?: string;
   activity?: Activity;
@@ -43,20 +60,8 @@ export function chatHistory(chats: Chat[], search: string) {
   );
 }
 
-export function changeTurn(
-  chats: Chat[],
-  id: string,
-  index: number,
-  update: (turn: Turn) => Turn,
-): Chat[] {
-  return chats.map((chat) =>
-    chat.id === id
-      ? {
-          ...chat,
-          turns: chat.turns.map((t, i) => (i === index ? update(t) : t)),
-        }
-      : chat,
-  );
+export function running(b: Activity) {
+  return b.status === "in_progress" || b.status === "pending";
 }
 
 export function receive(
@@ -64,46 +69,153 @@ export function receive(
   id: string,
   index: number,
   event: Event,
+  now = event.receivedAt ?? Date.now(),
+  background = false,
 ): Chat[] {
-  if (event.notice === "生成中") {
-    return chats.map((chat) =>
-      chat.id === id &&
-      index === chat.turns.length - 1 &&
-      chat.status === "连接中"
-        ? { ...chat, status: "生成中" }
-        : chat,
-    );
-  }
-  return changeTurn(chats, id, index, (t) => {
-    const blocks = [...(t.blocks ?? [])];
-    const last = blocks.at(-1);
-    const item = event.activity;
-    if (item) {
-      const i = item.id
-        ? blocks.findIndex((b) => typeof b !== "string" && b.id === item.id)
-        : -1;
-      if (i < 0) blocks.push(item);
-      else {
-        const prev = blocks[i] as Activity;
+  const chat = chats.find((c) => c.id === id);
+  if (!chat?.status || index !== chat.turns.length - 1) return chats;
+  const t = chat.turns[index],
+    blocks = [...(t.blocks ?? [])];
+  let { messages, reply, notice, outcome } = t;
+  let phase = event.phase;
+  if (event.finished) {
+    outcome =
+      event.error === "已停止" ? "已停止" : event.error ? "失败" : "已完成";
+    if (event.error && outcome === "失败" && notice !== event.error)
+      notice = [notice, event.error].filter(Boolean).join(" · ");
+    for (const [i, b] of blocks.entries())
+      if (typeof b !== "string" && running(b))
         blocks[i] = {
-          ...prev,
-          label: item.label || prev.label,
-          status: item.status || prev.status,
-          detail: item.detail || prev.detail,
+          ...b,
+          status: outcome === "已停止" ? "stopped" : "unknown",
         };
-      }
-    } else if (event.boundary) {
-      if (typeof last === "string" && last) blocks.push("");
-    } else if (event.delta) {
-      if (typeof last === "string")
-        blocks[blocks.length - 1] = last + event.delta;
-      else blocks.push(event.delta);
+  } else if (event.notice === "生成中") {
+    if (chat.status === "连接中") phase = "生成中";
+  } else if (event.activity) {
+    const item = event.activity;
+    const i = item.id
+      ? blocks.findIndex((b) => typeof b !== "string" && b.id === item.id)
+      : -1;
+    const prev = i < 0 ? {} : (blocks[i] as Activity);
+    const next = { ...prev };
+    for (const [k, v] of Object.entries(item))
+      if (v != null && v !== "" && k !== "append")
+        Object.assign(next, { [k]: v });
+    const detail = item.append
+      ? (prev.detail ?? "") + item.append
+      : next.detail;
+    if (detail)
+      next.detail =
+        detail.length > 65536
+          ? "…（仅保留末尾）\n" + detail.slice(-64000)
+          : detail;
+    if (running(next)) next.start ??= now;
+    else if (prev.start != null && next.duration == null)
+      next.duration = now - prev.start;
+    blocks[i < 0 ? blocks.length : i] = next;
+    phase = "生成中";
+  } else if (event.boundary) {
+    if (typeof blocks.at(-1) === "string" && blocks.at(-1)) blocks.push("");
+    phase = "生成中";
+  } else if (event.delta || event.snapshot != null) {
+    const key = event.messageId && "m:" + event.messageId;
+    let i = key ? messages?.[key] : undefined;
+    if (i == null) {
+      const last = blocks.at(-1);
+      i =
+        typeof last === "string" && (!key || !last)
+          ? blocks.length - 1
+          : blocks.length;
+      if (key) messages = { ...messages, [key]: i };
     }
-    return {
-      ...t,
-      blocks,
-      reply: blocks.filter((b) => typeof b === "string").join("\n\n"),
-      notice: event.notice ?? t.notice,
-    };
-  });
+    const before = (blocks[i] as string) ?? "";
+    const value = event.snapshot ?? before + event.delta!;
+    blocks[i] = value;
+    if (i === blocks.length - 1 && value.startsWith(before))
+      reply += (!before && reply ? "\n\n" : "") + value.slice(before.length);
+    else reply = blocks.filter((b) => typeof b === "string" && b).join("\n\n");
+    phase = "回复中";
+  }
+  if (event.notice && event.notice !== "生成中" && event.phase !== "重试中")
+    notice = event.notice;
+  if (
+    phase === "生成中" &&
+    blocks.some((b) => typeof b !== "string" && running(b))
+  )
+    phase = "执行中";
+  const status = event.finished
+    ? ""
+    : chat.status === "停止中"
+      ? chat.status
+      : (phase ?? chat.status);
+  const updated = {
+    ...t,
+    blocks,
+    messages,
+    reply,
+    notice,
+    outcome,
+    ended: event.finished ? now : undefined,
+  };
+  return chats.map((c) =>
+    c === chat
+      ? {
+          ...c,
+          status,
+          unread: event.finished ? background : c.unread,
+          turns: [...c.turns.slice(0, index), updated],
+        }
+      : c,
+  );
+}
+
+export function eventQueue(
+  consume: (batch: Event[]) => void,
+  immediate: () => boolean,
+) {
+  const pending: Event[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // 终态抵达后最多再分九帧。异常和后台完成直接清空缓冲。
+  let remaining = Infinity;
+  function flush() {
+    timer = undefined;
+    const batch: Event[] = [];
+    while (pending.length) {
+      const e = pending[0];
+      if (e.delta && !immediate() && remaining > 1) {
+        let n = Math.max(6, Math.ceil(e.delta.length / Math.min(9, remaining)));
+        if (/[\uD800-\uDBFF]/.test(e.delta[n - 1] ?? "")) n++;
+        if (n < e.delta.length) {
+          batch.push({ ...e, delta: e.delta.slice(0, n) });
+          e.delta = e.delta.slice(n);
+          break;
+        }
+      }
+      batch.push(pending.shift()!);
+    }
+    remaining--;
+    if (batch.length) consume(batch);
+    if (pending.length) timer = setTimeout(flush, 32);
+  }
+  return (e: Event) => {
+    const last = pending.at(-1);
+    if (e.delta && last?.delta && e.messageId === last.messageId)
+      last.delta += e.delta;
+    else if (e.phase && last?.phase === e.phase && !e.notice) return;
+    else if (
+      e.activity?.append &&
+      last?.activity?.append &&
+      last.activity.id === e.activity.id
+    )
+      last.activity = {
+        ...last.activity,
+        append: last.activity.append + e.activity.append,
+      };
+    else pending.push({ ...e, receivedAt: Date.now() });
+    if (e.finished) remaining = e.error ? 1 : 9;
+    if ((e.finished && immediate()) || e.error) {
+      clearTimeout(timer);
+      flush();
+    } else timer ??= setTimeout(flush, 24);
+  };
 }

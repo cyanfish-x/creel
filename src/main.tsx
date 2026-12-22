@@ -1,4 +1,5 @@
 import { Icon } from "./Icon";
+import { GitPanel } from "./GitPanel";
 import { Reply } from "./Reply";
 import { ModelPicker } from "./ModelPicker";
 import { selectModel, type Catalog } from "./models";
@@ -7,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 import {
-  changeTurn,
+  eventQueue,
   chatHistory,
   newChatDraft,
   receive,
@@ -41,12 +42,16 @@ function App({ initial }: { initial: Project }) {
   const [active, setActive] = useState(chats[0].id);
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const [side, setSide] = useState(() => innerWidth > 800);
+  const [dock, setDock] = useState(() => innerWidth > 1040 && isTauri());
+  const gitDrafts = useRef(new Map<number, string>());
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState("");
   const [folded, setFolded] = useState<number[]>([]);
   const positions = useRef(new Map<string, number>());
   const stream = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const [away, setAway] = useState(false);
+  const selectedId = useRef(active);
   const follow = useRef(true);
   const current = chats.find((c) => c.id === active)!;
   const { agent, project, status, turns, draft } = current;
@@ -104,6 +109,17 @@ function App({ initial }: { initial: Project }) {
     const el = stream.current!;
     el.scrollTop = positions.current.get(active) ?? el.scrollHeight;
     follow.current = atBottom(el);
+    setAway(!follow.current);
+    const observer = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+      else if (atBottom(el)) {
+        follow.current = true;
+        setAway(false);
+      }
+    });
+    observer.observe(el);
+    observer.observe(el.firstElementChild!);
+    return () => observer.disconnect();
   }, [active]);
   useLayoutEffect(() => {
     const el = stream.current!;
@@ -117,6 +133,8 @@ function App({ initial }: { initial: Project }) {
     else positions.current.set(active, stream.current!.scrollTop);
     if (innerWidth <= 800) setSide(false);
     setSearch("");
+    selectedId.current = id;
+    patch(id, (c) => ({ ...c, unread: false }));
     setActive(id);
     setMenu("");
     input.current?.focus();
@@ -166,11 +184,30 @@ function App({ initial }: { initial: Project }) {
     const params = { agent, project: project.id, chat: active };
     if (status) {
       patch(active, (c) => ({ ...c, status: "停止中" }));
-      await invoke("stop", params);
+      try {
+        await invoke("stop", params);
+      } catch (error) {
+        const index = turns.length - 1;
+        setChats((prev) =>
+          receive(
+            prev.map((c) =>
+              c.id === active &&
+              c.status === "停止中" &&
+              c.turns.length === index + 1
+                ? { ...c, status }
+                : c,
+            ),
+            active,
+            index,
+            { notice: "停止请求失败 · " + String(error) },
+          ),
+        );
+      }
       return;
     }
     if (!draft.trim() || !native || loading) return;
     follow.current = true;
+    setAway(false);
     setMenu("");
     const index = turns.length;
     patch(active, (c) => ({
@@ -180,6 +217,7 @@ function App({ initial }: { initial: Project }) {
       turns: [
         ...c.turns,
         {
+          started: Date.now(),
           question: draft,
           time: new Date().toTimeString().slice(0, 5),
           reply: "",
@@ -188,9 +226,21 @@ function App({ initial }: { initial: Project }) {
       ],
     }));
     const events = new Channel<Event>();
-    events.onmessage = (event) => {
-      setChats((prev) => receive(prev, active, index, event));
-    };
+    const enqueue = eventQueue(
+      (batch) => {
+        const background = selectedId.current !== active;
+
+        setChats((prev) =>
+          batch.reduce(
+            (list, event) =>
+              receive(list, active, index, event, event.receivedAt, background),
+            prev,
+          ),
+        );
+      },
+      () => selectedId.current !== active || document.hidden,
+    );
+    events.onmessage = enqueue;
     try {
       await invoke("send", {
         ...params,
@@ -199,14 +249,7 @@ function App({ initial }: { initial: Project }) {
         events,
       });
     } catch (error) {
-      setChats((prev) =>
-        changeTurn(prev, active, index, (t) => ({
-          ...t,
-          notice: [t.notice, String(error)].filter(Boolean).join(" · "),
-        })),
-      );
-    } finally {
-      patch(active, (c) => ({ ...c, status: "" }));
+      enqueue({ finished: true, error: String(error) });
     }
   }
   return (
@@ -276,7 +319,14 @@ function App({ initial }: { initial: Project }) {
                           {c.turns[0].question}
                         </span>
                         <small className="push">
-                          {c.status || c.turns.at(-1)?.time}
+                          {c.status ||
+                            (c.unread ? (
+                              <span className="unread">
+                                ● {c.turns.at(-1)?.outcome}
+                              </span>
+                            ) : (
+                              c.turns.at(-1)?.time
+                            ))}
                         </small>
                       </button>
                     ))}
@@ -307,11 +357,23 @@ function App({ initial }: { initial: Project }) {
           <button title="新建对话" onClick={openNewChat}>
             <Icon name="plus" />
           </button>
+          {!dock && <button className="flip" title="打开 Git 侧栏" onClick={() => setDock(true)}><Icon name="panel" /></button>}
         </header>
         <article
           ref={stream}
+          onClickCapture={(e) => {
+            if ((e.target as Element).closest("summary")) {
+              follow.current = false;
+              requestAnimationFrame(() => {
+                if (selectedId.current !== active || !stream.current) return;
+                follow.current = atBottom(stream.current);
+                setAway(!follow.current);
+              });
+            }
+          }}
           onScroll={(e) => {
             follow.current = atBottom(e.currentTarget);
+            setAway(!follow.current);
           }}
         >
           <div className="wrap">
@@ -339,13 +401,25 @@ function App({ initial }: { initial: Project }) {
                   {names[agent]}
                   <small>{t.time}</small>
                 </strong>
-                <Reply turn={t} />
-                {i === turns.length - 1 && status && <small>{status}…</small>}
+                <Reply turn={t} status={i === turns.length - 1 ? status : ""} />
               </section>
             ))}
           </div>
         </article>
         <div className="wrap composer">
+          {away && (
+            <button
+              className="jump"
+              title="回到底部"
+              onClick={() => {
+                follow.current = true;
+                stream.current!.scrollTop = stream.current!.scrollHeight;
+                setAway(false);
+              }}
+            >
+              <Icon name="down" />
+            </button>
+          )}
           <div className="context">
             <Icon name="screen" />
             此计算机
@@ -459,6 +533,7 @@ function App({ initial }: { initial: Project }) {
           </footer>
         </div>
       </main>
+      {dock && <GitPanel key={project.id} project={project.id} drafts={gitDrafts.current} activity={status} close={() => setDock(false)} />}
     </div>
   );
 }

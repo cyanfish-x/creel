@@ -7,10 +7,10 @@
 ## 当前实现
 
 - [前端脚本](../package.json)直接使用 Bun 处理 HTML、TSX、CSS 和 SVG。Vite 暂无必需能力。Bun 1.3.14 实测把 --port 1420 放在 HTML 后面仍启动于 3000，Tauri 会一直等待。使用 bun --port=1420 ./index.html，与 [Tauri 配置](../src-tauri/tauri.conf.json)匹配。升级 Bun 后用开发窗口和脱离服务器的 Release 程序分别验证。
-- React 按本地会话 ID 和轮次归并正文与工具记录。正文使用 react-markdown 和 remark-gfm，跳过 HTML，图片和链接只展示文字。工具输出以纯文本展示。桌面端以受限命令选择目录、发送和停止，流式增量通过 Tauri Channel 送回。浏览器没有 CLI 权限。参考 [Tauri Channel](https://v2.tauri.app/develop/calling-frontend/)。
+- React 按本地会话 ID 和轮次归并正文与工具记录。正文使用 react-markdown 和 remark-gfm，跳过 HTML，图片和链接只展示文字。工具输出以纯文本展示。桌面端以受限命令选择目录、发送和停止，增量和终态由同一个 Tauri Channel 有序送回，避免大消息还在传输时先解除发送锁。前端按会话与轮次独立缓冲，只合并相邻同源增量。流式正文在围栏外按空行缓存长段落，临时补全只作用于显示，完成后整篇按 GFM 解析。遇到跨段列表、引用或超长单段时需复核最终重排和性能。浏览器没有 CLI 权限。参考 [Tauri Channel](https://v2.tauri.app/develop/calling-frontend/)。
 - [模型配置](../src-tauri/src/agent/models.rs)按项目和助手读取，前端按会话保存选择，发送时取快照。Codex 从 model/list 读档位，config/read 只取当前模型和强度。Agy 用单独的 session/new 探测可选项，避免预览配置影响正在生成的会话，可能留下空的原生会话。发送时在 new/load 后依次确认模型和强度，回执不符则中止发送。协议变化后复查空会话成本及回执字段。
 - Rust 持有目录表、原生会话映射与停止信号。每个活动轮次独立启动一个 CLI 客户端，完成后关闭管道，下一轮用原生 ID 恢复。这样没有长期空闲的客户端，但增加续聊启动时间和历史回放成本。原生守护进程另计。只有验证多会话目录隔离、请求路由和取消语义后再考虑共享长连接。
-- [适配器](../src-tauri/src/agent.rs)只在发出本轮提示后转发正文，避免 Agy 加载历史时重复显示。停止意图等待 Codex 的 turn/started，再用其原生轮次 ID 请求中断。拒绝审批时单独保留提示，不能把正常结束当作操作获准。原生工具是否自动执行取决于 CLI 策略。
+- [适配器](../src-tauri/src/agent.rs)只在发出本轮提示后转发正文，避免 Agy 加载历史时重复显示。停止意图等待 Codex 的 turn/started，再用其原生轮次 ID 请求中断。拒绝审批时单独保留提示，不能把正常结束当作操作获准。原生工具是否自动执行取决于 CLI 策略。思考事件只触发状态，不转发思考正文。工具 ID 只在本轮内有效，终态没有工具结果时标记未确认或已停止。单项输出超过 65536 个 UTF-16 码元时仅保留尾部并提示截断。
 - Windows x64 在 PATH 目录查原生 exe 和 Codex npm 包内的供应商二进制，Agy 还检查本地应用数据目录。新目录由本机选择器授予，前端不传任意外部程序或命令行。升级 npm 包布局后需复查发现逻辑。
 
 ## 后续设计目标（未全部实现）
