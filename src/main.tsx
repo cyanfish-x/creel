@@ -7,7 +7,13 @@ import { Reply } from "./Reply";
 import { ModelPicker } from "./ModelPicker";
 import { resolveMode, selectModel, type Catalog } from "./models";
 import { Select } from "./Select";
-import { loadSettings, saveSettings, type Settings } from "./settings";
+import {
+  AGY_PERMISSION_MODES,
+  CODEX_PERMISSION_MODES,
+  loadSettings,
+  saveSettings,
+  type Settings,
+} from "./settings";
 import { SettingsDialog } from "./SettingsDialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -366,12 +372,25 @@ function App({ initial }: { initial: Project }) {
         model,
       });
       const raw = selectModel(fetched);
-      const data: Catalog = {
-        ...raw,
-        mode: resolveMode(raw.modes, prevMode, raw.mode),
-        stale: fetched.stale,
-      };
-      update({ catalog: data, preferredMode: data.mode, retryModel: undefined });
+      patch(chatId, (c) => {
+        if (c.loading !== token) return c;
+        const latestMode =
+          c.catalog?.mode ??
+          c.preferredMode ??
+          settings.defaultPermissions[targetAgent];
+        const data: Catalog = {
+          ...raw,
+          mode: resolveMode(raw.modes, latestMode, raw.mode),
+          stale: fetched.stale,
+        };
+        return {
+          ...c,
+          catalog: data,
+          preferredMode: data.mode,
+          retryModel: undefined,
+          loading: undefined,
+        };
+      });
       if (fetched.stale) {
         void refreshModelsSilently(chatId, targetAgent, projectId);
       }
@@ -672,14 +691,25 @@ function App({ initial }: { initial: Project }) {
       }));
   }
   function changeMode(value: string) {
-    if (catalog)
-      patch(active, (c) => ({
-        ...c,
-        preferredMode: value,
-        catalog: { ...catalog, mode: value },
-      }));
+    patch(active, (c) => ({
+      ...c,
+      preferredMode: value,
+      ...(c.catalog ? { catalog: { ...c.catalog, mode: value } } : {}),
+    }));
     setMenu("");
   }
+  const permissionModes =
+    catalog?.modes && catalog.modes.length > 0
+      ? catalog.modes
+      : agent === "codex"
+        ? CODEX_PERMISSION_MODES
+        : AGY_PERMISSION_MODES;
+  const effectiveMode =
+    resolveMode(
+      permissionModes,
+      catalog?.mode ?? current.preferredMode,
+      settings.defaultPermissions[agent],
+    ) ?? permissionModes[0]?.value;
   function respondPermission(approvalId: string, optionId: string) {
     return invoke<void>("respond_permission", {
       agent,
@@ -756,7 +786,7 @@ function App({ initial }: { initial: Project }) {
         choice: {
           model: catalog?.model,
           effort: catalog?.effort,
-          mode: catalog?.mode,
+          mode: effectiveMode,
         },
         text: draft,
         events,
@@ -1305,7 +1335,7 @@ function App({ initial }: { initial: Project }) {
                 <Icon name={agent} />
                 {names[agent]} <Icon name="down" />
               </button>
-              {native && catalog?.modes && catalog.modes.length > 0 && (
+              {native && permissionModes.length > 0 && (
                 <Select
                   label="权限模式"
                   header={`应如何批准 ${names[agent]} 操作？`}
@@ -1313,8 +1343,8 @@ function App({ initial }: { initial: Project }) {
                   placement="top"
                   align="left"
                   minWidth={0}
-                  value={catalog.mode ?? catalog.modes[0].value}
-                  options={catalog.modes.map((m) => ({
+                  value={effectiveMode}
+                  options={permissionModes.map((m) => ({
                     value: m.value,
                     label: m.name ?? m.value,
                     description: m.description,
