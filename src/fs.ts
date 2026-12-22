@@ -22,6 +22,15 @@ export type ReadFileResult = {
   truncated: boolean;
 };
 
+export type ReadImageResult = {
+  path: string;
+  absPath: string;
+  size: number;
+  mime: string;
+  dataUrl: string | null;
+  truncated: boolean;
+};
+
 export type SearchFilesResult = {
   files: string[];
 };
@@ -29,6 +38,7 @@ export type SearchFilesResult = {
 export type FsOp =
   | { op: "list_dir"; path: string }
   | { op: "read_file"; path: string }
+  | { op: "read_image"; path: string }
   | { op: "search_files"; query: string; limit?: number }
   | { op: "reveal"; path: string };
 
@@ -43,6 +53,10 @@ export function listDir(project: number, path = "") {
 
 export function readFile(project: number, path: string) {
   return callFs<ReadFileResult>(project, { op: "read_file", path });
+}
+
+export function readImage(project: number, path: string) {
+  return callFs<ReadImageResult>(project, { op: "read_image", path });
 }
 
 export function searchFiles(project: number, query: string, limit = 50) {
@@ -69,4 +83,75 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function fileExt(path: string): string {
+  const name = baseName(path).toLowerCase();
+  const idx = name.lastIndexOf(".");
+  return idx >= 0 ? name.slice(idx + 1) : "";
+}
+
+const MARKDOWN_EXTS = new Set(["md", "markdown", "mdx"]);
+const IMAGE_EXTS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "ico",
+  "avif",
+]);
+
+export function isMarkdownFile(path: string): boolean {
+  return MARKDOWN_EXTS.has(fileExt(path));
+}
+
+export function isSvgFile(path: string): boolean {
+  return fileExt(path) === "svg";
+}
+
+export function isImageFile(path: string): boolean {
+  return IMAGE_EXTS.has(fileExt(path));
+}
+
+/**
+ * 将 Markdown 中的相对路径解析为项目根目录下的斜杠路径。
+ * 外链、纯锚点、data URL 或越出项目根目录的路径返回 null。
+ */
+export function resolveRelativePath(
+  baseFilePath: string,
+  href: string,
+): string | null {
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith("#")) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null;
+  if (trimmed.startsWith("//")) return null;
+
+  const withoutHash = trimmed.split("#", 1)[0];
+  const withoutQuery = withoutHash.split("?", 1)[0];
+  if (!withoutQuery) return null;
+
+  let decoded = withoutQuery;
+  try {
+    decoded = decodeURIComponent(withoutQuery);
+  } catch {
+    // 保留原始字符串继续处理
+  }
+
+  const normalized = decoded.replace(/\\/g, "/");
+  const isRootRelative = normalized.startsWith("/");
+  const baseParts = isRootRelative ? [] : pathSegments(baseFilePath).slice(0, -1);
+  const parts = [...baseParts];
+
+  for (const seg of normalized.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else {
+      parts.push(seg);
+    }
+  }
+  return parts.length > 0 ? parts.join("/") : null;
 }

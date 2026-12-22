@@ -11,17 +11,31 @@
 }
 .gGrip {
   position: absolute;
-  left: -4px;
-  width: 6px;
+  left: -6px;
+  width: 8px;
   top: 0;
   bottom: 0;
   cursor: ew-resize;
   touch-action: none;
   z-index: 2;
 }
-.gGrip:hover,
-.gGrip:active {
-  background: #24927b55;
+.gGrip::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: var(--grip-w, 2px);
+  border-radius: 1px;
+  background: var(--grip-color, color-mix(in srgb, var(--accent) 65%, transparent));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.gGrip:hover::after,
+.gGrip.active::after,
+.gGrip:active::after {
+  opacity: 1;
 }
 .flip svg {
   transform: scaleX(-1);

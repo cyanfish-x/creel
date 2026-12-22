@@ -7,13 +7,19 @@ import {
 } from "./CodeViewer";
 import {
   formatBytes,
+  isImageFile,
+  isMarkdownFile,
+  isSvgFile,
   listDir,
   pathSegments,
   readFile,
+  readImage,
   revealFile,
   type DirEntry,
   type ReadFileResult,
+  type ReadImageResult,
 } from "./fs";
+import { MarkdownPreview } from "./MarkdownPreview";
 
 import type { FileJumpTarget } from "./dock";
 
@@ -36,7 +42,17 @@ export function FileTab({
   dark,
   onOpenFile,
 }: Props) {
+  const isMd = isMarkdownFile(path);
+  const isSvg = isSvgFile(path);
+  const isBitmap = isImageFile(path);
+  const hasPreviewToggle = isMd || isSvg;
+
   const [data, setData] = useState<ReadFileResult | null>(null);
+  const [imageData, setImageData] = useState<ReadImageResult | null>(null);
+  const [imageDim, setImageDim] = useState<{ width: number; height: number } | null>(null);
+  const [viewMode, setViewMode] = useState<"preview" | "raw">(
+    hasPreviewToggle ? "preview" : "raw",
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -63,6 +79,10 @@ export function FileTab({
 
   function openSearch() {
     setMenuOpen(false);
+    if (isBitmap || !data?.content) return;
+    if (hasPreviewToggle && viewMode !== "raw") {
+      setViewMode("raw");
+    }
     setSearchOpen(true);
     requestAnimationFrame(() => {
       searchInputRef.current?.focus();
@@ -76,40 +96,70 @@ export function FileTab({
     setSearchStatus({ count: 0, index: 0 });
   }
 
+  function switchViewMode(next: "preview" | "raw") {
+    if (next === viewMode) return;
+    setViewMode(next);
+    if (next === "preview" && searchOpen) {
+      closeSearch();
+    }
+  }
+
   useEffect(() => {
     if (!active) return;
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         const target = e.target as Element | null;
         if (target?.closest("dialog")) return;
-        if (!data?.content) return;
+        if (isBitmap || !data?.content) return;
         e.preventDefault();
         openSearch();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, data?.content]);
+  }, [active, isBitmap, data?.content, hasPreviewToggle, viewMode]);
 
   useEffect(() => {
-    if (!searchOpen) return;
+    if (!searchOpen || viewMode !== "raw") return;
     const status = viewerRef.current?.applySearch(
       { query: searchQuery, caseSensitive, wholeWord, regexp },
       true,
     );
     if (status) setSearchStatus(status);
-  }, [searchOpen, searchQuery, caseSensitive, wholeWord, regexp, data?.content]);
+  }, [searchOpen, viewMode, searchQuery, caseSensitive, wholeWord, regexp, data?.content]);
 
   async function loadFile() {
     const id = ++seqRef.current;
     setLoading(true);
     setError("");
+    setImageDim(null);
     try {
-      const res = await readFile(projectId, path);
-      if (seqRef.current === id) setData(res);
+      if (isBitmap) {
+        const img = await readImage(projectId, path);
+        if (seqRef.current === id) {
+          setData(null);
+          setImageData(img);
+        }
+      } else if (isSvg) {
+        const [res, img] = await Promise.all([
+          readFile(projectId, path),
+          readImage(projectId, path).catch(() => null),
+        ]);
+        if (seqRef.current === id) {
+          setData(res);
+          setImageData(img);
+        }
+      } else {
+        const res = await readFile(projectId, path);
+        if (seqRef.current === id) {
+          setData(res);
+          setImageData(null);
+        }
+      }
     } catch (e) {
       if (seqRef.current === id) {
         setData(null);
+        setImageData(null);
         setError(String(e));
       }
     } finally {
@@ -130,18 +180,24 @@ export function FileTab({
   }
 
   useEffect(() => {
+    setViewMode(hasPreviewToggle ? "preview" : "raw");
+    if (searchOpen) closeSearch();
     void loadFile();
   }, [projectId, path]);
 
   useEffect(() => {
     if (!jumpTo || !active || loading || !data?.content) return;
     if (handledJumpSeqRef.current === jumpTo.seq) return;
+    if (hasPreviewToggle && viewMode !== "raw") {
+      setViewMode("raw");
+      return;
+    }
     const raf = requestAnimationFrame(() => {
       handledJumpSeqRef.current = jumpTo.seq;
       viewerRef.current?.jumpToLine(jumpTo.line);
     });
     return () => cancelAnimationFrame(raf);
-  }, [jumpTo, active, loading, data?.content]);
+  }, [jumpTo, active, loading, data?.content, hasPreviewToggle, viewMode]);
 
   useEffect(() => {
     if (treeOpen && !entriesByDir[""]) {
@@ -218,7 +274,7 @@ export function FileTab({
 
   async function copyPath() {
     setMenuOpen(false);
-    const target = data?.absPath || path;
+    const target = data?.absPath || imageData?.absPath || path;
     try {
       await navigator.clipboard.writeText(target);
       setNotice("已复制文件路径");
@@ -276,11 +332,50 @@ export function FileTab({
   }
 
   const segments = pathSegments(path);
+  const absPathTitle = data?.absPath || imageData?.absPath || path;
+
+  function renderImageStage(img: ReadImageResult) {
+    if (img.truncated || !img.dataUrl) {
+      return (
+        <div className="fvState">
+          <span>
+            图片过大（{formatBytes(img.size)}），已跳过预览（上限 10 MB）
+          </span>
+          <button onClick={() => void reveal()}>在资源管理器中显示</button>
+        </div>
+      );
+    }
+    return (
+      <div className="fvImageStage">
+        <div className="fvImageWrap">
+          <img
+            src={img.dataUrl}
+            alt={segments.at(-1) ?? path}
+            onLoad={(e) => {
+              const el = e.currentTarget;
+              if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                setImageDim({ width: el.naturalWidth, height: el.naturalHeight });
+              }
+            }}
+          />
+        </div>
+        <div className="fvImageMeta">
+          {imageDim && (
+            <span>
+              {imageDim.width} × {imageDim.height}
+            </span>
+          )}
+          <span>{formatBytes(img.size)}</span>
+          <span>{img.mime}</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fvRoot">
       <div className="fvBar">
-        <div className="fvCrumb clip" title={data?.absPath || path}>
+        <div className="fvCrumb clip" title={absPathTitle}>
           <span className="fvSeg muted">{projectLabel}</span>
           {segments.map((seg, idx) => (
             <span className="fvSeg" key={`${idx}-${seg}`}>
@@ -292,6 +387,26 @@ export function FileTab({
           ))}
         </div>
         <div className="fvActions">
+          {hasPreviewToggle && (
+            <div className="fvModeSwitch" role="group" aria-label="视图模式">
+              <button
+                type="button"
+                className={viewMode === "preview" ? "active" : ""}
+                aria-pressed={viewMode === "preview"}
+                onClick={() => switchViewMode("preview")}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                className={viewMode === "raw" ? "active" : ""}
+                aria-pressed={viewMode === "raw"}
+                onClick={() => switchViewMode("raw")}
+              >
+                Raw
+              </button>
+            </div>
+          )}
           <div className="fvMoreWrap">
             <button
               className="fvIconBtn fvMore"
@@ -452,13 +567,28 @@ export function FileTab({
 
       <div className={treeOpen ? "fvBody treeOpen" : "fvBody"}>
         <div className="fvViewer">
-          {loading && !data ? (
+          {loading && !data && !imageData ? (
             <div className="fvState">正在读取文件…</div>
           ) : error ? (
             <div className="fvState error">
               <span>{error}</span>
               <button onClick={() => void loadFile()}>重试</button>
             </div>
+          ) : isBitmap ? (
+            imageData ? (
+              renderImageStage(imageData)
+            ) : (
+              <div className="fvState">正在读取图片…</div>
+            )
+          ) : isSvg && viewMode === "preview" ? (
+            imageData ? (
+              renderImageStage(imageData)
+            ) : (
+              <div className="fvState">
+                <span>无法预览 SVG 图片</span>
+                <button onClick={() => void reveal()}>在资源管理器中显示</button>
+              </div>
+            )
           ) : data?.binary ? (
             <div className="fvState">
               <span>二进制文件，暂不支持文本预览（{formatBytes(data.size)}）</span>
@@ -471,6 +601,13 @@ export function FileTab({
               </span>
               <button onClick={() => void reveal()}>在资源管理器中显示</button>
             </div>
+          ) : isMd && viewMode === "preview" ? (
+            <MarkdownPreview
+              content={data?.content ?? ""}
+              projectId={projectId}
+              filePath={path}
+              onOpenFile={onOpenFile}
+            />
           ) : (
             <CodeViewer
               ref={viewerRef}
@@ -482,22 +619,27 @@ export function FileTab({
           )}
         </div>
 
-        {treeOpen && (
-          <aside className="fvTree" aria-label="项目文件树">
+        <aside
+          className="fvTree"
+          aria-label="项目文件树"
+          aria-hidden={!treeOpen}
+        >
+          <div className="fvTreeInner">
             <div className="fvTreeHead">
               <span className="clip">{projectLabel}</span>
               <button
                 className={treeLoading ? "fvIconBtn pending" : "fvIconBtn"}
                 title="刷新文件树"
                 aria-label="刷新文件树"
+                tabIndex={treeOpen ? 0 : -1}
                 onClick={() => void refreshTree()}
               >
                 <Icon name="refresh" />
               </button>
             </div>
             <div className="fvTreeList">{renderTree("", 0)}</div>
-          </aside>
-        )}
+          </div>
+        </aside>
       </div>
 
       {notice && (

@@ -53,6 +53,7 @@ export function DockPanel({
   close,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const [resizing, setResizing] = useState(false);
   const [openFileOpen, setOpenFileOpen] = useState(false);
 
   const tabs = visibleTabs(state, ctx);
@@ -76,16 +77,31 @@ export function DockPanel({
   return (
     <div className="gitDock" ref={panelRef}>
       <div
-        className="gGrip"
-        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        className={resizing ? "gGrip active" : "gGrip"}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整右侧栏宽度"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setResizing(true);
+        }}
         onPointerMove={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             panelRef.current?.style.setProperty(
               "--width",
-              innerWidth - e.clientX + "px",
+              `${Math.round(innerWidth - e.clientX)}px`,
             );
           }
         }}
+        onPointerUp={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+          setResizing(false);
+        }}
+        onPointerCancel={() => setResizing(false)}
       />
 
       <div className="dockTabBar">

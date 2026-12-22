@@ -65,3 +65,45 @@ fn search_files_skips_ignored_dirs_and_ranks_filename_hits() {
         .collect();
     assert_eq!(files, vec!["src/chat.ts", "src/nested/my-chat-helper.ts"]);
 }
+
+#[test]
+fn encode_base64_matches_rfc_vectors() {
+    assert_eq!(encode_base64(b""), "");
+    assert_eq!(encode_base64(b"f"), "Zg==");
+    assert_eq!(encode_base64(b"fo"), "Zm8=");
+    assert_eq!(encode_base64(b"foo"), "Zm9v");
+    assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
+    assert_eq!(encode_base64(b"fooba"), "Zm9vYmE=");
+    assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+}
+
+#[test]
+fn read_image_handles_supported_unsupported_escape_and_size_limit() {
+    let dir = tempdir().unwrap();
+    let png_bytes: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    stdfs::write(dir.path().join("logo.png"), png_bytes).unwrap();
+    let ok = read_image(dir.path(), "logo.png").unwrap();
+    assert_eq!(ok["mime"], "image/png");
+    assert_eq!(ok["truncated"], false);
+    assert_eq!(ok["size"], png_bytes.len() as u64);
+    assert_eq!(
+        ok["dataUrl"],
+        format!("data:image/png;base64,{}", encode_base64(png_bytes))
+    );
+
+    stdfs::write(dir.path().join("note.txt"), "hello").unwrap();
+    let err = read_image(dir.path(), "note.txt").unwrap_err();
+    assert!(err.contains("不支持的图片格式"));
+
+    let err = read_image(dir.path(), "../outside.png").unwrap_err();
+    assert!(err.contains("不允许访问项目目录之外的路径"));
+
+    stdfs::write(
+        dir.path().join("huge.png"),
+        vec![0u8; (MAX_IMAGE_BYTES as usize) + 1],
+    )
+    .unwrap();
+    let huge = read_image(dir.path(), "huge.png").unwrap();
+    assert_eq!(huge["truncated"], true);
+    assert!(huge["dataUrl"].is_null());
+}

@@ -9,6 +9,7 @@ use tauri::State;
 use crate::Shared;
 
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 const BINARY_SNIFF_BYTES: usize = 8192;
 const MAX_SEARCH_VISITED: usize = 12_000;
 const DEFAULT_SEARCH_LIMIT: usize = 50;
@@ -33,6 +34,9 @@ pub enum Request {
         path: String,
     },
     ReadFile {
+        path: String,
+    },
+    ReadImage {
         path: String,
     },
     SearchFiles {
@@ -183,6 +187,79 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
     }
 }
 
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        "svg" => Some("image/svg+xml"),
+        _ => None,
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[b2 & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+pub fn read_image(root: &Path, rel: &str) -> Result<Value, String> {
+    if rel.trim().is_empty() {
+        return Err("文件路径不能为空".into());
+    }
+    let (base, target) = resolve_inside(root, rel)?;
+    let meta = stdfs::metadata(&target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    if !meta.is_file() {
+        return Err("目标不是文件".into());
+    }
+    let mime = image_mime(&target).ok_or("不支持的图片格式")?;
+    let size = meta.len();
+    let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
+    let abs_out = clean_display_path(&target);
+    if size > MAX_IMAGE_BYTES {
+        return Ok(json!({
+            "path": rel_out,
+            "absPath": abs_out,
+            "size": size,
+            "mime": mime,
+            "dataUrl": Value::Null,
+            "truncated": true,
+        }));
+    }
+    let bytes = stdfs::read(&target).map_err(|e| format!("读取图片失败：{e}"))?;
+    let encoded = encode_base64(&bytes);
+    Ok(json!({
+        "path": rel_out,
+        "absPath": abs_out,
+        "size": size,
+        "mime": mime,
+        "dataUrl": format!("data:{mime};base64,{encoded}"),
+        "truncated": false,
+    }))
+}
+
 fn clean_display_path(path: &Path) -> String {
     let raw = path.display().to_string();
     #[cfg(windows)]
@@ -305,6 +382,7 @@ pub async fn fs(state: State<'_, Shared>, project: usize, request: Request) -> R
     tokio::task::spawn_blocking(move || match request {
         Request::ListDir { path } => list_dir(&root, &path),
         Request::ReadFile { path } => read_file(&root, &path),
+        Request::ReadImage { path } => read_image(&root, &path),
         Request::SearchFiles { query, limit } => {
             search_files(&root, &query, limit.unwrap_or(DEFAULT_SEARCH_LIMIT))
         }
