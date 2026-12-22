@@ -1,3 +1,5 @@
+import type { SlashCommand } from "./slashCommand";
+
 type Option = { value: string; name?: string };
 export type ModeOption = Option & {
   description?: string;
@@ -11,6 +13,7 @@ export type Catalog = {
   effort?: string;
   modes?: ModeOption[];
   mode?: string;
+  commands?: SlashCommand[];
   stale?: boolean;
 };
 export function selectModel(
@@ -37,6 +40,7 @@ export function selectModel(
       levels[0]?.value,
     modes: modes.length ? modes : undefined,
     mode: modes.find((x) => x.value === mode)?.value ?? modes[0]?.value,
+    commands: data.commands,
   };
 }
 const labels: Record<string, string> = {

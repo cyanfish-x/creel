@@ -38,6 +38,12 @@ import {
   type ActiveMention,
   type FileRef,
 } from "./fileRef";
+import {
+  filterSlashCommands,
+  findActiveSlash,
+  type ActiveSlash,
+  type SlashCommand,
+} from "./slashCommand";
 import "./mention.css";
 
 export type ComposerInputHandle = {
@@ -51,6 +57,8 @@ type Props = {
   projectPath: string;
   recentFiles: string[];
   native: boolean;
+  disableMentions?: boolean;
+  commands?: SlashCommand[];
   onChange: (value: string) => void;
   onSubmit: () => void;
   onOpenFile: (path: string, line?: number) => void;
@@ -170,6 +178,8 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       projectPath,
       recentFiles,
       native,
+      disableMentions = false,
+      commands = [],
       onChange,
       onSubmit,
       onOpenFile,
@@ -181,6 +191,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     const placeholderComp = useRef(new Compartment());
     const mentionListRef = useRef<HTMLDivElement>(null);
     const [mention, setMention] = useState<ActiveMention | null>(null);
+    const [slash, setSlash] = useState<ActiveSlash | null>(null);
     const [results, setResults] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -195,16 +206,23 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     onOpenFileRef.current = onOpenFile;
     const projectPathRef = useRef(projectPath);
     projectPathRef.current = projectPath;
+    const disableMentionsRef = useRef(disableMentions);
+    disableMentionsRef.current = disableMentions;
 
     const mentionRef = useRef<ActiveMention | null>(null);
     mentionRef.current = mention;
+    const slashRef = useRef<ActiveSlash | null>(null);
+    slashRef.current = slash;
     const listRef = useRef<string[]>([]);
+    const slashListRef = useRef<SlashCommand[]>([]);
     const activeIdxRef = useRef(0);
     activeIdxRef.current = activeIdx;
 
     const trimmedQuery = mention?.query.trim() ?? "";
     const list = mention ? (trimmedQuery ? results : recentFiles) : [];
     listRef.current = list;
+    const slashList = slash ? filterSlashCommands(commands, slash.query) : [];
+    slashListRef.current = slashList;
 
     function pickFile(relPath: string) {
       const view = viewRef.current;
@@ -226,8 +244,27 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       view.focus();
     }
 
+    function pickCommand(cmd: SlashCommand) {
+      const view = viewRef.current;
+      const cur = slashRef.current;
+      if (!view || !cur) return;
+      const token = `/${cmd.name}`;
+      const after = view.state.doc.sliceString(cur.to, cur.to + 1);
+      const insert = after && /\s/.test(after) ? token : `${token} `;
+      const nextPos = cur.from + insert.length;
+      view.dispatch({
+        changes: { from: cur.from, to: cur.to, insert },
+        selection: { anchor: nextPos },
+      });
+      setSlash(null);
+      setActiveIdx(0);
+      view.focus();
+    }
+
     const pickFileRef = useRef(pickFile);
     pickFileRef.current = pickFile;
+    const pickCommandRef = useRef(pickCommand);
+    pickCommandRef.current = pickCommand;
 
     useImperativeHandle(
       ref,
@@ -247,11 +284,13 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
         class {
           decorations: DecorationSet;
           constructor(view: EditorView) {
-            this.decorations = buildMentionDecorations(
-              view,
-              projectPathRef.current,
-              (p, l) => onOpenFileRef.current(p, l),
-            );
+            this.decorations = disableMentionsRef.current
+              ? Decoration.none
+              : buildMentionDecorations(
+                  view,
+                  projectPathRef.current,
+                  (p, l) => onOpenFileRef.current(p, l),
+                );
           }
           update(update: ViewUpdate) {
             if (
@@ -262,11 +301,13 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                 tr.effects.some((e) => e.is(refreshMentionDecos)),
               )
             ) {
-              this.decorations = buildMentionDecorations(
-                update.view,
-                projectPathRef.current,
-                (p, l) => onOpenFileRef.current(p, l),
-              );
+              this.decorations = disableMentionsRef.current
+                ? Decoration.none
+                : buildMentionDecorations(
+                    update.view,
+                    projectPathRef.current,
+                    (p, l) => onOpenFileRef.current(p, l),
+                  );
             }
           }
         },
@@ -284,27 +325,51 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           onChangeRef.current(update.state.doc.toString());
         }
         if (update.docChanged || update.selectionSet || update.focusChanged) {
-          if (!update.view.hasFocus) {
+          if (!update.view.hasFocus || update.view.composing) {
             return;
           }
           const sel = update.state.selection.main;
           if (!sel.empty) {
             setMention(null);
+            setSlash(null);
             return;
           }
-          const next = findActiveMention(update.state.doc.toString(), sel.head);
+          const doc = update.state.doc.toString();
+          const nextMention = disableMentionsRef.current
+            ? null
+            : findActiveMention(doc, sel.head);
+          const nextSlash = findActiveSlash(doc, sel.head);
+          // 两个触发器互斥，取离光标更近的一个。
+          const useSlash =
+            nextSlash !== null &&
+            (nextMention === null || nextSlash.from >= nextMention.from);
+          const resolvedMention = useSlash ? null : nextMention;
+          const resolvedSlash = useSlash ? nextSlash : null;
           setMention((prev) => {
-            if (!next && !prev) return prev;
+            if (!resolvedMention && !prev) return prev;
             if (
               prev &&
-              next &&
-              prev.from === next.from &&
-              prev.to === next.to &&
-              prev.query === next.query
+              resolvedMention &&
+              prev.from === resolvedMention.from &&
+              prev.to === resolvedMention.to &&
+              prev.query === resolvedMention.query
             ) {
               return prev;
             }
-            return next;
+            return resolvedMention;
+          });
+          setSlash((prev) => {
+            if (!resolvedSlash && !prev) return prev;
+            if (
+              prev &&
+              resolvedSlash &&
+              prev.from === resolvedSlash.from &&
+              prev.to === resolvedSlash.to &&
+              prev.query === resolvedSlash.query
+            ) {
+              return prev;
+            }
+            return resolvedSlash;
           });
         }
       });
@@ -314,15 +379,25 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           {
             key: "ArrowDown",
             run: () => {
-              if (!mentionRef.current || !listRef.current.length) return false;
-              setActiveIdx((i) => Math.min(i + 1, listRef.current.length - 1));
+              const len = slashRef.current
+                ? slashListRef.current.length
+                : mentionRef.current
+                  ? listRef.current.length
+                  : 0;
+              if (!len) return false;
+              setActiveIdx((i) => Math.min(i + 1, len - 1));
               return true;
             },
           },
           {
             key: "ArrowUp",
             run: () => {
-              if (!mentionRef.current || !listRef.current.length) return false;
+              const len = slashRef.current
+                ? slashListRef.current.length
+                : mentionRef.current
+                  ? listRef.current.length
+                  : 0;
+              if (!len) return false;
               setActiveIdx((i) => Math.max(i - 1, 0));
               return true;
             },
@@ -330,8 +405,17 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           {
             key: "Tab",
             run: () => {
+              if (slashRef.current && slashListRef.current.length) {
+                const picked =
+                  slashListRef.current[activeIdxRef.current] ??
+                  slashListRef.current[0];
+                if (!picked) return false;
+                pickCommandRef.current(picked);
+                return true;
+              }
               if (!mentionRef.current || !listRef.current.length) return false;
-              const picked = listRef.current[activeIdxRef.current];
+              const picked =
+                listRef.current[activeIdxRef.current] ?? listRef.current[0];
               if (!picked) return false;
               pickFileRef.current(picked);
               return true;
@@ -340,8 +424,9 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           {
             key: "Escape",
             run: () => {
-              if (!mentionRef.current) return false;
+              if (!mentionRef.current && !slashRef.current) return false;
               setMention(null);
+              setSlash(null);
               return true;
             },
           },
@@ -349,8 +434,18 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
             key: "Enter",
             run: (view) => {
               if (view.composing) return false;
+              if (slashRef.current && slashListRef.current.length) {
+                const picked =
+                  slashListRef.current[activeIdxRef.current] ??
+                  slashListRef.current[0];
+                if (picked) {
+                  pickCommandRef.current(picked);
+                  return true;
+                }
+              }
               if (mentionRef.current && listRef.current.length) {
-                const picked = listRef.current[activeIdxRef.current];
+                const picked =
+                  listRef.current[activeIdxRef.current] ?? listRef.current[0];
                 if (picked) {
                   pickFileRef.current(picked);
                   return true;
@@ -376,6 +471,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           setTimeout(() => {
             if (!viewRef.current?.hasFocus) {
               setMention(null);
+              setSlash(null);
             }
           }, 120);
         },
@@ -425,14 +521,16 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
         effects: refreshMentionDecos.of(null),
       });
       setMention(null);
+      setSlash(null);
     }, [value]);
 
-    // 项目路径变化时重绘 pill
+    // 项目路径或禁用态变化时重绘 pill
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
+      if (disableMentions) setMention(null);
       view.dispatch({ effects: refreshMentionDecos.of(null) });
-    }, [projectPath]);
+    }, [projectPath, disableMentions]);
 
     // 切换 Agent 等场景下同步 placeholder 与 aria-label
     useEffect(() => {
@@ -452,12 +550,16 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
 
     // 键盘切换高亮项时确保其滚入可视区
     useEffect(() => {
-      if (!mention) return;
+      if (!mention && !slash) return;
       const el = mentionListRef.current?.querySelector<HTMLElement>(
         ".mentionItem.active",
       );
       el?.scrollIntoView({ block: "nearest" });
-    }, [mention, activeIdx, list.length]);
+    }, [mention, slash, activeIdx, list.length, slashList.length]);
+
+    useEffect(() => {
+      if (slash) setActiveIdx(0);
+    }, [slash?.query, slash !== null]);
 
     // 搜索项目文件
     useEffect(() => {
@@ -506,7 +608,60 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
 
     return (
       <div className="composerInputWrap">
-        {mention && (
+        {slash && (
+          <div
+            className="mentionPopup"
+            role="listbox"
+            aria-label="命令与技能"
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <div className="mentionHead">
+              <span>命令与技能</span>
+              {slashList.length > 0 && <small>{slashList.length}</small>}
+            </div>
+            <div className="mentionList" ref={mentionListRef}>
+              {slashList.length ? (
+                slashList.map((cmd, i) => {
+                  const title = cmd.displayName || cmd.name;
+                  const desc = cmd.description;
+                  return (
+                    <button
+                      key={`${cmd.path ?? cmd.name}-${i}`}
+                      type="button"
+                      role="option"
+                      aria-selected={i === activeIdx}
+                      className={
+                        i === activeIdx ? "mentionItem active" : "mentionItem"
+                      }
+                      onMouseEnter={() => setActiveIdx(i)}
+                      onClick={() => pickCommand(cmd)}
+                    >
+                      <span className="mentionName">
+                        /{highlightText(title, slash.query).map((p, idx) =>
+                          typeof p === "string" ? (
+                            p
+                          ) : (
+                            <mark key={idx}>{p.match}</mark>
+                          ),
+                        )}
+                      </span>
+                      {desc && <span className="mentionDir clip">{desc}</span>}
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="mentionEmpty">
+                  {commands.length
+                    ? "未找到匹配的命令或技能"
+                    : native
+                      ? "当前会话暂无可用命令或技能"
+                      : "请在 Creel 桌面端使用命令与技能"}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {mention && !slash && (
           <div
             className="mentionPopup"
             role="listbox"

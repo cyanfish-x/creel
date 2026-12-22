@@ -1,5 +1,5 @@
 export type Agent = "codex" | "agy";
-export type Project = { id: number; path: string };
+export type Project = { id: number; path: string; isNoProject?: boolean };
 export type ApprovalOption = {
   id: string;
   label: string;
@@ -70,6 +70,7 @@ export type SessionSummary = {
   nativeId: string;
   project: number;
   cwd: string;
+  isNoProject?: boolean;
   title: string;
   updatedAt: number;
   model?: string;
@@ -104,7 +105,7 @@ export function newChatDraft(chats: Chat[], project: Project) {
 }
 
 export function chatTitle(c: Chat) {
-  return c.turns[0]?.question || c.title || "新建对话";
+  return c.title || c.turns[0]?.question || "新建对话";
 }
 
 export function chatHistory(chats: Chat[], search: string) {
@@ -149,7 +150,14 @@ export function mergeRemoteSessions(
     seenAdded.add(key);
     let project = byProject.get(s.project);
     if (!project) {
-      project = { id: s.project, path: s.cwd };
+      project = {
+        id: s.project,
+        path: s.cwd,
+        ...(s.isNoProject ? { isNoProject: true } : {}),
+      };
+      byProject.set(s.project, project);
+    } else if (s.isNoProject && !project.isNoProject) {
+      project = { ...project, isNoProject: true };
       byProject.set(s.project, project);
     }
     added.push({

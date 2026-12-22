@@ -811,3 +811,133 @@ fn history_cache_replay_lru_caps_at_ten_and_checks_updated_at() {
     cache.put_codex_search("Hello", vec![json!({"id": "c1"})]);
     assert_eq!(cache.get_codex_search("hello").unwrap().len(), 1);
 }
+
+#[test]
+fn codex_and_agy_commands_parse_and_build_user_input() {
+    let agy_msg = json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [
+                    {"name": "compact", "description": "Compact"},
+                    {"name": "api-review", "description": "API review"},
+                    {"name": "   ", "description": "ignored"}
+                ]
+            }
+        }
+    });
+    let agy_cmds = models::extract_agy_commands(&agy_msg).unwrap();
+    assert_eq!(agy_cmds.len(), 2);
+    assert_eq!(agy_cmds[0]["name"], "compact");
+    assert_eq!(agy_cmds[1]["name"], "api-review");
+
+    let codex_res = json!({
+        "data": [{
+            "cwd": "D:\\repo",
+            "skills": [
+                {
+                    "name": "api-review",
+                    "description": "long desc",
+                    "interface": { "displayName": "API 设计审查", "shortDescription": "short" },
+                    "path": "D:\\skills\\api-review\\SKILL.md",
+                    "scope": "user",
+                    "enabled": true
+                },
+                {
+                    "name": "disabled-skill",
+                    "description": "nope",
+                    "path": "D:\\skills\\disabled\\SKILL.md",
+                    "scope": "user",
+                    "enabled": false
+                }
+            ]
+        }]
+    });
+    let codex_cmds = models::extract_codex_skills(&codex_res);
+    assert_eq!(codex_cmds.len(), 1);
+    assert_eq!(codex_cmds[0]["displayName"], "API 设计审查");
+    assert_eq!(codex_cmds[0]["description"], "short");
+    assert_eq!(codex_cmds[0]["path"], "D:\\skills\\api-review\\SKILL.md");
+
+    // Codex 发送携带原生 SkillUserInput；Agy 仅发纯文本。
+    let choice = json!({
+        "skills": [{"name": "api-review", "path": "D:\\skills\\api-review\\SKILL.md"}]
+    });
+    let codex_input = build_user_input(false, "/api-review 帮我看看", &choice);
+    assert_eq!(codex_input[0]["type"], "skill");
+    assert_eq!(codex_input[0]["name"], "api-review");
+    assert_eq!(codex_input[0]["path"], "D:\\skills\\api-review\\SKILL.md");
+    assert_eq!(codex_input[1]["type"], "text");
+
+    let agy_input = build_user_input(true, "/api-review 帮我看看", &choice);
+    assert_eq!(agy_input.as_array().unwrap().len(), 1);
+    assert_eq!(agy_input[0]["type"], "text");
+
+    // thread/read 回放包含 skill 元素时不丢失、也不与文本前导 /name 重复。
+    let replayed = history::text_from_content(&codex_input);
+    assert_eq!(replayed, "/api-review 帮我看看");
+
+    let skill_only_prefix = json!([
+        {"type": "skill", "name": "api-review", "path": "D:\\skills\\api-review\\SKILL.md"},
+        {"type": "text", "text": "帮我看看"}
+    ]);
+    assert_eq!(history::text_from_content(&skill_only_prefix), "/api-review 帮我看看");
+
+    // 多 Skill 与句中 Skill 同样不重复。
+    let multi_and_mid = json!([
+        {"type": "skill", "name": "api-review", "path": "D:\\skills\\api-review\\SKILL.md"},
+        {"type": "skill", "name": "plan-review", "path": "D:\\skills\\plan-review\\SKILL.md"},
+        {"type": "text", "text": "请用 /api-review 和 /plan-review 一起看看"}
+    ]);
+    assert_eq!(
+        history::text_from_content(&multi_and_mid),
+        "请用 /api-review 和 /plan-review 一起看看"
+    );
+}
+
+#[tokio::test]
+async fn model_cache_filters_skills_by_whitelist_and_strips_on_fallback() {
+    let cache = models::ModelCache::default();
+    let catalog = json!({
+        "models": [{"value": "m1", "levels": [{"value": "low"}]}],
+        "model": "m1",
+        "levels": [{"value": "low"}],
+        "effort": "low",
+        "commands": [{"name": "repo-only", "description": "only in proj-a", "scope": "repo", "path": "D:\\a\\SKILL.md"}]
+    });
+    cache.store("codex", "proj-a", &catalog, 1_000_000);
+
+    let hit_a = cache
+        .get("codex", Path::new("proj-a"), "proj-a", None, false)
+        .await
+        .unwrap();
+    assert_eq!(hit_a["commands"].as_array().unwrap().len(), 1);
+
+    let allowed = cache.filter_allowed_skills(
+        "codex",
+        "proj-a",
+        &json!([
+            {"name": "repo-only", "path": "D:\\a\\SKILL.md"},
+            {"name": "repo-only", "path": "D:\\evil\\secret.txt"},
+            {"name": "other", "path": "D:\\a\\SKILL.md"}
+        ]),
+    );
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0]["path"], "D:\\a\\SKILL.md");
+    assert!(cache
+        .filter_allowed_skills(
+            "codex",
+            "proj-b",
+            &json!([{"name": "repo-only", "path": "D:\\a\\SKILL.md"}])
+        )
+        .is_empty());
+
+    let fallback_b = cache
+        .get("codex", Path::new("proj-b"), "proj-b", None, false)
+        .await
+        .unwrap();
+    assert_eq!(fallback_b["stale"], true);
+    assert!(fallback_b.get("commands").is_none());
+    assert_eq!(fallback_b["model"], "m1");
+}

@@ -56,7 +56,13 @@ dialog::backdrop {
   --ink: #242a30;
   --scroll-thumb: #9aa7b259;
   --scroll-thumb-hover: #68747e99;
-  --side-w: clamp(210px, 22vw, 266px);
+  --grip-w: 2px;
+  --grip-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  --side-w: clamp(
+    200px,
+    var(--side-w-custom, clamp(210px, 22vw, 266px)),
+    min(420px, max(200px, calc(100vw - 360px)))
+  );
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -126,6 +132,16 @@ dialog::backdrop {
   .tbLeft {
     transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .app.sideResizing .tbLeft,
+  .app.sideResizing .workspaceShell > aside,
+  .app.sideResizing .stageCard {
+    transition: none;
+  }
+}
+.app.sideResizing {
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .tbBreadcrumb {
   color: var(--muted);
@@ -249,6 +265,20 @@ dialog::backdrop {
   --scroll-thumb: #a0aab740;
   --scroll-thumb-hover: #a0aab780;
 }
+/* 仅在点击切换亮暗主题时短暂挂载，避免常驻通配 transition 影响常规交互性能 */
+@media (prefers-reduced-motion: no-preference) {
+  .app.themeTransition,
+  .app.themeTransition *,
+  .app.themeTransition *::before,
+  .app.themeTransition *::after {
+    transition:
+      background-color 0.24s ease,
+      color 0.24s ease,
+      border-color 0.24s ease,
+      fill 0.24s ease,
+      stroke 0.24s ease !important;
+  }
+}
 /* 全局统一滚动条：不要在局部规则写 scrollbar-width，否则 WebView2 会禁用 ::-webkit-scrollbar。 */
 ::-webkit-scrollbar {
   width: 6px;
@@ -308,6 +338,51 @@ aside {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
+}
+.sideGrip {
+  position: absolute;
+  left: var(--side-w);
+  top: 0;
+  bottom: 8px;
+  width: 10px;
+  transform: translateX(-5px);
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.sideGrip::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  border-top: var(--grip-w) solid var(--grip-color);
+  border-left: var(--grip-w) solid var(--grip-color);
+  border-bottom: var(--grip-w) solid var(--grip-color);
+  border-radius: 12px 0 0 12px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0px,
+    #000 10px,
+    transparent 24px
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0px,
+    #000 10px,
+    transparent 24px
+  );
+}
+.sideGrip:hover::after,
+.sideGrip.active::after {
+  opacity: 1;
+}
+.workspaceShell.sideClosed > .sideGrip {
+  display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .workspaceShell > aside {
@@ -792,8 +867,34 @@ details[open] > summary svg:last-child {
 .menu.workspace {
   bottom: 100%;
   left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(290px, 100%);
   max-width: 100%;
-  max-height: calc(100dvh - 235px);
+  max-height: min(460px, calc(100dvh - 235px));
+  overflow: hidden;
+}
+.menu.workspace .workspaceList {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.menu.workspace .menuDivider {
+  flex: none;
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--line);
+}
+.menu.workspace button {
+  flex: none;
+}
+.menu.workspace button.active {
+  background: var(--hover);
+  font-weight: 500;
 }
 .menu.branch {
   bottom: 100%;
@@ -983,6 +1084,9 @@ details[open] > summary svg:last-child {
 .thread.selected {
   font-weight: 600;
 }
+.threadTime {
+  font-variant-numeric: tabular-nums;
+}
 .badge {
   font-size: 12px;
   display: flex;
@@ -1146,6 +1250,9 @@ button:focus-visible {
     margin-left: 0;
     transform: translateX(-100%);
     box-shadow: none;
+  }
+  .sideGrip {
+    display: none;
   }
   .scrim {
     display: block;

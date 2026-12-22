@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test";
 import type { Chat } from "../src/chat";
 import {
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  formatSessionTime,
   hasActiveFilters,
   isChatUnread,
   markAllRead,
   markChatRead,
   orderProjects,
+  shortTime,
   type ReadState,
 } from "../src/sidebar";
 
@@ -141,4 +146,32 @@ test("已读水位：首启不误报，新更新触发未读，已读和全部�
   expect(state.readAt).toEqual({});
   expect(isChatUnread(updatedAgain, state)).toBe(false);
   expect(isChatUnread(futureChat, state)).toBe(false);
+});
+
+test("会话列表时间：1小时内显示相对时间，超过1小时回退到绝对时间", () => {
+  const now = new Date("2026-12-22T22:30:00+08:00").getTime();
+  const min = 60_000;
+
+  expect(formatSessionTime(now - 20_000, now)).toBe("刚刚");
+  expect(formatSessionTime(now - 1 * min, now)).toBe("1m");
+  expect(formatSessionTime(now - 59 * min - 59_000, now)).toBe("59m");
+  expect(formatSessionTime(now - 60 * min, now)).toBe(
+    shortTime(now - 60 * min, now),
+  );
+  expect(formatSessionTime(now - 3 * 60 * min, now, "19:30")).toBe("19:30");
+  expect(formatSessionTime(now - 2 * 24 * 60 * min, now)).toBe("12/20");
+  // 无有效时间戳或未来时间戳时不误报为“刚刚”
+  expect(formatSessionTime(undefined, now, "18:00")).toBe("18:00");
+  expect(formatSessionTime(0, now)).toBe("");
+  expect(formatSessionTime(now + 10 * min, now, "22:40")).toBe("22:40");
+});
+
+test("左侧边栏宽度限制在最小与最大值之间，并兼顾视口余量", () => {
+  expect(clampSidebarWidth(120, 1280)).toBe(SIDEBAR_MIN_WIDTH);
+  expect(clampSidebarWidth(280.6, 1280)).toBe(281);
+  expect(clampSidebarWidth(600, 1280)).toBe(SIDEBAR_MAX_WIDTH);
+  // 窄视口时预留右侧主区域最小宽度
+  expect(clampSidebarWidth(420, 700)).toBe(340);
+  expect(clampSidebarWidth(420, 500)).toBe(SIDEBAR_MIN_WIDTH);
+  expect(clampSidebarWidth(Number.NaN, 1280)).toBe(SIDEBAR_MIN_WIDTH);
 });

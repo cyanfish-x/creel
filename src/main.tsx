@@ -39,17 +39,23 @@ import {
   type Event,
 } from "./chat";
 import {
+  chatUpdatedAt,
+  clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  formatSessionTime,
   hasActiveFilters,
   isChatUnread,
   loadListPrefs,
   loadReadState,
+  loadSidebarWidth,
   markAllRead,
   markChatRead,
   orderProjects,
   saveListPrefs,
   saveReadState,
+  saveSidebarWidth,
+  shortTime,
   type AgentFilter,
   type GroupMode,
   type ListPrefs,
@@ -57,10 +63,13 @@ import {
   type TimeFilter,
 } from "./sidebar";
 
+import { extractSelectedSkills } from "./slashCommand";
 const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
 const projectName = (p: Project) =>
-  p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
+  p.isNoProject
+    ? "无项目"
+    : p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
 function highlight(text: string, query: string) {
   const q = query.trim();
   if (!q) return text;
@@ -81,15 +90,6 @@ function highlight(text: string, query: string) {
   return parts.map((p, i) =>
     typeof p === "string" ? p : <mark key={i}>{p.mark}</mark>,
   );
-}
-function shortTime(ts?: number) {
-  if (!ts) return "";
-  const d = new Date(ts);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) {
-    return d.toTimeString().slice(0, 5);
-  }
-  return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 function relativeTime(ts?: number) {
   if (!ts) return "";
@@ -212,7 +212,13 @@ function WindowControls() {
   );
 }
 
-function App({ initial }: { initial: Project }) {
+function App({
+  initial,
+  noProject,
+}: {
+  initial: Project;
+  noProject: Project | null;
+}) {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chats, setChats] = useState(() => [
@@ -220,7 +226,12 @@ function App({ initial }: { initial: Project }) {
   ]);
   const [active, setActive] = useState(chats[0].id);
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
+  const appRef = useRef<HTMLDivElement>(null);
+  const themeTimer = useRef<number | undefined>(undefined);
   const [side, setSide] = useState(true);
+  const [sideWidth, setSideWidth] = useState<number | null>(loadSidebarWidth);
+  const [sideResizing, setSideResizing] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [dock, setDock] = useState(false);
   const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
@@ -248,11 +259,22 @@ function App({ initial }: { initial: Project }) {
   const [away, setAway] = useState(false);
   const selectedId = useRef(active);
   const follow = useRef(true);
+  const isNoProject = (p: Project) =>
+    Boolean(p.isNoProject || (noProject && p.id === noProject.id));
+  const normalizeProject = (p: Project): Project =>
+    isNoProject(p) ? { ...p, isNoProject: true } : p;
   const current = chats.find((c) => c.id === active)!;
-  const { agent, project, status, turns, draft } = current;
+  const { agent, status, turns, draft } = current;
+  const project = normalizeProject(current.project);
+  const noProj = isNoProject(project);
   const title = chatTitle(current);
   const projects = [
-    ...new Map(chats.map((c) => [c.project.id, c.project])).values(),
+    ...new Map(
+      chats.map((c) => {
+        const np = normalizeProject(c.project);
+        return [np.id, np];
+      }),
+    ).values(),
   ];
   const native = isTauri();
 
@@ -273,7 +295,7 @@ function App({ initial }: { initial: Project }) {
     key: c.id,
     chatId: c.id,
     agent: c.agent,
-    project: c.project,
+    project: normalizeProject(c.project),
     title: chatTitle(c),
     updatedAt: c.updatedAt ?? c.turns.at(-1)?.ended ?? c.turns.at(-1)?.started,
     snippet: undefined as string | undefined,
@@ -291,7 +313,13 @@ function App({ initial }: { initial: Project }) {
         key: id,
         chatId: id,
         agent: h.agent,
-        project: existing?.project ?? { id: h.project, path: h.cwd },
+        project:
+          existing?.project ??
+          normalizeProject({
+            id: h.project,
+            path: h.cwd,
+            ...(h.isNoProject ? { isNoProject: true } : {}),
+          }),
         title: existing ? chatTitle(existing) : h.title,
         updatedAt: h.updatedAt,
         snippet: h.snippet,
@@ -403,7 +431,7 @@ function App({ initial }: { initial: Project }) {
     }
   }
   useEffect(() => {
-    if (!native) return;
+    if (!native || noProj) return;
     let alive = true;
     const load = () => {
       git<Status>(project.id, "status")
@@ -423,7 +451,7 @@ function App({ initial }: { initial: Project }) {
       alive = false;
       window.removeEventListener("focus", onFocus);
     };
-  }, [native, project.id, status]);
+  }, [native, noProj, project.id, status]);
   useEffect(() => {
     if (native && !catalog && !loading && !problem) void loadModels();
   }, [active, agent, project]);
@@ -470,9 +498,38 @@ function App({ initial }: { initial: Project }) {
   useEffect(() => {
     saveReadState(readState);
   }, [readState]);
+  useEffect(() => {
+    const update = () => setNowTick(Date.now());
+    const timer = window.setInterval(update, 30_000);
+    const onVisible = () => {
+      if (!document.hidden) update();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   useLayoutEffect(() => {
     if (native) void invoke("theme", { dark }).catch(console.error);
   }, [dark]);
+  useLayoutEffect(() => {
+    let media: MediaQueryList | undefined;
+    const syncGripWidth = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const physPx = Math.max(1, Math.floor(2 * dpr));
+      appRef.current?.style.setProperty("--grip-w", `${physPx / dpr}px`);
+      media?.removeEventListener("change", syncGripWidth);
+      media = window.matchMedia(`(resolution: ${dpr}dppx)`);
+      media.addEventListener("change", syncGripWidth);
+    };
+    syncGripWidth();
+    window.addEventListener("resize", syncGripWidth);
+    return () => {
+      media?.removeEventListener("change", syncGripWidth);
+      window.removeEventListener("resize", syncGripWidth);
+    };
+  }, []);
   useEffect(() => {
     const dialog = searchDialog.current;
     if (!dialog) return;
@@ -824,7 +881,22 @@ function App({ initial }: { initial: Project }) {
     }
   }
   return (
-    <div className={dark ? "app dark" : "app"} onClick={() => setMenu("")}>
+    <div
+      ref={appRef}
+      className={[
+        "app",
+        dark && "dark",
+        sideResizing && "sideResizing",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={
+        sideWidth !== null
+          ? ({ "--side-w-custom": `${sideWidth}px` } as React.CSSProperties)
+          : undefined
+      }
+      onClick={() => setMenu("")}
+    >
       <div
         className={
           platform === "macos"
@@ -895,6 +967,14 @@ function App({ initial }: { initial: Project }) {
             title="切换主题"
             aria-label="切换主题"
             onClick={() => {
+              const el = appRef.current;
+              if (el) {
+                el.classList.add("themeTransition");
+                window.clearTimeout(themeTimer.current);
+                themeTimer.current = window.setTimeout(() => {
+                  el.classList.remove("themeTransition");
+                }, 300);
+              }
               localStorage.setItem("theme", dark ? "light" : "dark");
               setDark(!dark);
             }}
@@ -937,6 +1017,7 @@ function App({ initial }: { initial: Project }) {
           !side && "sideClosed",
           !dock && "dockClosed",
           dock && dockMax && "dockMax",
+          sideResizing && "sideResizing",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -1120,8 +1201,14 @@ function App({ initial }: { initial: Project }) {
                         .filter((c) => c.project.id === p.id)
                         .map((c) => {
                           const unread = isChatUnread(c, readState, active);
-                          const timeText =
-                            c.turns.at(-1)?.time || shortTime(c.updatedAt);
+                          const updatedAt = chatUpdatedAt(c);
+                          const timeText = formatSessionTime(
+                            updatedAt,
+                            nowTick,
+                            c.turns.at(-1)?.time,
+                          );
+                          const fullTime =
+                            c.turns.at(-1)?.time || shortTime(updatedAt, nowTick);
                           return (
                             <button
                               key={c.id}
@@ -1132,7 +1219,10 @@ function App({ initial }: { initial: Project }) {
                             >
                               <Icon name={c.agent} />
                               <span className="clip">{chatTitle(c)}</span>
-                              <small className="push">
+                    <small
+                      className="push threadTime"
+                      title={fullTime && fullTime !== timeText ? fullTime : undefined}
+                    >
                                 {c.status === "等待审批" ? (
                                   <span className="waiting">等待审批</span>
                                 ) : (
@@ -1160,7 +1250,14 @@ function App({ initial }: { initial: Project }) {
             ) : filteredHistory.length ? (
               filteredHistory.map((c) => {
                 const unread = isChatUnread(c, readState, active);
-                const timeText = c.turns.at(-1)?.time || shortTime(c.updatedAt);
+                const updatedAt = chatUpdatedAt(c);
+                const timeText = formatSessionTime(
+                  updatedAt,
+                  nowTick,
+                  c.turns.at(-1)?.time,
+                );
+                const fullTime =
+                  c.turns.at(-1)?.time || shortTime(updatedAt, nowTick);
                 return (
                   <button
                     key={c.id}
@@ -1174,7 +1271,10 @@ function App({ initial }: { initial: Project }) {
                   >
                     <Icon name={c.agent} />
                     <span className="clip">{chatTitle(c)}</span>
-                    <small className="push">
+                              <small
+                                className="push threadTime"
+                                title={fullTime && fullTime !== timeText ? fullTime : undefined}
+                              >
                       {c.status === "等待审批" ? (
                         <span className="waiting">等待审批</span>
                       ) : (
@@ -1208,6 +1308,40 @@ function App({ initial }: { initial: Project }) {
             </button>
           </footer>
         </aside>
+      <div
+        className={sideResizing ? "sideGrip active" : "sideGrip"}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整左侧栏宽度"
+        title="拖动调整宽度，双击恢复默认"
+        onDoubleClick={() => {
+          appRef.current?.style.removeProperty("--side-w-custom");
+          setSideWidth(null);
+          saveSidebarWidth(null);
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setSideResizing(true);
+        }}
+        onPointerMove={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          const next = clampSidebarWidth(e.clientX, innerWidth);
+          appRef.current?.style.setProperty("--side-w-custom", `${next}px`);
+        }}
+        onPointerUp={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          e.currentTarget.releasePointerCapture(e.pointerId);
+          const next = clampSidebarWidth(e.clientX, innerWidth);
+          setSideWidth(next);
+          saveSidebarWidth(next);
+          setSideResizing(false);
+        }}
+        onPointerCancel={() => {
+          setSideResizing(false);
+        }}
+      />
       {side && (
         <button
           className="scrim"
@@ -1266,7 +1400,9 @@ function App({ initial }: { initial: Project }) {
             {turns.map((t, i) => (
               <section key={`${active}-${i}`}>
                 <div className="question">
-                  {splitMentions(t.question, project.path).map((part, idx) => {
+                  {noProj
+                    ? t.question
+                    : splitMentions(t.question, project.path).map((part, idx) => {
                     if (typeof part === "string") return part;
                     const label = part.ref.line
                       ? `${baseName(part.ref.path)}:${part.ref.line}`
@@ -1297,7 +1433,7 @@ function App({ initial }: { initial: Project }) {
                   status={i === turns.length - 1 ? status : ""}
                   onApprove={respondPermission}
                   projectPath={project.path}
-                  onOpenFile={native ? openFilePreview : undefined}
+                  onOpenFile={native && !noProj ? openFilePreview : undefined}
                 />
               </section>
             ))}
@@ -1319,17 +1455,17 @@ function App({ initial }: { initial: Project }) {
           )}
           <div className="context">
             <button
-              title={project.path}
+              title={noProj ? "不关联项目目录（仅全局技能）" : project.path}
               onClick={(e) => {
                 e.stopPropagation();
                 setMenu(menu === "workspace" ? "" : "workspace");
               }}
             >
-              <Icon name="folder" />
+              <Icon name={noProj ? "chat" : "folder"} />
               <span className="clip">{projectName(project)}</span>
               <Icon name="down" />
             </button>
-            {native && (
+            {native && !noProj && (
               <BranchPicker
                 project={project.id}
                 projectLabel={projectName(project)}
@@ -1349,32 +1485,62 @@ function App({ initial }: { initial: Project }) {
                 <small>
                   {turns.length ? "切换将新建独立对话" : "选择项目"}
                 </small>
-                {projects.map((p) => (
-                  <button
-                    key={p.id}
-                    title={p.path}
-                    onClick={() => switchProject(p)}
-                  >
-                    <Icon name="folder" />
-                    <span className="clip">{projectName(p)}</span>
-                  </button>
-                ))}
-                <button disabled={!native} onClick={pick}>
+                <div className="workspaceList">
+                  {projects
+                    .filter((p) => !isNoProject(p))
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        className={p.id === project.id ? "active" : undefined}
+                        title={p.path}
+                        onClick={() => switchProject(p)}
+                      >
+                        <Icon name="folder" />
+                        <span className="clip">{projectName(p)}</span>
+                      </button>
+                    ))}
+                </div>
+                <div className="menuDivider" role="separator" />
+                <button
+                  disabled={!native}
+                  title="打开本地文件夹"
+                  onClick={pick}
+                >
                   <Icon name="plus" />
-                  打开文件夹
+                  <span className="clip">新项目</span>
                 </button>
+                {noProject && (
+                  <>
+                    <div className="menuDivider" role="separator" />
+                    <button
+                      key={`no-project-${noProject.id}`}
+                      className={noProj ? "active" : undefined}
+                      title="不关联项目目录（仅全局技能）"
+                      onClick={() => switchProject(noProject)}
+                    >
+                      <Icon name="chat" />
+                      <span className="clip">无项目</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
           <div className="box">
             <ComposerInput
               ref={input}
-              placeholder={"给 " + names[agent] + " 发送消息…（输入 @ 引用文件）"}
+              placeholder={
+                noProj
+                  ? "给 " + names[agent] + " 发送消息…（输入 / 调用技能）"
+                  : "给 " + names[agent] + " 发送消息…（输入 @ 引用文件，/ 调用技能）"
+              }
               value={draft}
               projectId={project.id}
               projectPath={project.path}
-              recentFiles={dockState.recentFiles[project.id] ?? []}
+              recentFiles={noProj ? [] : (dockState.recentFiles[project.id] ?? [])}
               native={native}
+              disableMentions={noProj}
+              commands={catalog?.commands}
               onChange={(next) =>
                 patch(active, (c) => ({ ...c, draft: next }))
               }
@@ -1461,7 +1627,7 @@ function App({ initial }: { initial: Project }) {
           </footer>
         </div>
       </main>
-      {native && (
+      {native && !noProj && (
         <DockPanel
           state={dockState}
           setState={setDockState}
@@ -1541,7 +1707,7 @@ function App({ initial }: { initial: Project }) {
                   <div className="searchRow">
                     <span className="clip">{highlight(c.title, search)}</span>
                     <span className="searchMeta clip">
-                      <Icon name="folder" />
+                      <Icon name={c.project.isNoProject ? "chat" : "folder"} />
                       <span className="clip">{projectName(c.project)}</span>
                     </span>
                     <span className="searchTime">
@@ -1576,9 +1742,11 @@ function App({ initial }: { initial: Project }) {
 import logo from "./logo.svg";
 const root = createRoot(document.getElementById("root")!);
 async function start() {
-  const path = isTauri()
-    ? await invoke<string>("initial_folder")
-    : "浏览器预览";
-  root.render(<App initial={{ id: 0, path }} />);
+  const native = isTauri();
+  const path = native ? await invoke<string>("initial_folder") : "浏览器预览";
+  const noProject = native
+    ? await invoke<Project>("no_project_folder").catch(() => null)
+    : null;
+  root.render(<App initial={{ id: 0, path }} noProject={noProject} />);
 }
 start().catch((e) => root.render(<p>{String(e)}</p>));

@@ -287,13 +287,34 @@ pub(super) fn merge_agy_lists(batches: impl IntoIterator<Item = Vec<Value>>) -> 
     merged
 }
 
-fn text_from_content(content: &Value) -> String {
+pub(super) fn text_from_content(content: &Value) -> String {
     match content {
-        Value::Array(arr) => arr
-            .iter()
-            .filter_map(|c| c["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Value::Array(arr) => {
+            let mut skills = Vec::new();
+            let mut texts = Vec::new();
+            for c in arr {
+                if c["type"].as_str() == Some("skill") {
+                    if let Some(name) = c["name"].as_str().filter(|s| !s.is_empty()) {
+                        skills.push(format!("/{name}"));
+                    }
+                } else if let Some(text) = c["text"].as_str() {
+                    texts.push(text.to_owned());
+                }
+            }
+            let body = texts.join("\n");
+            let present: std::collections::HashSet<&str> = body.split_whitespace().collect();
+            let missing: Vec<String> = skills
+                .into_iter()
+                .filter(|token| !present.contains(token.as_str()))
+                .collect();
+            if missing.is_empty() {
+                body
+            } else if body.trim().is_empty() {
+                missing.join(" ")
+            } else {
+                format!("{} {body}", missing.join(" "))
+            }
+        }
         Value::Object(_) => content["text"].as_str().unwrap_or_default().to_owned(),
         Value::String(s) => s.clone(),
         _ => String::new(),

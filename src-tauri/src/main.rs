@@ -23,8 +23,16 @@ struct Session {
 #[derive(Default)]
 struct Store {
     folders: Vec<PathBuf>,
+    no_project_id: Option<usize>,
     sessions: HashMap<(usize, String, String), Session>,
     agy_sources: HashMap<String, String>,
+}
+
+fn ensure_no_project_dir(store: &Store, project: usize, path: &std::path::Path) -> Result<(), String> {
+    if store.no_project_id == Some(project) {
+        std::fs::create_dir_all(path).map_err(|e| format!("无项目目录不可用：{e}"))?;
+    }
+    Ok(())
 }
 
 fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut [Value]) {
@@ -32,6 +40,9 @@ fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut [Value]) {
         if let Some(raw_cwd) = item["cwd"].as_str() {
             let project_id = intern_folder(store, PathBuf::from(raw_cwd));
             item["project"] = json!(project_id);
+            if store.no_project_id == Some(project_id) {
+                item["isNoProject"] = json!(true);
+            }
         }
     }
     if agent == "agy" {
@@ -52,6 +63,15 @@ type Shared = Mutex<Store>;
 #[tauri::command]
 fn initial_folder(state: State<Shared>) -> String {
     state.lock().unwrap().folders[0].display().to_string()
+}
+
+#[tauri::command]
+fn no_project_folder(state: State<Shared>) -> Result<Value, String> {
+    let store = state.lock().unwrap();
+    let id = store.no_project_id.ok_or("无项目目录不可用")?;
+    let path = store.folders.get(id).ok_or("无项目目录不存在")?;
+    std::fs::create_dir_all(path).map_err(|e| format!("无项目目录不可用：{e}"))?;
+    Ok(json!({ "id": id, "path": path, "isNoProject": true }))
 }
 
 fn normalize_path(path: &std::path::Path) -> String {
@@ -221,6 +241,7 @@ async fn load_session(
     let (cwd, app_data_dir) = {
         let store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        ensure_no_project_dir(&store, project, &cwd)?;
         let dir = (agent == "agy")
             .then(|| store.agy_sources.get(&native_id).cloned())
             .flatten();
@@ -301,13 +322,12 @@ async fn models(
     model: Option<String>,
     force: Option<bool>,
 ) -> Result<Value, String> {
-    let cwd = state
-        .lock()
-        .unwrap()
-        .folders
-        .get(project)
-        .ok_or("项目不存在")?
-        .clone();
+    let cwd = {
+        let store = state.lock().unwrap();
+        let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        ensure_no_project_dir(&store, project, &cwd)?;
+        cwd
+    };
     let cwd_key = normalize_path(&cwd);
     cache
         .get(&agent, &cwd, &cwd_key, model, force.unwrap_or(false))
@@ -331,6 +351,7 @@ async fn send(
     let (cwd, mut id, app_data_dir) = {
         let mut store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        ensure_no_project_dir(&store, project, &cwd)?;
         let session = store.sessions.entry(key.clone()).or_default();
         if session.busy {
             return Err("正在生成".into());

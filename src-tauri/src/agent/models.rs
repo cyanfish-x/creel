@@ -21,10 +21,11 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-async fn request(
+async fn request_with_notify(
     input: &mut (impl AsyncWrite + Unpin),
     lines: &mut Lines<impl AsyncBufRead + Unpin>,
     req: Value,
+    on_notify: &mut impl FnMut(&Value),
 ) -> Result<Value> {
     let id = req["id"].clone();
     write(input, req).await?;
@@ -33,6 +34,8 @@ async fn request(
         if msg.get("method").is_some() {
             if msg.get("id").is_some() {
                 write(input, deny(&msg)).await?;
+            } else {
+                on_notify(&msg);
             }
             continue;
         }
@@ -49,12 +52,101 @@ async fn request(
     Err("读取模型时 CLI 已断开".into())
 }
 
+async fn request(
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    req: Value,
+) -> Result<Value> {
+    request_with_notify(input, lines, req, &mut |_| {}).await
+}
+
+pub(super) fn extract_agy_commands(msg: &Value) -> Option<Vec<Value>> {
+    if msg["method"].as_str() != Some("session/update") {
+        return None;
+    }
+    let update = &msg["params"]["update"];
+    if update["sessionUpdate"].as_str() != Some("available_commands_update") {
+        return None;
+    }
+    let items = update["availableCommands"].as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(|item| {
+                let name = item["name"].as_str()?.trim();
+                if name.is_empty() {
+                    return None;
+                }
+                let description = item["description"].as_str().unwrap_or_default();
+                Some(json!({ "name": name, "description": description }))
+            })
+            .collect(),
+    )
+}
+
+pub(super) fn extract_codex_skills(result: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    for entry in result["data"].as_array().into_iter().flatten() {
+        for skill in entry["skills"].as_array().into_iter().flatten() {
+            if skill["enabled"].as_bool() == Some(false) {
+                continue;
+            }
+            let Some(name) = skill["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let iface = &skill["interface"];
+            let description = iface["shortDescription"]
+                .as_str()
+                .or_else(|| skill["shortDescription"].as_str())
+                .or_else(|| skill["description"].as_str())
+                .unwrap_or_default();
+            let mut item = json!({
+                "name": name,
+                "description": description,
+            });
+            if let Some(display_name) = iface["displayName"].as_str().filter(|s| !s.is_empty()) {
+                item["displayName"] = json!(display_name);
+            }
+            if let Some(path) = skill["path"].as_str().filter(|s| !s.is_empty()) {
+                item["path"] = json!(path);
+            }
+            if let Some(scope) = skill["scope"].as_str().filter(|s| !s.is_empty()) {
+                item["scope"] = json!(scope);
+            }
+            out.push(item);
+        }
+    }
+    out
+}
+
 fn option(result: &Value, key: &str) -> Value {
     result["configOptions"]
         .as_array()
         .and_then(|a| a.iter().find(|o| o["id"] == key))
         .cloned()
         .unwrap_or_default()
+}
+
+async fn set_with_id_notify(
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    id: u64,
+    session: &str,
+    key: &str,
+    value: &str,
+    on_notify: &mut impl FnMut(&Value),
+) -> Result<Value> {
+    let result = request_with_notify(
+        input,
+        lines,
+        json!({"id":id,"method":"session/set_config_option","params":{"sessionId":session,"configId":key,"value":value}}),
+        on_notify,
+    )
+    .await?;
+    if option(&result, key)["currentValue"] != value {
+        return Err(format!("CLI 未确认 {key} = {value}"));
+    }
+    Ok(result)
 }
 
 async fn set_with_id(
@@ -65,16 +157,7 @@ async fn set_with_id(
     key: &str,
     value: &str,
 ) -> Result<Value> {
-    let result = request(
-        input,
-        lines,
-        json!({"id":id,"method":"session/set_config_option","params":{"sessionId":session,"configId":key,"value":value}}),
-    )
-    .await?;
-    if option(&result, key)["currentValue"] != value {
-        return Err(format!("CLI 未确认 {key} = {value}"));
-    }
-    Ok(result)
+    set_with_id_notify(input, lines, id, session, key, value, &mut |_| {}).await
 }
 
 async fn set(
@@ -171,7 +254,19 @@ pub(super) async fn query_catalog(
     if agy {
         // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
         // 单次会话内顺带探测全部模型档位，让后续切换模型零进程启动。
-        let result = request(&mut input, &mut lines, session(true, cwd, &None, None)).await?;
+        let mut commands: Option<Vec<Value>> = None;
+        let mut capture_notify = |msg: &Value| {
+            if let Some(list) = extract_agy_commands(msg) {
+                commands = Some(list);
+            }
+        };
+        let result = request_with_notify(
+            &mut input,
+            &mut lines,
+            session(true, cwd, &None, None),
+            &mut capture_notify,
+        )
+        .await?;
         let session_id = result["sessionId"].as_str().map(str::to_owned);
         let m = option(&result, "model");
         let initial_model = m["currentValue"].as_str().map(str::to_owned);
@@ -189,13 +284,43 @@ pub(super) async fn query_catalog(
             if let (Some(sid), Some(target_id)) = (session_id.as_deref(), opt_id) {
                 let req_id = next_id;
                 next_id += 1;
-                if let Ok(sw) = set_with_id(&mut input, &mut lines, req_id, sid, "model", target_id).await {
+                if let Ok(sw) = set_with_id_notify(
+                    &mut input,
+                    &mut lines,
+                    req_id,
+                    sid,
+                    "model",
+                    target_id,
+                    &mut capture_notify,
+                )
+                .await
+                {
                     let (levels, effort) = level_options(&sw);
                     models.push(with_model_levels(opt, levels, &effort));
                     continue;
                 }
             }
             models.push(opt.clone());
+        }
+
+        drop(capture_notify);
+        // available_commands_update 通常在 session/new 后 ~25ms 到达；若遍历结束仍未收到，短等 200ms 兜底。
+        if commands.is_none() {
+            let _ = timeout(Duration::from_millis(200), async {
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if let Ok(msg) = serde_json::from_str::<Value>(&line) {
+                        if msg.get("method").is_some() && msg.get("id").is_some() {
+                            let _ = write(&mut input, deny(&msg)).await;
+                            continue;
+                        }
+                        if let Some(list) = extract_agy_commands(&msg) {
+                            commands = Some(list);
+                            break;
+                        }
+                    }
+                }
+            })
+            .await;
         }
 
         let mut out_model = m["currentValue"].clone();
@@ -233,7 +358,8 @@ pub(super) async fn query_catalog(
             "levels": out_levels,
             "effort": out_effort,
             "modes": approval::agy_modes(),
-            "mode": "ask"
+            "mode": "ask",
+            "commands": commands.unwrap_or_default()
         }))
     } else {
         write(&mut input, json!({"method":"initialized"})).await?;
@@ -268,12 +394,23 @@ pub(super) async fn query_catalog(
             json!({"id":page_id,"method":"config/read","params":{"cwd":cwd}}),
         )
         .await?;
+        let commands = match request(
+            &mut input,
+            &mut lines,
+            json!({"id":page_id + 1,"method":"skills/list","params":{"cwds":[cwd]}}),
+        )
+        .await
+        {
+            Ok(res) => extract_codex_skills(&res),
+            Err(_) => Vec::new(),
+        };
         Ok(json!({
             "models": models,
             "model": config["config"]["model"],
             "effort": config["config"]["model_reasoning_effort"],
             "modes": approval::codex_modes(),
-            "mode": "read-only"
+            "mode": "read-only",
+            "commands": commands
         }))
     }
 }
@@ -339,6 +476,7 @@ fn with_stale(mut catalog: Value, stale: bool) -> Value {
 fn is_entry_stale(agent: &str, entry: &CacheEntry, now: i64) -> bool {
     entry.from_disk
         || now.saturating_sub(entry.fetched_at) >= FRESH_TTL_MS
+        || !entry.catalog["commands"].is_array()
         || (agent == "agy" && !is_agy_fully_probed(&entry.catalog))
 }
 
@@ -367,8 +505,11 @@ impl ModelCache {
         }
         if let Some(entry) = state.entries.get(&agent_key(agent)) {
             if is_valid_catalog(&entry.catalog) {
-                if let Some(selected) = apply_cached_model(&entry.catalog, model) {
-                    // 跨项目复用先返回旧值，同时提示前端后台按当前项目刷新。
+                if let Some(mut selected) = apply_cached_model(&entry.catalog, model) {
+                    // 跨项目复用仅先返回模型列表；剥离 commands 防止项目专属 Skills 跨项目泄漏。
+                    if let Some(obj) = selected.as_object_mut() {
+                        obj.remove("commands");
+                    }
                     return Some(with_stale(selected, true));
                 }
             }
@@ -417,6 +558,35 @@ impl ModelCache {
             .entry(key.to_owned())
             .or_insert_with(|| Arc::new(AsyncMutex::new(())))
             .clone()
+    }
+
+    pub fn filter_allowed_skills(
+        &self,
+        agent: &str,
+        cwd_key: &str,
+        skills: &Value,
+    ) -> Vec<Value> {
+        let Some(requested) = skills.as_array() else {
+            return Vec::new();
+        };
+        let state = self.state.lock().unwrap();
+        let Some(entry) = state.entries.get(&project_key(agent, cwd_key)) else {
+            return Vec::new();
+        };
+        let Some(allowed) = entry.catalog["commands"].as_array() else {
+            return Vec::new();
+        };
+        requested
+            .iter()
+            .filter_map(|req| {
+                let name = req["name"].as_str()?;
+                let path = req["path"].as_str()?;
+                allowed.iter().any(|a| {
+                    a["name"].as_str() == Some(name) && a["path"].as_str() == Some(path)
+                })
+                .then(|| json!({ "name": name, "path": path }))
+            })
+            .collect()
     }
 
     pub async fn get(

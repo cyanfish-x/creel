@@ -233,3 +233,23 @@ test("原生会话合并去重、排序，不作为新对话草稿复用，并�
     draft: "未发送",
   });
 });
+
+test("mergeRemoteSessions 保留远端会话的 isNoProject 标记", () => {
+  const merged = mergeRemoteSessions([], [
+    {
+      agent: "agy",
+      nativeId: "np-1",
+      project: 5,
+      cwd: "C:\\Users\\demo\\AppData\\Roaming\\creel\\no-project",
+      isNoProject: true,
+      title: "无项目闲聊",
+      updatedAt: 500,
+    },
+  ]);
+  expect(merged).toHaveLength(1);
+  expect(merged[0].project).toEqual({
+    id: 5,
+    path: "C:\\Users\\demo\\AppData\\Roaming\\creel\\no-project",
+    isNoProject: true,
+  });
+});

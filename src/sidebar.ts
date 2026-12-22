@@ -22,7 +22,73 @@ export type ReadState = {
 const PREFS_KEY = "creel.listPrefs.v1";
 const READ_KEY = "creel.readState.v1";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+export const SIDEBAR_WIDTH_KEY = "creel.sideWidth.v1";
+export const SIDEBAR_MIN_WIDTH = 200;
+export const SIDEBAR_MAX_WIDTH = 420;
+const SIDEBAR_MAIN_MIN_WIDTH = 360;
+
+export function shortTime(ts?: number, now = Date.now()): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const ref = new Date(now);
+  if (d.toDateString() === ref.toDateString()) {
+    return d.toTimeString().slice(0, 5);
+  }
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+export function formatSessionTime(
+  ts?: number,
+  now = Date.now(),
+  fallback?: string,
+): string {
+  if (ts && ts > 0) {
+    const diff = now - ts;
+    if (diff >= 0 && diff < HOUR_MS) {
+      const mins = Math.floor(diff / 60_000);
+      return mins < 1 ? "刚刚" : `${mins}m`;
+    }
+    return fallback || shortTime(ts, now);
+  }
+  return fallback || "";
+}
+
+export function clampSidebarWidth(
+  width: number,
+  viewportWidth?: number,
+): number {
+  const maxByViewport =
+    viewportWidth && Number.isFinite(viewportWidth)
+      ? Math.max(SIDEBAR_MIN_WIDTH, viewportWidth - SIDEBAR_MAIN_MIN_WIDTH)
+      : SIDEBAR_MAX_WIDTH;
+  const max = Math.min(SIDEBAR_MAX_WIDTH, maxByViewport);
+  if (!Number.isFinite(width)) return SIDEBAR_MIN_WIDTH;
+  return Math.round(Math.min(max, Math.max(SIDEBAR_MIN_WIDTH, width)));
+}
+
+export function loadSidebarWidth(): number | null {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return null;
+    return clampSidebarWidth(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function saveSidebarWidth(width: number | null): void {
+  try {
+    if (width === null) localStorage.removeItem(SIDEBAR_WIDTH_KEY);
+    else localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)));
+  } catch {
+    // 忽略受限环境下的存储写入失败
+  }
+}
 
 export function defaultListPrefs(): ListPrefs {
   return {

@@ -172,6 +172,26 @@ pub async fn run(
     outcome
 }
 
+fn build_user_input(agy: bool, text: &str, choice: &Value) -> Value {
+    if agy {
+        return json!([{"type":"text","text":text}]);
+    }
+    let mut parts: Vec<Value> = Vec::new();
+    if let Some(skills) = choice["skills"].as_array() {
+        for skill in skills {
+            if let (Some(name), Some(path)) = (skill["name"].as_str(), skill["path"].as_str()) {
+                if !name.is_empty() && !path.is_empty() {
+                    parts.push(json!({"type":"skill","name":name,"path":path}));
+                }
+            }
+        }
+    }
+    if parts.is_empty() || !text.trim().is_empty() {
+        parts.push(json!({"type":"text","text":text}));
+    }
+    Value::Array(parts)
+}
+
 async fn exchange(
     name: &str,
     cwd: &Path,
@@ -284,7 +304,7 @@ async fn exchange(
                                 res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"配置超时")??,
                             }
                         }
-                        let part = json!([{"type":"text","text":text}]);
+                        let part = build_user_input(agy, text, choice);
                         let mut req = if agy {
                             json!({"id":3,"method":"session/prompt","params":{"sessionId":id,"prompt":part}})
                         } else {
