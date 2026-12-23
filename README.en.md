@@ -19,9 +19,10 @@
 
 Ask Codex to trace a request through your code while Antigravity looks for gaps in test coverage along the same path. Both chats can run at once. When you switch back, your unfinished follow-up is right where you left it.
 
-- **Find chats by project.** The sidebar groups conversations by working directory. Search for a phrase from your opening message to find a chat.
+- **Find chats by project.** The sidebar groups conversations by working directory with filtering, time sorting, unread indicators, and full-text search across native CLI history.
 - **Switch assistants.** Once a chat is underway, choosing another assistant opens a new chat in the same project. The original chat keeps its context and draft.
 - **Control each reply.** Replies keep streaming when you switch chats. The stop button interrupts only the current reply.
+- **Built-in review tools.** A scoped right-hand dock provides dynamic tabs for Git, a read-only CodeMirror file browser, and safe Markdown/image previews. The composer supports `@` file references and `/` skill commands.
 
 ## Quick start
 
@@ -47,16 +48,16 @@ bun tauri dev
 
 ### 3. Start your first chat
 
-The interface is currently in Chinese. Choose an assistant, then click the project name above the input box and choose 打开文件夹 to select a trusted working directory. Click the model in the lower right to adjust reasoning effort. Click its name again in the panel to switch models. Available levels depend on the model. Changes made during a reply apply to the next turn.
+The interface is currently in Chinese. Click the project name in the top bar and choose 打开文件夹 to select a trusted working directory (project-less chats are also supported). Use the assistant and model picker in the lower right of the composer to switch assistants, models, and reasoning effort. Available levels depend on the model, and changes made during a reply apply to the next turn. Type `@` to reference project files or `/` to run skill commands.
 
 Try asking “How does this project start up? Show me the entry points in the order they run.” Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
 
 > [!IMPORTANT]
-> Sending a message runs the local CLI and may count against your account quota. Creel requests a read-only sandbox for Codex. Antigravity uses your local settings. Creel declines interactive permission requests, but previously authorized tools can still run.
+> Sending a message runs the local CLI and may count against your account quota. Creel defaults to read-only for Codex and ask-for-approval for Antigravity, supports interactive permission prompts, and lets you change permission modes per session or in Settings.
 
 ### Chat history
 
-You can return to any conversation in the sidebar while Creel is running. Stop active replies before quitting. Restarting Creel clears the chat list. The underlying CLIs may retain their own history.
+Creel reads native session lists and read-only history directly from both CLIs so you can browse and resume conversations across restarts, with a local list cache for faster startup and search. Stop active replies before quitting. Open project tabs, layout state, unsent drafts, and default model/effort preferences are not yet persisted across restarts.
 
 ## Development and testing
 
