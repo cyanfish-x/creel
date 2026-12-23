@@ -477,6 +477,17 @@ impl AgyReplay {
                             {
                                 if let (Some(dst), Some(src)) = (existing.as_object_mut(), item.as_object()) {
                                     for (k, v) in src {
+                                        if k == "files" {
+                                            if let Some(src_files) = v.as_array() {
+                                                let dst_files = dst
+                                                    .entry("files")
+                                                    .or_insert_with(|| json!([]));
+                                                if let Some(arr) = dst_files.as_array_mut() {
+                                                    diff::merge_file_arrays(arr, src_files);
+                                                }
+                                            }
+                                            continue;
+                                        }
                                         if !v.is_null() && v.as_str() != Some("") {
                                             dst.insert(k.clone(), v.clone());
                                         }

@@ -1,6 +1,6 @@
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
-import { initialDockState, openFileTab } from "./dock";
+import { initialDockState, openDiffTab, openFileTab } from "./dock";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import {
   MAX_IMAGES_PER_TURN,
@@ -11,7 +11,11 @@ import {
 } from "./attachments";
 import { ImageLightbox } from "./ImageLightbox";
 import { baseName } from "./fs";
-import { normalizeProjectRelPath, splitMentions } from "./fileRef";
+import {
+  normalizeAbsoluteFilePath,
+  normalizeProjectRelPath,
+  splitMentions,
+} from "./fileRef";
 import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
 import { Reply } from "./Reply";
@@ -1381,14 +1385,65 @@ function App({
   const openFilePreview = useCallback(
     (rawPath: string, line?: number) => {
       if (!native) return;
-      const rel = normalizeProjectRelPath(rawPath, project.path);
-      if (!rel) return;
+      const rel = !noProj
+        ? normalizeProjectRelPath(rawPath, project.path)
+        : null;
+      if (rel) {
+        setDockState((prev) =>
+          openFileTab(prev, { projectId: project.id, chatId: active }, rel, line),
+        );
+        setDock(true);
+        return;
+      }
+      const abs = normalizeAbsoluteFilePath(rawPath);
+      if (!abs) return;
       setDockState((prev) =>
-        openFileTab(prev, { projectId: project.id, chatId: active }, rel, line),
+        openFileTab(
+          prev,
+          { projectId: project.id, chatId: active },
+          abs,
+          line,
+          true,
+        ),
       );
       setDock(true);
     },
-    [native, project.id, project.path, active],
+    [native, noProj, project.id, project.path, active],
+  );
+  const openDiffPreview = useCallback(
+    (input: {
+      key: string;
+      path: string;
+      diff: string;
+      additions?: number;
+      deletions?: number;
+      line?: number;
+    }) => {
+      const rel = !noProj
+        ? normalizeProjectRelPath(input.path, project.path)
+        : null;
+      const displayPath =
+        rel ??
+        input.path.replace(/\\/g, "/").replace(/^\/+([a-zA-Z]:\/)/, "$1");
+      if (!displayPath) return;
+      setDockState((prev) =>
+        openDiffTab(
+          prev,
+          { projectId: project.id, chatId: active },
+          {
+            key: input.key,
+            path: displayPath,
+            diff: input.diff,
+            additions: input.additions,
+            deletions: input.deletions,
+            line: input.line,
+            inProject: Boolean(rel && native && !noProj),
+          },
+        ),
+      );
+      setDock(true);
+    },
+    [native, noProj, project.id, project.path, active],
   );
   async function submit() {
     const params = { agent, project: project.id, chat: active };
@@ -2139,7 +2194,8 @@ function App({
                   status={i === turns.length - 1 ? status : ""}
                   onApprove={respondPermission}
                   projectPath={project.path}
-                  onOpenFile={native && !noProj ? openFilePreview : undefined}
+                  onOpenFile={native ? openFilePreview : undefined}
+                  onOpenDiff={openDiffPreview}
                 />
               </section>
             ))}

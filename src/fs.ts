@@ -37,10 +37,10 @@ export type SearchFilesResult = {
 
 export type FsOp =
   | { op: "list_dir"; path: string }
-  | { op: "read_file"; path: string }
-  | { op: "read_image"; path: string }
+  | { op: "read_file"; path: string; external?: boolean }
+  | { op: "read_image"; path: string; external?: boolean }
   | { op: "search_files"; query: string; limit?: number }
-  | { op: "reveal"; path: string };
+  | { op: "reveal"; path: string; external?: boolean };
 
 async function callFs<T>(project: number, request: FsOp): Promise<T> {
   if (!isTauri()) throw new Error("请在 Creel 桌面端浏览文件");
@@ -51,12 +51,20 @@ export function listDir(project: number, path = "") {
   return callFs<ListDirResult>(project, { op: "list_dir", path });
 }
 
-export function readFile(project: number, path: string) {
-  return callFs<ReadFileResult>(project, { op: "read_file", path });
+export function readFile(project: number, path: string, external?: boolean) {
+  return callFs<ReadFileResult>(project, {
+    op: "read_file",
+    path,
+    ...(external ? { external: true } : {}),
+  });
 }
 
-export function readImage(project: number, path: string) {
-  return callFs<ReadImageResult>(project, { op: "read_image", path });
+export function readImage(project: number, path: string, external?: boolean) {
+  return callFs<ReadImageResult>(project, {
+    op: "read_image",
+    path,
+    ...(external ? { external: true } : {}),
+  });
 }
 
 export function searchFiles(project: number, query: string, limit = 50) {
@@ -67,8 +75,12 @@ export function searchFiles(project: number, query: string, limit = 50) {
   });
 }
 
-export function revealFile(project: number, path: string) {
-  return callFs<{ ok: boolean }>(project, { op: "reveal", path });
+export function revealFile(project: number, path: string, external?: boolean) {
+  return callFs<{ ok: boolean }>(project, {
+    op: "reveal",
+    path,
+    ...(external ? { external: true } : {}),
+  });
 }
 
 export function pathSegments(relPath: string): string[] {

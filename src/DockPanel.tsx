@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { GitPanel } from "./GitPanel";
 import { FileTab } from "./FileTab";
+import { DiffTab } from "./DiffTab";
 import { OpenFileDialog } from "./OpenFileDialog";
 import type { Status } from "./git";
 import {
@@ -74,8 +75,8 @@ export function DockPanel({
     }
   }
 
-  function handleOpenFile(relPath: string, line?: number) {
-    setState((prev) => openFileTab(prev, ctx, relPath, line));
+  function handleOpenFile(relPath: string, line?: number, external?: boolean) {
+    setState((prev) => openFileTab(prev, ctx, relPath, line, external));
   }
 
   const gitChangeCount = gitStatus[ctx.projectId]?.files.length ?? 0;
@@ -144,7 +145,13 @@ export function DockPanel({
                 role="tab"
                 aria-selected={isActive}
                 className={isActive ? "dockTab active" : "dockTab"}
-                title={tab.kind === "file" ? tab.payload.path : tab.title}
+                title={
+                  tab.kind === "file"
+                    ? tab.payload.path
+                    : tab.kind === "diff"
+                      ? `${tab.payload.path}（差异）`
+                      : tab.title
+                }
                 onClick={() => setState((prev) => focusTab(prev, ctx, tab.id))}
                 onAuxClick={(e) => {
                   if (e.button === 1) {
@@ -153,10 +160,21 @@ export function DockPanel({
                   }
                 }}
               >
-                <Icon name={tab.kind === "git" ? "git" : "file"} />
+                <Icon
+                  name={
+                    tab.kind === "git"
+                      ? "git"
+                      : tab.kind === "diff"
+                        ? "diff"
+                        : "file"
+                  }
+                />
                 <span className="dockTabTitle">{tab.title}</span>
                 {tab.kind === "git" && gitChangeCount > 0 && (
                   <span className="dockTabBadge">{gitChangeCount}</span>
+                )}
+                {tab.kind === "diff" && (
+                  <span className="dockTabBadge">差异</span>
                 )}
                 <button
                   type="button"
@@ -206,12 +224,19 @@ export function DockPanel({
                   onDraftChange={onGitDraft}
                   close={close}
                 />
+              ) : tab.kind === "diff" ? (
+                <DiffTab
+                  payload={tab.payload}
+                  projectLabel={projectLabel}
+                  onOpenFile={handleOpenFile}
+                />
               ) : (
                 <FileTab
                   active={isActive}
                   projectId={tab.payload.projectId}
                   projectLabel={projectLabel}
                   path={tab.payload.path}
+                  external={tab.payload.external}
                   jumpTo={tab.payload.jumpTo}
                   dark={dark}
                   onOpenFile={handleOpenFile}

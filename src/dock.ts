@@ -1,7 +1,7 @@
 import { baseName } from "./fs";
 
 export type TabScope = "chat" | "project" | "global";
-export type TabKind = "git" | "file";
+export type TabKind = "git" | "file" | "diff";
 
 export type DockContext = {
   projectId: number;
@@ -14,6 +14,17 @@ export type FilePayload = {
   path: string;
   projectId: number;
   jumpTo?: FileJumpTarget;
+  external?: boolean;
+};
+export type DiffPayload = {
+  key: string;
+  path: string;
+  projectId: number;
+  diff: string;
+  additions?: number;
+  deletions?: number;
+  line?: number;
+  inProject?: boolean;
 };
 
 export type DockTab =
@@ -32,6 +43,14 @@ export type DockTab =
       scopeKey: string;
       title: string;
       payload: FilePayload;
+    }
+  | {
+      id: string;
+      kind: "diff";
+      scope: "chat";
+      scopeKey: string;
+      title: string;
+      payload: DiffPayload;
     };
 
 export type TabRegistration = {
@@ -154,8 +173,10 @@ export function openFileTab(
   ctx: DockContext,
   rawPath: string,
   line?: number,
+  external?: boolean,
 ): DockState {
-  const path = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const slashed = rawPath.replace(/\\/g, "/");
+  const path = external ? slashed : slashed.replace(/^\/+/, "");
   if (!path) return state;
   const validLine =
     line != null && Number.isInteger(line) && line > 0 ? line : undefined;
@@ -165,9 +186,10 @@ export function openFileTab(
       t.kind === "file" &&
       t.scopeKey === sKey &&
       t.payload.projectId === ctx.projectId &&
-      t.payload.path === path,
+      t.payload.path === path &&
+      Boolean(t.payload.external) === Boolean(external),
   );
-  const id = existing?.id ?? `file:${ctx.projectId}:${ctx.chatId}:${path}`;
+  const id = existing?.id ?? `file:${ctx.projectId}:${ctx.chatId}:${external ? "ext:" : ""}${path}`;
   const nextJump = (prev?: FileJumpTarget): FileJumpTarget | undefined =>
     validLine ? { line: validLine, seq: (prev?.seq ?? 0) + 1 } : prev;
   const tabs = existing
@@ -196,14 +218,75 @@ export function openFileTab(
             path,
             projectId: ctx.projectId,
             ...(validLine ? { jumpTo: { line: validLine, seq: 1 } } : {}),
+            ...(external ? { external: true } : {}),
           },
         },
       ];
   const prevRecent = state.recentFiles[ctx.projectId] ?? [];
-  const nextRecent = [path, ...prevRecent.filter((p) => p !== path)].slice(
-    0,
-    MAX_RECENT_FILES,
-  );
+  const nextRecent = external
+    ? prevRecent
+    : [path, ...prevRecent.filter((p) => p !== path)].slice(0, MAX_RECENT_FILES);
+  return {
+    ...state,
+    tabs,
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+    recentFiles: { ...state.recentFiles, [ctx.projectId]: nextRecent },
+  };
+}
+
+export function openDiffTab(
+  state: DockState,
+  ctx: DockContext,
+  input: {
+    key: string;
+    path: string;
+    diff: string;
+    additions?: number;
+    deletions?: number;
+    line?: number;
+    inProject?: boolean;
+  },
+): DockState {
+  const path = input.path.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!path) return state;
+  const sKey = scopeKeyFor("chat", ctx);
+  const id = `diff:${ctx.projectId}:${ctx.chatId}:${input.key}`;
+  const payload: DiffPayload = {
+    key: input.key,
+    path,
+    projectId: ctx.projectId,
+    diff: input.diff,
+    ...(input.additions != null ? { additions: input.additions } : {}),
+    ...(input.deletions != null ? { deletions: input.deletions } : {}),
+    ...(input.line != null && input.line > 0 ? { line: input.line } : {}),
+    ...(input.inProject != null ? { inProject: input.inProject } : {}),
+  };
+  const existing = state.tabs.find((t) => t.id === id && t.kind === "diff");
+  const tabs = existing
+    ? state.tabs.map((t) =>
+        t.id === id && t.kind === "diff"
+          ? { ...t, title: baseName(path), payload }
+          : t,
+      )
+    : [
+        ...state.tabs,
+        {
+          id,
+          kind: "diff" as const,
+          scope: "chat" as const,
+          scopeKey: sKey,
+          title: baseName(path),
+          payload,
+        },
+      ];
+  const prevRecent = state.recentFiles[ctx.projectId] ?? [];
+  const nextRecent =
+    input.inProject === false
+      ? prevRecent
+      : [path, ...prevRecent.filter((p) => p !== path)].slice(
+          0,
+          MAX_RECENT_FILES,
+        );
   return {
     ...state,
     tabs,

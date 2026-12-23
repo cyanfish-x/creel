@@ -210,6 +210,7 @@ fn session(agy: bool, cwd: &Path, old: &Option<String>, mode: Option<&str>) -> V
 }
 
 mod approval;
+mod diff;
 pub mod env;
 mod history;
 mod history_cache;
@@ -675,6 +676,16 @@ fn activity(msg: &Value) -> Option<Value> {
         "item/started" | "item/completed" => {
             let start = method == "item/started";
             let kind = item["type"].as_str()?;
+            let status =
+                item["status"]
+                    .as_str()
+                    .unwrap_or(if start { "in_progress" } else { "completed" });
+            let norm_status = if status == "inProgress" {
+                "in_progress"
+            } else {
+                status
+            };
+            let mut files: Vec<Value> = Vec::new();
             let (label, detail) = match kind {
                 "agentMessage" if start => return Some(json!({"boundary":true})),
                 "agentMessage" => {
@@ -688,7 +699,27 @@ fn activity(msg: &Value) -> Option<Value> {
                         .unwrap_or_default()
                         .to_owned(),
                 ),
-                "fileChange" => ("文件变更", item["changes"].to_string()),
+                "fileChange" => {
+                    files = diff::extract_codex_file_changes(&item["changes"]);
+                    let err_detail = if files.is_empty()
+                        || matches!(norm_status, "failed" | "declined")
+                    {
+                        item["error"]
+                            .as_str()
+                            .map(diff::truncate_detail)
+                            .or_else(|| {
+                                if files.is_empty() && !item["changes"].is_null() {
+                                    Some(diff::truncate_detail(&item["changes"].to_string()))
+                                } else {
+                                    None
+                                }
+                            })
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    ("文件变更", err_detail)
+                }
                 "webSearch" => (
                     "网络搜索",
                     item["query"].as_str().unwrap_or_default().to_owned(),
@@ -709,13 +740,11 @@ fn activity(msg: &Value) -> Option<Value> {
                 ),
                 _ => return None,
             };
-            let status =
-                item["status"]
-                    .as_str()
-                    .unwrap_or(if start { "in_progress" } else { "completed" });
-            Some(
-                json!({"activity":{"id":item["id"],"kind":kind,"label":label,"detail":detail,"command":item["command"],"exit":item["exitCode"],"duration":item["durationMs"],"status":if status=="inProgress"{"in_progress"}else{status}}}),
-            )
+            let mut a = json!({"id":item["id"],"kind":kind,"label":label,"detail":detail,"command":item["command"],"exit":item["exitCode"],"duration":item["durationMs"],"status":norm_status});
+            if !files.is_empty() {
+                a["files"] = json!(files);
+            }
+            Some(json!({"activity":a}))
         }
         "session/update" if u["sessionUpdate"] == "agent_thought_chunk" => {
             Some(json!({"phase":"思考中"}))
@@ -726,19 +755,48 @@ fn activity(msg: &Value) -> Option<Value> {
                 Some("tool_call" | "tool_call_update")
             ) =>
         {
-            let detail = u["content"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|c| c["content"]["text"].as_str().or(c["newText"].as_str()))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let detail = if detail.is_empty() && !u["rawOutput"].is_null() {
-                u["rawOutput"].to_string()
+            let files = diff::extract_acp_files(u);
+            let kind_str = u["kind"].as_str().unwrap_or_default();
+            let status_str = u["status"].as_str().unwrap_or_default();
+            let is_file_op =
+                matches!(kind_str, "read" | "edit" | "delete" | "move") || !files.is_empty();
+            let detail = if is_file_op {
+                if matches!(status_str, "failed" | "declined") {
+                    let err_text = u["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|c| c["content"]["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if !err_text.is_empty() {
+                        diff::truncate_detail(&err_text)
+                    } else if !u["rawOutput"].is_null() {
+                        diff::truncate_detail(&u["rawOutput"].to_string())
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                }
             } else {
-                detail
+                let raw = u["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| c["content"]["text"].as_str().or(c["newText"].as_str()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if raw.is_empty() && !u["rawOutput"].is_null() {
+                    u["rawOutput"].to_string()
+                } else {
+                    raw
+                }
             };
             let mut a = json!({"id":u["toolCallId"],"kind":u["kind"],"label":u["title"],"status":u["status"],"detail":detail});
+            if !files.is_empty() {
+                a["files"] = json!(files);
+            }
             if u["sessionUpdate"] == "tool_call" && a["status"].is_null() {
                 a["status"] = json!("pending");
             }

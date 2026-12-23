@@ -19,6 +19,9 @@ describe("fileRef parsing and normalization", () => {
       normalizeProjectRelPath("file:///d:/dev_work/creel/src/main.tsx", root),
     ).toBe("src/main.tsx");
     expect(
+      normalizeProjectRelPath("/d:/dev_work/creel/src/style.css", root),
+    ).toBe("src/style.css");
+    expect(
       normalizeProjectRelPath("file:///D:/dev_work/creel/src/my%20file.ts", root),
     ).toBe("src/my file.ts");
     expect(normalizeProjectRelPath("../outside.ts", root)).toBeNull();

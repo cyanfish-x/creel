@@ -35,9 +35,13 @@ pub enum Request {
     },
     ReadFile {
         path: String,
+        #[serde(default)]
+        external: bool,
     },
     ReadImage {
         path: String,
+        #[serde(default)]
+        external: bool,
     },
     SearchFiles {
         #[serde(default)]
@@ -46,6 +50,8 @@ pub enum Request {
     },
     Reveal {
         path: String,
+        #[serde(default)]
+        external: bool,
     },
 }
 
@@ -133,18 +139,54 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<Value, String> {
     }))
 }
 
+fn normalize_external_path(raw: &str) -> String {
+    let mut s = raw.trim().replace('\\', "/");
+    // 兼容 ACP/file URI 带前导斜杠的 Windows 盘符，如 /d:/foo/bar
+    while s.starts_with('/') && s.len() >= 4 {
+        let bytes = s.as_bytes();
+        if bytes[1].is_ascii_alphabetic() && bytes[2] == b':' && bytes[3] == b'/' {
+            s = s[1..].to_owned();
+            break;
+        }
+        break;
+    }
+    s
+}
+
+fn resolve_absolute(raw: &str) -> Result<PathBuf, String> {
+    let normalized = normalize_external_path(raw);
+    let path = Path::new(&normalized);
+    if !path.is_absolute() {
+        return Err("路径必须是绝对路径".into());
+    }
+    stdfs::canonicalize(path).map_err(|e| format!("路径不存在或无法访问：{e}"))
+}
+
+pub fn read_file_external(raw: &str) -> Result<Value, String> {
+    if raw.trim().is_empty() {
+        return Err("文件路径不能为空".into());
+    }
+    let target = resolve_absolute(raw)?;
+    let display = clean_display_path(&target);
+    read_file_at(&target, &display.replace('\\', "/"))
+}
+
 pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
     if rel.trim().is_empty() {
         return Err("文件路径不能为空".into());
     }
     let (base, target) = resolve_inside(root, rel)?;
-    let meta = stdfs::metadata(&target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
+    read_file_at(&target, &rel_out)
+}
+
+fn read_file_at(target: &Path, rel_out: &str) -> Result<Value, String> {
+    let meta = stdfs::metadata(target).map_err(|e| format!("读取文件信息失败：{e}"))?;
     if !meta.is_file() {
         return Err("目标不是文件".into());
     }
     let size = meta.len();
-    let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
-    let abs_out = clean_display_path(&target);
+    let abs_out = clean_display_path(target);
     if size > MAX_READ_BYTES {
         return Ok(json!({
             "path": rel_out,
@@ -155,7 +197,7 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
             "truncated": true,
         }));
     }
-    let bytes = stdfs::read(&target).map_err(|e| format!("读取文件失败：{e}"))?;
+    let bytes = stdfs::read(target).map_err(|e| format!("读取文件失败：{e}"))?;
     let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
     if bytes[..sniff_len].contains(&0) {
         return Ok(json!({
@@ -225,19 +267,32 @@ pub(crate) fn encode_base64(input: &[u8]) -> String {
     out
 }
 
+pub fn read_image_external(raw: &str) -> Result<Value, String> {
+    if raw.trim().is_empty() {
+        return Err("文件路径不能为空".into());
+    }
+    let target = resolve_absolute(raw)?;
+    let display = clean_display_path(&target);
+    read_image_at(&target, &display.replace('\\', "/"))
+}
+
 pub fn read_image(root: &Path, rel: &str) -> Result<Value, String> {
     if rel.trim().is_empty() {
         return Err("文件路径不能为空".into());
     }
     let (base, target) = resolve_inside(root, rel)?;
-    let meta = stdfs::metadata(&target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
+    read_image_at(&target, &rel_out)
+}
+
+fn read_image_at(target: &Path, rel_out: &str) -> Result<Value, String> {
+    let meta = stdfs::metadata(target).map_err(|e| format!("读取文件信息失败：{e}"))?;
     if !meta.is_file() {
         return Err("目标不是文件".into());
     }
-    let mime = image_mime(&target).ok_or("不支持的图片格式")?;
+    let mime = image_mime(target).ok_or("不支持的图片格式")?;
     let size = meta.len();
-    let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
-    let abs_out = clean_display_path(&target);
+    let abs_out = clean_display_path(target);
     if size > MAX_IMAGE_BYTES {
         return Ok(json!({
             "path": rel_out,
@@ -248,7 +303,7 @@ pub fn read_image(root: &Path, rel: &str) -> Result<Value, String> {
             "truncated": true,
         }));
     }
-    let bytes = stdfs::read(&target).map_err(|e| format!("读取图片失败：{e}"))?;
+    let bytes = stdfs::read(target).map_err(|e| format!("读取图片失败：{e}"))?;
     let encoded = encode_base64(&bytes);
     Ok(json!({
         "path": rel_out,
@@ -342,9 +397,8 @@ pub fn search_files(root: &Path, query: &str, limit: usize) -> Result<Value, Str
     Ok(json!({ "files": files }))
 }
 
-fn reveal(root: &Path, rel: &str) -> Result<Value, String> {
-    let (_, target) = resolve_inside(root, rel)?;
-    let display = clean_display_path(&target);
+fn reveal_at(target: &Path) -> Result<Value, String> {
+    let display = clean_display_path(target);
     #[cfg(windows)]
     {
         std::process::Command::new("explorer")
@@ -361,13 +415,23 @@ fn reveal(root: &Path, rel: &str) -> Result<Value, String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let parent = target.parent().unwrap_or(&target);
+        let parent = target.parent().unwrap_or(target);
         std::process::Command::new("xdg-open")
             .arg(parent)
             .spawn()
             .map_err(|e| format!("打开文件管理器失败：{e}"))?;
     }
     Ok(json!({ "ok": true }))
+}
+
+fn reveal(root: &Path, rel: &str) -> Result<Value, String> {
+    let (_, target) = resolve_inside(root, rel)?;
+    reveal_at(&target)
+}
+
+fn reveal_external(raw: &str) -> Result<Value, String> {
+    let target = resolve_absolute(raw)?;
+    reveal_at(&target)
 }
 
 #[tauri::command]
@@ -381,12 +445,30 @@ pub async fn fs(state: State<'_, Shared>, project: usize, request: Request) -> R
         .clone();
     tokio::task::spawn_blocking(move || match request {
         Request::ListDir { path } => list_dir(&root, &path),
-        Request::ReadFile { path } => read_file(&root, &path),
-        Request::ReadImage { path } => read_image(&root, &path),
+        Request::ReadFile { path, external } => {
+            if external {
+                read_file_external(&path)
+            } else {
+                read_file(&root, &path)
+            }
+        }
+        Request::ReadImage { path, external } => {
+            if external {
+                read_image_external(&path)
+            } else {
+                read_image(&root, &path)
+            }
+        }
         Request::SearchFiles { query, limit } => {
             search_files(&root, &query, limit.unwrap_or(DEFAULT_SEARCH_LIMIT))
         }
-        Request::Reveal { path } => reveal(&root, &path),
+        Request::Reveal { path, external } => {
+            if external {
+                reveal_external(&path)
+            } else {
+                reveal(&root, &path)
+            }
+        }
     })
     .await
     .map_err(|e| format!("文件操作失败：{e}"))?

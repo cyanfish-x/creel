@@ -107,3 +107,24 @@ fn read_image_handles_supported_unsupported_escape_and_size_limit() {
     assert_eq!(huge["truncated"], true);
     assert!(huge["dataUrl"].is_null());
 }
+
+#[test]
+fn read_external_handles_absolute_and_rejects_relative() {
+    let dir = tempdir().unwrap();
+    let txt_path = dir.path().join("outside.mjs");
+    stdfs::write(&txt_path, "console.log('hi');").unwrap();
+
+    let ok = read_file_external(txt_path.to_str().unwrap()).unwrap();
+    assert_eq!(ok["content"], "console.log('hi');");
+    assert_eq!(ok["binary"], false);
+
+    let png_path = dir.path().join("outside.png");
+    let png_bytes: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    stdfs::write(&png_path, png_bytes).unwrap();
+    let img = read_image_external(png_path.to_str().unwrap()).unwrap();
+    assert_eq!(img["mime"], "image/png");
+    assert_eq!(img["truncated"], false);
+
+    let rel_err = read_file_external("relative/path.ts").unwrap_err();
+    assert!(rel_err.contains("绝对路径"));
+}

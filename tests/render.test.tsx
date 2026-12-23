@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Reply, pieces } from "../src/Reply";
+import { DiffTab } from "../src/DiffTab";
 import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
 import { resolveMode, selectModel } from "../src/models";
@@ -287,4 +288,121 @@ test("权限设置页以图标悬停气泡展示说明，高风险权限标记�
   expect(riskyHtml).toContain("可不受限制地访问网络和本机文件");
   expect(riskyHtml).toContain("自动批准所有命令与工具，不受限制");
   expect(riskyHtml).not.toContain("settings-risky-note");
+});
+
+test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联展开全文，失败时保留错误详情", () => {
+  const diffText =
+    "--- a/src/style.css\n+++ b/src/style.css\n@@ -1,2 +1,3 @@\n body {}\n-old\n+new1\n+new2\n";
+  const turn = stream([
+    {
+      activity: {
+        id: "e1",
+        kind: "edit",
+        label: "File /d:/dev_work/creel/src/style.css",
+        status: "in_progress",
+        files: [{ path: "/d:/dev_work/creel/src/style.css", line: 2 }],
+      },
+    },
+    {
+      activity: {
+        id: "e1",
+        kind: "edit",
+        status: "completed",
+        files: [
+          {
+            path: "/d:/dev_work/creel/src/style.css",
+            additions: 2,
+            deletions: 1,
+            diff: diffText,
+          },
+        ],
+      },
+    },
+    {
+      activity: {
+        id: "e2",
+        kind: "fileChange",
+        status: "completed",
+        files: [
+          {
+            path: "src/dock.ts",
+            additions: 5,
+            deletions: 0,
+            diff: "--- a/src/dock.ts\n+++ b/src/dock.ts\n@@ -1,1 +1,2 @@\n a\n+b\n",
+          },
+        ],
+      },
+    },
+    {
+      activity: {
+        id: "r1",
+        kind: "read",
+        status: "completed",
+        files: [{ path: "/d:/dev_work/creel/src/main.tsx", line: 42 }],
+      },
+    },
+    {
+      activity: {
+        id: "e3",
+        kind: "edit",
+        status: "failed",
+        detail: "EACCES: permission denied",
+        files: [{ path: "src/locked.ts" }],
+      },
+    },
+  ]);
+
+  // 合并后应保留首次 line 并补齐 diff 统计
+  const firstAct = turn.blocks?.[0];
+  expect(typeof firstAct !== "string" && firstAct?.files?.[0]?.line).toBe(2);
+  expect(typeof firstAct !== "string" && firstAct?.files?.[0]?.additions).toBe(2);
+
+  const html = renderToStaticMarkup(
+    <Reply
+      turn={turn}
+      projectPath="D:\\dev_work\\creel"
+      onOpenFile={() => {}}
+      onOpenDiff={() => {}}
+    />,
+  );
+  // 连续的 edit + fileChange 合并为 2 项编辑，并展示可点击文件名与 +N -M Diff 按钮
+  expect(html).toContain("2 项编辑");
+  expect(html).toContain('class="fileOpFile"');
+  expect(html).toContain("style.css");
+  expect(html).toContain('class="fileOpDiff"');
+  expect(html).toContain("+2");
+  expect(html).toContain("-1");
+  expect(html).toContain("已读取");
+  expect(html).toContain("main.tsx");
+  // 不应把 diff 正文直接内联在对话流里
+  expect(html).not.toContain("+new2");
+  // 失败项应保留错误详情折叠
+  expect(html).toContain("查看错误详情");
+  expect(html).toContain("EACCES: permission denied");
+
+  // DiffTab 渲染 unified diff、统计与打开文件按钮
+  const diffHtml = renderToStaticMarkup(
+    <DiffTab
+      projectLabel="creel"
+      payload={{
+        key: "e1:0:src/style.css",
+        path: "src/style.css",
+        projectId: 1,
+        diff: diffText,
+        additions: 2,
+        deletions: 1,
+        line: 2,
+        inProject: true,
+      }}
+      onOpenFile={() => {}}
+    />,
+  );
+  expect(diffHtml).toContain('class="dvPatch"');
+  expect(diffHtml).toContain('class="dvLine insert"');
+  expect(diffHtml).toContain('class="dvLine delete"');
+  expect(diffHtml).toContain("src");
+  expect(diffHtml).toContain("style.css");
+  expect(diffHtml).toContain("打开文件");
+  expect(diffHtml).toContain("new2");
+  expect(diffHtml).toContain("@@ -1,2 +1,3 @@");
 });

@@ -1087,3 +1087,149 @@ fn builds_image_inputs_and_preserves_image_only_codex_turns() {
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0]["rawImagePaths"], json!(["C:\\data\\attachments\\abc.png"]));
 }
+
+#[test]
+fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
+    // 1. ACP edit: 多行文件中仅改中间两行，生成紧凑 diff 且 detail 置空
+    let old_lines: Vec<String> = (1..=30).map(|i| format!("line-{i}")).collect();
+    let mut new_lines = old_lines.clone();
+    new_lines[14] = "line-15-updated".into();
+    new_lines.insert(15, "line-15b-added".into());
+    let old_text = old_lines.join("\n");
+    let new_text = new_lines.join("\n");
+
+    let acp_edit = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-1",
+                "kind": "edit",
+                "title": "File /d:/dev_work/creel/src/style.css",
+                "status": "completed",
+                "content": [{
+                    "type": "diff",
+                    "path": "/d:/dev_work/creel/src/style.css",
+                    "oldText": old_text,
+                    "newText": new_text
+                }]
+            }
+        }
+    }))
+    .expect("acp edit should emit activity");
+    let act = &acp_edit["activity"];
+    assert_eq!(act["detail"], "");
+    let files = act["files"].as_array().expect("files array");
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["path"], "/d:/dev_work/creel/src/style.css");
+    assert_eq!(files[0]["additions"], 2);
+    assert_eq!(files[0]["deletions"], 1);
+    assert_eq!(files[0]["line"], 15);
+    let patch = files[0]["diff"].as_str().unwrap();
+    assert!(patch.contains("-line-15\n+line-15-updated\n+line-15b-added\n"));
+    // 紧凑上下文：远离修改点的第 1 行和第 30 行不应出现在 diff 中
+    assert!(!patch.contains("line-1\n"));
+    assert!(!patch.contains("line-30"));
+
+    // 2. ACP read: 仅提取文件位置，不把正文塞进 detail
+    let acp_read = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-2",
+                "kind": "read",
+                "title": "Read /d:/dev_work/creel/src/main.tsx",
+                "status": "completed",
+                "locations": [{"path": "/d:/dev_work/creel/src/main.tsx", "line": 42}],
+                "content": [{"type": "content", "content": {"type": "text", "text": "HUGE FILE CONTENT"}}]
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(acp_read["activity"]["detail"], "");
+    assert_eq!(
+        acp_read["activity"]["files"],
+        json!([{"path": "/d:/dev_work/creel/src/main.tsx", "line": 42}])
+    );
+
+    // 3. ACP edit 失败时保留错误 detail
+    let acp_fail = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-3",
+                "kind": "edit",
+                "title": "File /d:/dev_work/creel/src/style.css",
+                "status": "failed",
+                "content": [{"type": "content", "content": {"type": "text", "text": "permission denied"}}]
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(acp_fail["activity"]["detail"], "permission denied");
+    assert_eq!(
+        acp_fail["activity"]["files"],
+        json!([{"path": "/d:/dev_work/creel/src/style.css"}])
+    );
+
+    // 4. Codex fileChange: 解析 changes 里的 unified diff 并清空原始 JSON detail
+    let codex_edit = activity(&json!({
+        "method": "item/completed",
+        "params": {
+            "item": {
+                "id": "fc-1",
+                "type": "fileChange",
+                "status": "completed",
+                "changes": [{
+                    "path": "src/dock.ts",
+                    "kind": "update",
+                    "diff": "@@ -10,3 +10,4 @@\n ctx\n-old\n+new1\n+new2\n end\n"
+                }]
+            }
+        }
+    }))
+    .unwrap();
+    let cact = &codex_edit["activity"];
+    assert_eq!(cact["detail"], "");
+    assert_eq!(cact["files"][0]["path"], "src/dock.ts");
+    assert_eq!(cact["files"][0]["additions"], 2);
+    assert_eq!(cact["files"][0]["deletions"], 1);
+    assert_eq!(cact["files"][0]["line"], 11);
+    assert!(cact["files"][0]["diff"].as_str().unwrap().contains("--- a/src/dock.ts"));
+
+    // 5. AgyReplay 合并同一 toolCallId 的 tool_call (locations) 与 tool_call_update (diff)
+    let mut replay = history::AgyReplay::new();
+    replay.push(&json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "改样式"}
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-merge",
+        "kind": "edit",
+        "title": "File /d:/dev_work/creel/src/style.css",
+        "locations": [{"path": "/d:/dev_work/creel/src/style.css", "line": 8}]
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tc-merge",
+        "kind": "edit",
+        "status": "completed",
+        "content": [{
+            "type": "diff",
+            "path": "/d:/dev_work/creel/src/style.css",
+            "oldText": "a\nb\n",
+            "newText": "a\nc\n"
+        }]
+    }));
+    let loaded = replay.finish(&json!({}));
+    let blocks = loaded["turns"][0]["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["files"][0]["path"], "/d:/dev_work/creel/src/style.css");
+    assert_eq!(blocks[0]["files"][0]["line"], 8);
+    assert_eq!(blocks[0]["files"][0]["additions"], 1);
+    assert_eq!(blocks[0]["files"][0]["deletions"], 1);
+    assert!(blocks[0]["files"][0]["diff"].as_str().unwrap().contains("+c\n"));
+}

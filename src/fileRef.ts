@@ -54,6 +54,33 @@ function hasParentEscape(rel: string): boolean {
 }
 
 /**
+ * 将 file:// URI 或带前导斜杠的 Windows 绝对路径归一化为标准 POSIX 绝对路径。
+ * 不是本地绝对路径时返回 null。
+ */
+export function normalizeAbsoluteFilePath(raw: string): string | null {
+  let cleaned = raw.trim().replace(/^["']|["']$/g, "");
+  if (!cleaned) return null;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned)) {
+    if (cleaned.toLowerCase().startsWith("file://")) {
+      cleaned = safeDecode(cleaned.replace(/^file:\/+/i, ""));
+      if (!/^[a-zA-Z]:\//.test(cleaned)) {
+        cleaned = "/" + cleaned;
+      }
+    } else if (!isWindowsAbs(toPosixSlashes(cleaned))) {
+      return null;
+    }
+  }
+  const normalized = toPosixSlashes(cleaned).replace(
+    /^\/+([a-zA-Z]:\/)/,
+    "$1",
+  );
+  if (isWindowsAbs(normalized) || normalized.startsWith("/")) {
+    return normalized;
+  }
+  return null;
+}
+
+/**
  * 将相对路径、项目内绝对路径或 file:// URI 归一化为项目内 POSIX 相对路径。
  * 无法映射到当前项目内时返回 null。
  */
@@ -77,7 +104,10 @@ export function normalizeProjectRelPath(
     }
   }
 
-  let normalized = toPosixSlashes(cleaned);
+  let normalized = toPosixSlashes(cleaned).replace(
+    /^\/+([a-zA-Z]:\/)/,
+    "$1",
+  );
 
   if (projectPath) {
     const rootNorm = toPosixSlashes(projectPath).replace(/\/+$/, "");

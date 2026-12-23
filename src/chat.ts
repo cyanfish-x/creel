@@ -21,6 +21,13 @@ export type ApprovalResolved = {
   outcome: string;
   label: string;
 };
+export type ActivityFile = {
+  path: string;
+  line?: number;
+  additions?: number;
+  deletions?: number;
+  diff?: string;
+};
 export type Activity = {
   id?: string;
   kind?: string;
@@ -33,6 +40,7 @@ export type Activity = {
   detail?: string;
   status?: string;
   approval?: Approval;
+  files?: ActivityFile[];
 };
 import type { ChatImage } from "./attachments";
 export type Turn = {
@@ -193,6 +201,27 @@ export function running(b: Activity) {
   return b.status === "in_progress" || b.status === "pending";
 }
 
+function mergeActivityFiles(
+  prev?: ActivityFile[],
+  incoming?: ActivityFile[],
+): ActivityFile[] | undefined {
+  if (!incoming?.length) return prev;
+  const out: ActivityFile[] = prev ? prev.map((f) => ({ ...f })) : [];
+  for (const item of incoming) {
+    if (!item.path) continue;
+    const existing = out.find((f) => f.path === item.path);
+    if (!existing) {
+      out.push({ ...item });
+      continue;
+    }
+    if (item.line != null && existing.line == null) existing.line = item.line;
+    if (item.additions != null) existing.additions = item.additions;
+    if (item.deletions != null) existing.deletions = item.deletions;
+    if (item.diff) existing.diff = item.diff;
+  }
+  return out;
+}
+
 export function receive(
   chats: Chat[],
   id: string,
@@ -290,10 +319,12 @@ export function receive(
       ? blocks.findIndex((b) => typeof b !== "string" && b.id === item.id)
       : -1;
     const prev = i < 0 ? {} : (blocks[i] as Activity);
-    const next = { ...prev };
+    const next: Activity = { ...prev };
     for (const [k, v] of Object.entries(item))
-      if (v != null && v !== "" && k !== "append")
+      if (v != null && v !== "" && k !== "append" && k !== "files")
         Object.assign(next, { [k]: v });
+    const mergedFiles = mergeActivityFiles(prev.files, item.files);
+    if (mergedFiles) next.files = mergedFiles;
     const detail = item.append
       ? (prev.detail ?? "") + item.append
       : next.detail;

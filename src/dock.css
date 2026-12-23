@@ -105,6 +105,8 @@
   background: var(--soft);
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
+  flex: none;
 }
 .dockTab.active .dockTabBadge {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -751,4 +753,167 @@
 }
 .fvTreeRow.active svg {
   color: var(--accent);
+}
+
+/* 右侧差异对比标签页 */
+.dvActions {
+  gap: 6px;
+}
+
+.dvStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 12px/1 Consolas, monospace;
+  padding: 0 2px;
+}
+
+.dvAdd {
+  color: #168356;
+}
+
+.dvDel {
+  color: #cf4646;
+}
+
+.dark .dvAdd {
+  color: #4ade80;
+}
+
+.dark .dvDel {
+  color: #f87171;
+}
+
+.dvOpenBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1;
+}
+.dvOpenBtn svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.dvOpenBtn:hover {
+  background: var(--soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.dvBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.dvRaw {
+  margin: 0;
+  padding: 12px 14px;
+  font: 12.5px/1.6 Consolas, monospace;
+  white-space: pre;
+  color: var(--ink);
+}
+
+.dvPatch {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+  font: 12.5px/1.65 Consolas, "Cascadia Mono", monospace;
+  min-width: max-content;
+}
+
+.dvHunk {
+  display: flex;
+  flex-direction: column;
+}
+
+.dvHunk + .dvHunk {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.dvHunkHead {
+  padding: 4px 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+.dvLine {
+  display: flex;
+  align-items: stretch;
+  min-width: max-content;
+  padding-right: 14px;
+  white-space: pre;
+}
+
+.dvLine.insert {
+  background: #e6f5ef;
+}
+.dvLine.delete {
+  background: #fbeceb;
+}
+.dark .dvLine.insert {
+  background: #17362b;
+}
+.dark .dvLine.delete {
+  background: #42252d;
+}
+
+.dvGutter {
+  width: 42px;
+  flex: none;
+  text-align: right;
+  padding: 0 6px 0 4px;
+  color: var(--muted);
+  opacity: 0.72;
+  user-select: none;
+  font-size: 11.5px;
+}
+
+.dvGutterBtn {
+  border-radius: 0;
+  justify-content: flex-end;
+  cursor: pointer;
+}
+.dvGutterBtn:hover {
+  opacity: 1;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.dvSign {
+  width: 18px;
+  flex: none;
+  text-align: center;
+  user-select: none;
+  color: var(--muted);
+}
+.dvLine.insert .dvSign {
+  color: #168356;
+}
+.dvLine.delete .dvSign {
+  color: #cf4646;
+}
+.dark .dvLine.insert .dvSign {
+  color: #4ade80;
+}
+.dark .dvLine.delete .dvSign {
+  color: #f87171;
+}
+
+.dvCode {
+  flex: 1;
+  white-space: pre;
+  color: var(--ink);
 }

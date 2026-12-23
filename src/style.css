@@ -1662,9 +1662,104 @@ button:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.group details {
+.group details,
+.group .fileOp {
   padding-left: 18px;
   border-left: 1px solid var(--line);
+}
+.fileOp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0;
+}
+.fileOpRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fileOpRow.error {
+  color: #cc6e44;
+}
+.fileOpVerb {
+  flex: none;
+  margin-right: 2px;
+}
+.fileOpFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+  background: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.fileOpFile svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted);
+}
+button.fileOpFile:hover {
+  background: var(--soft);
+  color: var(--accent);
+}
+button.fileOpFile:hover svg {
+  color: var(--accent);
+}
+.fileOpFile.static {
+  cursor: default;
+  color: var(--muted);
+}
+.fileOpDiff {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font: 600 12px/1.45 Consolas, "Cascadia Mono", monospace;
+  background: transparent;
+  transition: background 0.14s ease;
+}
+button.fileOpDiff:hover {
+  background: var(--soft);
+}
+.fileOpDiff.static {
+  cursor: default;
+}
+.fileOpAdd {
+  color: #168356;
+}
+.fileOpDel {
+  color: #cf4646;
+}
+.dark .fileOpAdd {
+  color: #4ade80;
+}
+.dark .fileOpDel {
+  color: #f87171;
+}
+.fileOpState {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.fileOpRow.error .fileOpState {
+  color: #cc6e44;
+}
+.fileOpErr {
+  margin-top: 2px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, #cc6e44 45%, var(--line));
 }
 article {
   scrollbar-gutter: stable;

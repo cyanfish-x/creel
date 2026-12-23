@@ -28,6 +28,7 @@ type Props = {
   projectId: number;
   projectLabel: string;
   path: string;
+  external?: boolean;
   jumpTo?: FileJumpTarget;
   dark: boolean;
   onOpenFile: (relPath: string, line?: number) => void;
@@ -38,6 +39,7 @@ export function FileTab({
   projectId,
   projectLabel,
   path,
+  external = false,
   jumpTo,
   dark,
   onOpenFile,
@@ -135,22 +137,22 @@ export function FileTab({
     setImageDim(null);
     try {
       if (isBitmap) {
-        const img = await readImage(projectId, path);
+        const img = await readImage(projectId, path, external);
         if (seqRef.current === id) {
           setData(null);
           setImageData(img);
         }
       } else if (isSvg) {
         const [res, img] = await Promise.all([
-          readFile(projectId, path),
-          readImage(projectId, path).catch(() => null),
+          readFile(projectId, path, external),
+          readImage(projectId, path, external).catch(() => null),
         ]);
         if (seqRef.current === id) {
           setData(res);
           setImageData(img);
         }
       } else {
-        const res = await readFile(projectId, path);
+        const res = await readFile(projectId, path, external);
         if (seqRef.current === id) {
           setData(res);
           setImageData(null);
@@ -286,7 +288,7 @@ export function FileTab({
   async function reveal() {
     setMenuOpen(false);
     try {
-      await revealFile(projectId, path);
+      await revealFile(projectId, path, external);
     } catch (e) {
       setNotice(String(e));
     }
@@ -376,10 +378,10 @@ export function FileTab({
     <div className="fvRoot">
       <div className="fvBar">
         <div className="fvCrumb clip" title={absPathTitle}>
-          <span className="fvSeg muted">{projectLabel}</span>
+          {!external && <span className="fvSeg muted">{projectLabel}</span>}
           {segments.map((seg, idx) => (
             <span className="fvSeg" key={`${idx}-${seg}`}>
-              <span className="fvSep">/</span>
+              {(!external || idx > 0) && <span className="fvSep">/</span>}
               <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
                 {seg}
               </span>
@@ -454,15 +456,17 @@ export function FileTab({
           >
             <Icon name="refresh" />
           </button>
-          <button
-            className={treeOpen ? "fvIconBtn active" : "fvIconBtn"}
-            title={treeOpen ? "隐藏文件树" : "显示文件树"}
-            aria-label={treeOpen ? "隐藏文件树" : "显示文件树"}
-            aria-pressed={treeOpen}
-            onClick={() => setTreeOpen((v) => !v)}
-          >
-            <Icon name="list" />
-          </button>
+          {!external && (
+            <button
+              className={treeOpen ? "fvIconBtn active" : "fvIconBtn"}
+              title={treeOpen ? "隐藏文件树" : "显示文件树"}
+              aria-label={treeOpen ? "隐藏文件树" : "显示文件树"}
+              aria-pressed={treeOpen}
+              onClick={() => setTreeOpen((v) => !v)}
+            >
+              <Icon name="list" />
+            </button>
+          )}
         </div>
       </div>
 

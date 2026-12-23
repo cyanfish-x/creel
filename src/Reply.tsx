@@ -11,12 +11,32 @@ import {
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import remend from "remend";
-import { running, type Activity, type Approval, type Turn } from "./chat";
+import {
+  running,
+  type Activity,
+  type ActivityFile,
+  type Approval,
+  type Turn,
+} from "./chat";
 import { baseName } from "./fs";
-import { resolveInlineFileRef, splitMentions } from "./fileRef";
+import {
+  normalizeAbsoluteFilePath,
+  normalizeProjectRelPath,
+  parseFileRef,
+  resolveInlineFileRef,
+  splitMentions,
+} from "./fileRef";
 import { Icon } from "./Icon";
 
 type OpenFileFn = (path: string, line?: number) => void;
+export type OpenDiffFn = (input: {
+  key: string;
+  path: string;
+  diff: string;
+  additions?: number;
+  deletions?: number;
+  line?: number;
+}) => void;
 
 const InPreContext = createContext(false);
 
@@ -246,11 +266,204 @@ function Clock({ start, end }: { start: number; end?: number }) {
   }, [end]);
   return <span>{elapsed((end ?? now) - start)}</span>;
 }
-const Operation = memo(function Operation({ item }: { item: Activity }) {
+const FILE_OP_KINDS = new Set(["read", "edit", "fileChange", "delete", "move"]);
+
+function groupKind(kind?: string): string | undefined {
+  return kind === "fileChange" ? "edit" : kind;
+}
+
+function fileOpVerb(kind?: string, active?: boolean): string {
+  switch (kind) {
+    case "read":
+      return active ? "正在读取" : "已读取";
+    case "edit":
+    case "fileChange":
+      return active ? "正在编辑" : "已编辑";
+    case "delete":
+      return active ? "正在删除" : "已删除";
+    case "move":
+      return active ? "正在移动" : "已移动";
+    default:
+      return active ? "正在处理" : "已编辑";
+  }
+}
+
+function fallbackFileFromLabel(
+  label?: string,
+  projectPath?: string,
+): ActivityFile | null {
+  if (!label) return null;
+  const cleaned = label
+    .trim()
+    .replace(
+      /^(?:file|read|reading|edit|edited|editing|write|wrote|writing|update|updated|create|created|delete|deleted|view|viewed|analyze|analyzed|modify|modified|patch|open|读取|编辑|修改|写入|新建|删除|查看)[\s:：]+/i,
+      "",
+    )
+    .trim();
+  if (!cleaned) return null;
+  const ref = parseFileRef(cleaned, projectPath);
+  if (ref) return { path: ref.path, ...(ref.line ? { line: ref.line } : {}) };
+  if (/[\\/]/.test(cleaned)) return { path: cleaned };
+  return null;
+}
+
+function resolveActivityFiles(
+  item: Activity,
+  projectPath?: string,
+): ActivityFile[] {
+  if (item.files?.length) return item.files;
+  if (item.kind && FILE_OP_KINDS.has(item.kind)) {
+    const fb = fallbackFileFromLabel(item.label, projectPath);
+    if (fb) return [fb];
+  }
+  return [];
+}
+
+function activityIcon(kind?: string): string {
+  if (kind && FILE_OP_KINDS.has(kind)) return "file";
+  if (kind === "search" || kind === "webSearch") return "search";
+  return "term";
+}
+
+const FileOperation = memo(function FileOperation({
+  item,
+  files,
+  fallbackKey,
+  projectPath,
+  onOpenFile,
+  onOpenDiff,
+}: {
+  item: Activity;
+  files: ActivityFile[];
+  fallbackKey: string;
+  projectPath?: string;
+  onOpenFile?: OpenFileFn;
+  onOpenDiff?: OpenDiffFn;
+}) {
+  const isRunning = running(item);
+  const isFailed = item.status === "failed" || item.status === "declined";
+  const verb = fileOpVerb(item.kind, isRunning);
+  const statusLabel =
+    item.status && item.status !== "completed"
+      ? (states[item.status] ?? item.status)
+      : "";
+
+  return (
+    <div className="fileOp">
+      {files.map((file, idx) => {
+        const rel = normalizeProjectRelPath(file.path, projectPath);
+        const abs = !rel ? normalizeAbsoluteFilePath(file.path) : null;
+        const targetPath = rel ?? abs;
+        const displayPath = rel ?? abs ?? file.path.replace(/\\/g, "/");
+        const displayName = baseName(displayPath) || displayPath;
+        const canOpenFile = Boolean(
+          targetPath && onOpenFile && item.kind !== "delete",
+        );
+        const hasDiffText = Boolean(file.diff && file.diff.trim());
+        const hasCounts = file.additions != null || file.deletions != null;
+        const canOpenDiff = Boolean(hasDiffText && onOpenDiff);
+
+        return (
+          <div
+            key={`${file.path}:${idx}`}
+            className={`fileOpRow${isFailed ? " error" : ""}`}
+          >
+            <span className="fileOpVerb">{verb}</span>
+            {canOpenFile && targetPath ? (
+              <button
+                type="button"
+                className="fileOpFile"
+                title={`${displayPath}${file.line ? `:${file.line}` : ""}（点击打开最新文件）`}
+                onClick={() => onOpenFile?.(targetPath, file.line)}
+              >
+                <Icon name="file" />
+                <span className="clip">{displayName}</span>
+              </button>
+            ) : (
+              <span className="fileOpFile static" title={displayPath}>
+                <Icon name="file" />
+                <span className="clip">{displayName}</span>
+              </span>
+            )}
+            {canOpenDiff ? (
+              <button
+                type="button"
+                className="fileOpDiff"
+                title="查看差异"
+                aria-label={`查看 ${displayName} 差异（+${file.additions ?? 0} -${file.deletions ?? 0}）`}
+                onClick={() =>
+                  onOpenDiff?.({
+                    key: `${item.id ?? fallbackKey}:${idx}:${file.path}`,
+                    path: file.path,
+                    diff: file.diff!,
+                    additions: file.additions,
+                    deletions: file.deletions,
+                    line: file.line,
+                  })
+                }
+              >
+                <span className="fileOpAdd">+{file.additions ?? 0}</span>
+                <span className="fileOpDel">-{file.deletions ?? 0}</span>
+              </button>
+            ) : hasCounts ? (
+              <span className="fileOpDiff static" aria-label="增删行数">
+                <span className="fileOpAdd">+{file.additions ?? 0}</span>
+                <span className="fileOpDel">-{file.deletions ?? 0}</span>
+              </span>
+            ) : null}
+            {idx === 0 && statusLabel && (
+              <span className="fileOpState">{statusLabel}</span>
+            )}
+            {idx === 0 && isRunning && item.start != null && (
+              <Clock start={item.start} />
+            )}
+          </div>
+        );
+      })}
+      {isFailed && item.detail && (
+        <details className="fileOpErr">
+          <summary className="error">
+            <Icon name="alert" />
+            <span>查看错误详情</span>
+            <Icon name="right" />
+          </summary>
+          <pre>{item.detail}</pre>
+        </details>
+      )}
+    </div>
+  );
+});
+
+const Operation = memo(function Operation({
+  item,
+  fallbackKey,
+  projectPath,
+  onOpenFile,
+  onOpenDiff,
+}: {
+  item: Activity;
+  fallbackKey: string;
+  projectPath?: string;
+  onOpenFile?: OpenFileFn;
+  onOpenDiff?: OpenDiffFn;
+}) {
+  const files = resolveActivityFiles(item, projectPath);
+  if (files.length > 0) {
+    return (
+      <FileOperation
+        item={item}
+        files={files}
+        fallbackKey={fallbackKey}
+        projectPath={projectPath}
+        onOpenFile={onOpenFile}
+        onOpenDiff={onOpenDiff}
+      />
+    );
+  }
   return (
     <details>
       <summary className={item.status === "failed" ? "error" : ""}>
-        <Icon name="term" />
+        <Icon name={activityIcon(item.kind)} />
         <span className="clip" title={item.label}>
           {item.label || "工具调用"}
         </span>
@@ -335,12 +548,14 @@ function timeline(blocks: (string | Activity)[]) {
       continue;
     }
     const last = groups.at(-1);
+    const kind = groupKind(b.kind);
+    const lastKind = Array.isArray(last) ? groupKind(last[0].kind) : undefined;
     if (
       Array.isArray(last) &&
-      b.kind &&
-      last[0].kind === b.kind &&
+      kind &&
+      lastKind === kind &&
       (last[0].label === b.label ||
-        ["commandExecution", "read", "search", "edit"].includes(b.kind))
+        ["commandExecution", "read", "search", "edit"].includes(kind))
     )
       last.push(b);
     else groups.push([b]);
@@ -419,12 +634,14 @@ export const Reply = memo(function Reply({
   onApprove,
   projectPath,
   onOpenFile,
+  onOpenDiff,
 }: {
   turn: Turn;
   status?: string;
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
+  onOpenDiff?: OpenDiffFn;
 }) {
   const groups = timeline(turn.blocks ?? [turn.reply]);
   const [copied, setCopied] = useState("");
@@ -459,16 +676,24 @@ export const Reply = memo(function Reply({
                 onApprove={onApprove}
               />
             ) : (
-              <Operation key={i} item={g[0]} />
+              <Operation
+                key={i}
+                item={g[0]}
+                fallbackKey={`g${i}`}
+                projectPath={projectPath}
+                onOpenFile={onOpenFile}
+                onOpenDiff={onOpenDiff}
+              />
             );
           const count = g.filter(running).length;
           const failed = g.filter(
             (b) => b.status === "failed" || b.status === "declined",
           ).length;
+          const gk = groupKind(g[0].kind);
           return (
             <details key={i} className="group">
               <summary>
-                <Icon name="term" />
+                <Icon name={activityIcon(gk)} />
                 {g.length} 项
                 {(
                   {
@@ -477,7 +702,7 @@ export const Reply = memo(function Reply({
                     search: "搜索",
                     edit: "编辑",
                   } as Record<string, string>
-                )[g[0].kind!] ??
+                )[gk!] ??
                   g[0].label ??
                   "操作"}
                 {count > 0 && <span>{count} 项进行中</span>}
@@ -487,7 +712,14 @@ export const Reply = memo(function Reply({
                 <Icon name="right" />
               </summary>
               {g.map((item, j) => (
-                <Operation key={j} item={item} />
+                <Operation
+                  key={j}
+                  item={item}
+                  fallbackKey={`g${i}-${j}`}
+                  projectPath={projectPath}
+                  onOpenFile={onOpenFile}
+                  onOpenDiff={onOpenDiff}
+                />
               ))}
             </details>
           );

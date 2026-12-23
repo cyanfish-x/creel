@@ -16,6 +16,7 @@ const paths: Record<string, string> = {
   up: "M12 20V4m-7 7 7-7 7 7",
   screen: "M2 4h20v13H2zM12 17v4m-5 0h10",
   file: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6",
+  diff: "M12 4v16M5 9h4M7 7v4M15 15h4M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1Z",
   term: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
   check: "M4 12l5 5L20 6",
   copy: "M9 9h12v12H9zM15 6V3H3v12h3",
