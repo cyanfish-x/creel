@@ -1,7 +1,9 @@
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    env,
+    env as std_env,
+    ffi::OsStr,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -15,29 +17,162 @@ use tokio::{
 
 type Result<T> = std::result::Result<T, String>;
 
-fn executable(name: &str) -> Result<PathBuf> {
-    let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CliSource {
+    Auto,
+    Manual,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedCli {
+    pub path: PathBuf,
+    pub source: CliSource,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResolveError {
+    InvalidPath {
+        path: Option<String>,
+        message: String,
+    },
+    NotFound {
+        message: String,
+    },
+}
+
+impl ResolveError {
+    pub fn message(&self) -> &str {
+        match self {
+            ResolveError::InvalidPath { message, .. } | ResolveError::NotFound { message } => {
+                message
+            }
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+const CODEX_NPM_VENDOR_PARTS: &[&str] = &[
+    "node_modules",
+    "@openai",
+    "codex",
+    "node_modules",
+    "@openai",
+    "codex-win32-x64",
+    "vendor",
+    "x86_64-pc-windows-msvc",
+    "bin",
+    "codex.exe",
+];
+
+#[cfg(any(windows, test))]
+fn codex_npm_vendor_path(base: &Path) -> PathBuf {
+    let mut path = base.to_path_buf();
+    for part in CODEX_NPM_VENDOR_PARTS {
+        path.push(part);
+    }
+    path
+}
+
+fn is_windows_script_ext(ext: &str) -> bool {
+    matches!(ext.to_ascii_lowercase().as_str(), "cmd" | "bat" | "ps1")
+}
+
+/// 校验用户手动选择的可执行文件；在 Windows 上尝试将 npm `codex.cmd` 映射为真实 vendor `codex.exe`。
+pub fn resolve_manual_selection(name: &str, selected: &Path) -> Result<PathBuf> {
+    if !matches!(name, "codex" | "agy") {
+        return Err("未知助手".into());
+    }
+    if !selected.is_file() {
+        return Err(format!("所选文件不存在或不可用：{}", selected.display()));
+    }
+    if let Some(ext) = selected.extension().and_then(OsStr::to_str) {
+        if is_windows_script_ext(ext) {
+            if name == "codex" && ext.eq_ignore_ascii_case("cmd") {
+                if let Some(parent) = selected.parent() {
+                    let mapped = codex_npm_vendor_path(parent);
+                    if mapped.is_file() {
+                        return Ok(mapped);
+                    }
+                }
+            }
+            return Err(format!(
+                "不支持直接执行脚本文件（.{ext}），请选择真实的 .exe 可执行文件"
+            ));
+        }
+    }
+    Ok(selected.to_path_buf())
+}
+
+pub fn resolve_executable_with(
+    name: &str,
+    manual_path: Option<&str>,
+    path_var: Option<&OsStr>,
+    local_app_data: Option<&OsStr>,
+) -> std::result::Result<ResolvedCli, ResolveError> {
+    if let Some(raw) = manual_path.map(str::trim).filter(|s| !s.is_empty()) {
+        let candidate = Path::new(raw);
+        return resolve_manual_selection(name, candidate)
+            .map(|path| ResolvedCli {
+                path,
+                source: CliSource::Manual,
+            })
+            .map_err(|message| ResolveError::InvalidPath {
+                path: Some(raw.to_owned()),
+                message,
+            });
+    }
+
+    let mut dirs: Vec<_> = std_env::split_paths(path_var.unwrap_or_default())
         .filter(|p| p.is_absolute())
         .collect();
     if name == "agy" {
-        if let Some(root) = env::var_os("LOCALAPPDATA") {
-            dirs.push(PathBuf::from(root).join("agy/bin"));
+        if let Some(root) = local_app_data {
+            dirs.push(PathBuf::from(root).join("agy").join("bin"));
         }
     }
     for dir in dirs {
         #[cfg(all(windows, target_arch = "x86_64"))]
         if name == "codex" {
-            let npm=dir.join("node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe");
+            let npm = codex_npm_vendor_path(&dir);
             if npm.is_file() {
-                return Ok(npm);
+                return Ok(ResolvedCli {
+                    path: npm,
+                    source: CliSource::Auto,
+                });
             }
         }
-        let path = dir.join(format!("{name}{}", env::consts::EXE_SUFFIX));
+        let path = dir.join(format!("{name}{}", std_env::consts::EXE_SUFFIX));
         if path.is_file() {
-            return Ok(path);
+            return Ok(ResolvedCli {
+                path,
+                source: CliSource::Auto,
+            });
         }
     }
-    Err(format!("找不到 {name}，请检查 CLI 安装路径"))
+    Err(ResolveError::NotFound {
+        message: format!("找不到 {name}，请检查 CLI 安装路径"),
+    })
+}
+
+pub fn resolve_executable(
+    name: &str,
+    manual_path: Option<&str>,
+) -> std::result::Result<ResolvedCli, ResolveError> {
+    let path_var = std_env::var_os("PATH");
+    let local_app_data = std_env::var_os("LOCALAPPDATA");
+    resolve_executable_with(
+        name,
+        manual_path,
+        path_var.as_deref(),
+        local_app_data.as_deref(),
+    )
+}
+
+fn executable(name: &str, manual_path: Option<&str>) -> Result<PathBuf> {
+    resolve_executable(name, manual_path)
+        .map(|r| r.path)
+        .map_err(|e| e.message().to_owned())
 }
 
 async fn write(stdin: &mut (impl AsyncWrite + Unpin), mut msg: Value) -> Result<()> {
@@ -75,6 +210,7 @@ fn session(agy: bool, cwd: &Path, old: &Option<String>, mode: Option<&str>) -> V
 }
 
 mod approval;
+pub mod env;
 mod history;
 mod history_cache;
 mod models;
@@ -123,13 +259,14 @@ fn spawn(
     cwd: &Path,
     app_data_dir: Option<&str>,
     skip_permissions: bool,
+    manual_path: Option<&str>,
 ) -> Result<tokio::process::Child> {
     let agy = match name {
         "agy" => true,
         "codex" => false,
         _ => return Err("未知助手".into()),
     };
-    let mut cmd = Command::new(executable(name)?);
+    let mut cmd = Command::new(executable(name, manual_path)?);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let child = cmd
@@ -166,6 +303,7 @@ pub async fn run(
     cwd: &Path,
     native: &mut Option<String>,
     app_data_dir: Option<&str>,
+    manual_path: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
     stop: oneshot::Receiver<()>,
@@ -174,7 +312,7 @@ pub async fn run(
     emit: impl Fn(Value) -> Result<()>,
 ) -> Result<()> {
     let skip_permissions = name == "agy" && approval::agy_skip_permissions(prompt.1["mode"].as_str());
-    let mut child = spawn(name, cwd, app_data_dir, skip_permissions)?;
+    let mut child = spawn(name, cwd, app_data_dir, skip_permissions, manual_path)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     let outcome = exchange_with_images(
         name, cwd, native, prompt, images, stop, approvals, on_sent, emit, pipes,

@@ -738,7 +738,7 @@ async fn model_cache_persists_disk_marks_stale_and_switches_locally() {
 
     let reloaded = models::ModelCache::with_dir(dir.path().to_path_buf());
     let hit = reloaded
-        .get("agy", Path::new("proj-a"), "proj-a", Some("m2".into()), false)
+        .get("agy", Path::new("proj-a"), "proj-a", Some("m2".into()), false, None)
         .await
         .unwrap();
     assert_eq!(hit["stale"], true);
@@ -748,7 +748,7 @@ async fn model_cache_persists_disk_marks_stale_and_switches_locally() {
 
     // 跨项目复用兜底快照同样返回 stale: true。
     let fallback = reloaded
-        .get("agy", Path::new("proj-b"), "proj-b", None, false)
+        .get("agy", Path::new("proj-b"), "proj-b", None, false, None)
         .await
         .unwrap();
     assert_eq!(fallback["stale"], true);
@@ -909,7 +909,7 @@ async fn model_cache_filters_skills_by_whitelist_and_strips_on_fallback() {
     cache.store("codex", "proj-a", &catalog, 1_000_000);
 
     let hit_a = cache
-        .get("codex", Path::new("proj-a"), "proj-a", None, false)
+        .get("codex", Path::new("proj-a"), "proj-a", None, false, None)
         .await
         .unwrap();
     assert_eq!(hit_a["commands"].as_array().unwrap().len(), 1);
@@ -934,12 +934,116 @@ async fn model_cache_filters_skills_by_whitelist_and_strips_on_fallback() {
         .is_empty());
 
     let fallback_b = cache
-        .get("codex", Path::new("proj-b"), "proj-b", None, false)
+        .get("codex", Path::new("proj-b"), "proj-b", None, false, None)
         .await
         .unwrap();
     assert_eq!(fallback_b["stale"], true);
     assert!(fallback_b.get("commands").is_none());
     assert_eq!(fallback_b["model"], "m1");
+}
+
+#[test]
+fn resolve_executable_manual_priority_no_fallback_and_cmd_mapping() {
+    let dir = tempfile::tempdir().unwrap();
+    let auto_dir = dir.path().join("auto");
+    let manual_dir = dir.path().join("manual");
+    std::fs::create_dir_all(&auto_dir).unwrap();
+    std::fs::create_dir_all(&manual_dir).unwrap();
+
+    let exe_name = format!("codex{}", std_env::consts::EXE_SUFFIX);
+    let auto_exe = auto_dir.join(&exe_name);
+    let manual_exe = manual_dir.join(&exe_name);
+    std::fs::write(&auto_exe, b"auto").unwrap();
+    std::fs::write(&manual_exe, b"manual").unwrap();
+
+    // 自动探测命中 PATH
+    let auto_res = resolve_executable_with("codex", None, Some(auto_dir.as_os_str()), None).unwrap();
+    assert_eq!(auto_res.source, CliSource::Auto);
+    assert_eq!(auto_res.path, auto_exe);
+
+    // 手动路径优先于 PATH
+    let manual_res = resolve_executable_with(
+        "codex",
+        Some(manual_exe.to_str().unwrap()),
+        Some(auto_dir.as_os_str()),
+        None,
+    )
+    .unwrap();
+    assert_eq!(manual_res.source, CliSource::Manual);
+    assert_eq!(manual_res.path, manual_exe);
+
+    // 手动路径失效时必须返回 InvalidPath，绝不静默回退到 auto_dir
+    let missing_manual = manual_dir.join("missing.exe");
+    let missing_err = resolve_executable_with(
+        "codex",
+        Some(missing_manual.to_str().unwrap()),
+        Some(auto_dir.as_os_str()),
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(missing_err, ResolveError::InvalidPath { .. }));
+
+    // PATH 为空时返回 NotFound
+    let not_found_err = resolve_executable_with("codex", None, Some(OsStr::new("")), None).unwrap_err();
+    assert!(matches!(not_found_err, ResolveError::NotFound { .. }));
+
+    // codex.cmd 存在同级 vendor codex.exe 时自动映射；否则拒绝保存
+    let npm_dir = dir.path().join("npm");
+    std::fs::create_dir_all(&npm_dir).unwrap();
+    let cmd_file = npm_dir.join("codex.cmd");
+    std::fs::write(&cmd_file, b"@echo off").unwrap();
+    assert!(resolve_manual_selection("codex", &cmd_file).is_err());
+
+    let vendor_exe = codex_npm_vendor_path(&npm_dir);
+    std::fs::create_dir_all(vendor_exe.parent().unwrap()).unwrap();
+    std::fs::write(&vendor_exe, b"vendor").unwrap();
+    let mapped = resolve_manual_selection("codex", &cmd_file).unwrap();
+    assert_eq!(mapped, vendor_exe);
+    #[cfg(windows)]
+    assert!(!mapped.display().to_string().contains('/'));
+
+    // 非 codex 的 .cmd / .bat / .ps1 直接拒绝
+    let agy_cmd = npm_dir.join("agy.cmd");
+    std::fs::write(&agy_cmd, b"@echo off").unwrap();
+    assert!(resolve_manual_selection("agy", &agy_cmd).is_err());
+}
+
+#[test]
+fn clear_agent_only_clears_target_agent_caches() {
+    let model_cache = models::ModelCache::default();
+    let sample = json!({
+        "models": [{"value": "m1", "levels": [{"value": "low"}]}],
+        "model": "m1",
+        "levels": [{"value": "low"}],
+        "effort": "low",
+        "commands": []
+    });
+    model_cache.store("codex", "p1", &sample, 100);
+    model_cache.store("agy", "p1", &sample, 100);
+    model_cache.clear_agent("codex");
+    assert!(model_cache.filter_allowed_skills("codex", "p1", &json!([])).is_empty());
+    // agy 仍在，codex 已被清理
+    let history_cache = history_cache::HistoryCache::default();
+    history_cache.store_list("codex", vec![json!({"nativeId": "c1", "updatedAt": 1})]);
+    history_cache.store_list("agy", vec![json!({"nativeId": "a1", "updatedAt": 1})]);
+    history_cache.put_replay("codex", "c1", 1, json!({"turns": []}));
+    history_cache.put_replay("agy", "a1", 1, json!({"turns": []}));
+    history_cache.clear_agent("codex");
+    assert!(history_cache.cached_list("codex").is_none());
+    assert!(history_cache.cached_list("agy").is_some());
+    assert!(history_cache.get_replay("codex", "c1", 1).is_none());
+    assert!(history_cache.get_replay("agy", "a1", 1).is_some());
+
+    let usage_cache = usage::UsageCache::default();
+    usage_cache.store("codex", json!({"groups": []}));
+    usage_cache.store("agy", json!({"groups": []}));
+    usage_cache.store_context("codex", "c1", json!({"usedTokens": 10}));
+    usage_cache.store_context("agy", "a1", json!({"usedTokens": 20}));
+    usage_cache.clear_agent("codex");
+    assert!(usage_cache.cached("codex").is_none());
+    assert!(usage_cache.get_context("codex", "c1").is_none());
+    assert!(usage_cache.cached("agy").is_some());
+    assert!(usage_cache.get_context("agy", "a1").is_some());
 }
 
 #[test]

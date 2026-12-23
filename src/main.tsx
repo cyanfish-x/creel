@@ -28,7 +28,23 @@ import {
   saveSettings,
   type Settings,
 } from "./settings";
-import { SettingsDialog } from "./SettingsDialog";
+import {
+  applyCliEnvUpdates,
+  areBothCliUnavailable,
+  cancelCliLogin,
+  checkCliEnv,
+  clearCliExecutable,
+  cliInlineNotice,
+  initialCliEnvMap,
+  listenCliLoginState,
+  pickCliExecutable,
+  reduceLoginEvent,
+  shouldRefreshEnvOnError,
+  startCliLogin,
+  type CliEnvMap,
+  type CliLoginState,
+} from "./cliEnv";
+import { SettingsDialog, type SectionId } from "./SettingsDialog";
 import {
   NO_PROJECT_KEY,
   loadDrafts,
@@ -295,6 +311,15 @@ function App({
   }, []);
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SectionId>("permissions");
+  const [cliEnv, setCliEnv] = useState<CliEnvMap>(initialCliEnvMap);
+  const [cliChecking, setCliChecking] = useState(false);
+  const [cliLogin, setCliLogin] = useState<
+    Partial<Record<Agent, CliLoginState>>
+  >({});
+  const [cliError, setCliError] = useState("");
+  const cliCheckSeq = useRef(0);
   const [chats, setChats] = useState<Chat[]>(() => {
     const baseSettings = loadSettings();
     const defaultAgent: Agent = "codex";
@@ -478,6 +503,12 @@ function App({
     void deleteAttachment(imgId);
   }, []);
   const project = normalizeProject(current.project);
+  const activeTargetRef = useRef({
+    id: active,
+    agent,
+    projectId: project.id,
+  });
+  activeTargetRef.current = { id: active, agent, projectId: project.id };
   const noProj = isNoProject(project);
   const title = chatTitle(current);
   const projects = [
@@ -602,6 +633,104 @@ function App({
     },
     [],
   );
+  const refreshCliEnv = useCallback(async (target?: Agent) => {
+    if (!isTauri()) return;
+    const seq = ++cliCheckSeq.current;
+    setCliChecking(true);
+    try {
+      const results = await checkCliEnv(target);
+      setCliEnv((prev) => applyCliEnvUpdates(prev, results));
+    } catch (err) {
+      setCliError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (cliCheckSeq.current === seq) setCliChecking(false);
+    }
+  }, []);
+  const reloadAgentData = useCallback(
+    (target: Agent) => {
+      if (!isTauri()) return;
+      void invoke<SessionSummary[]>("list_sessions", {
+        agent: target,
+        force: true,
+      })
+        .then((items) => {
+          setChats((prev) =>
+            hydrateSessionDrafts(mergeRemoteSessions(prev, items)),
+          );
+        })
+        .catch(() => {});
+      void loadUsage(target, true);
+      const cur = activeTargetRef.current;
+      if (cur.agent === target) {
+        void refreshModelsSilently(cur.id, target, cur.projectId);
+      }
+    },
+    [hydrateSessionDrafts, loadUsage],
+  );
+  const openSettings = useCallback(
+    (section: SectionId = "permissions") => {
+      setSettingsSection(section);
+      setSettingsOpen(true);
+      if (section === "cli" && isTauri()) {
+        setCliError("");
+        void refreshCliEnv();
+      }
+    },
+    [refreshCliEnv],
+  );
+  const handlePickCli = useCallback(
+    async (target: Agent) => {
+      setCliError("");
+      try {
+        const updated = await pickCliExecutable(target);
+        if (!updated) return;
+        setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
+        if (updated.status === "ready") reloadAgentData(target);
+      } catch (err) {
+        setCliError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [reloadAgentData],
+  );
+  const handleClearCli = useCallback(
+    async (target: Agent) => {
+      setCliError("");
+      try {
+        const updated = await clearCliExecutable(target);
+        setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
+        if (updated.status === "ready") reloadAgentData(target);
+      } catch (err) {
+        setCliError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [reloadAgentData],
+  );
+  const handleStartCliLogin = useCallback(
+    async (target: Agent) => {
+      setCliError("");
+      try {
+        const res = await startCliLogin(target);
+        if (res.started) {
+          setCliLogin((prev) => ({
+            ...prev,
+            [target]: { phase: "running" },
+          }));
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setCliError(msg);
+        if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(target);
+      }
+    },
+    [refreshCliEnv],
+  );
+  const handleCancelCliLogin = useCallback(async (target: Agent) => {
+    try {
+      await cancelCliLogin(target);
+    } catch (err) {
+      setCliError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
 
   async function loadModels(model?: string) {
     const prevMode = catalog?.mode ?? current.preferredMode;
@@ -685,7 +814,9 @@ function App({
         void refreshModelsSilently(chatId, targetAgent, projectId);
       }
     } catch (e) {
-      update({ problem: String(e), retryModel: model });
+      const msg = String(e);
+      update({ problem: msg, retryModel: model });
+      if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(targetAgent);
     }
   }
   useEffect(() => {
@@ -730,6 +861,7 @@ function App({
   useEffect(() => {
     if (!native) return;
     let alive = true;
+    void refreshCliEnv();
     for (const a of agents) {
       invoke<SessionSummary[]>("list_sessions", { agent: a })
         .then((items) => {
@@ -755,10 +887,21 @@ function App({
         setUsageError((prev) => ({ ...prev, [snap.agent]: "" }));
       }
     });
+    const unlistenCliLoginPromise = listenCliLoginState((event) => {
+      if (!alive) return;
+      setCliLogin((prev) => reduceLoginEvent(prev, event));
+      if (event.env) {
+        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
+      }
+      if (event.phase === "completed") {
+        reloadAgentData(event.agent);
+      }
+    });
     return () => {
       alive = false;
       void unlistenPromise.then((unlisten) => unlisten());
       void unlistenUsagePromise.then((unlisten) => unlisten());
+      void unlistenCliLoginPromise.then((unlisten) => unlisten());
     };
   }, [native]);
   useEffect(() => {
@@ -991,11 +1134,13 @@ function App({
         }));
       })
       .catch((err) => {
+        const msg = String(err);
         patch(id, (c) => ({
           ...c,
           loadingHistory: false,
-          historyError: String(err),
+          historyError: msg,
         }));
+        if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(targetAgent);
       });
   }
   function openSearchHit(hit: (typeof searchResults)[number]) {
@@ -1218,6 +1363,9 @@ function App({
           ),
         );
         const ended = batch.find((e) => e.finished);
+        if (ended?.error && shouldRefreshEnvOnError(ended.error)) {
+          void refreshCliEnv(agent);
+        }
         if (ended && (ended.error !== "已停止" || sawContext)) {
           void loadUsage(agent, true);
         }
@@ -1716,7 +1864,7 @@ function App({
               type="button"
               className="settings-trigger"
               title="设置"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => openSettings("permissions")}
             >
               <Icon name="settings" />
               <span>设置</span>
@@ -1810,6 +1958,19 @@ function App({
                       {names[a]}
                     </button>
                   ))}
+                  {native && areBothCliUnavailable(cliEnv) && (
+                    <div className="emptyCliHint">
+                      <p>未检测到可用的 CLI 环境，请先安装、登录或手动定位可执行文件。</p>
+                      <button
+                        type="button"
+                        className="emptyCliBtn"
+                        onClick={() => openSettings("cli")}
+                      >
+                        <Icon name="term" />
+                        <span>打开 CLI 环境设置</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             {turns.map((t, i) => (
@@ -1898,6 +2059,60 @@ function App({
               <Icon name="down" />
             </button>
           )}
+          {native &&
+            !areBothCliUnavailable(cliEnv) &&
+            (() => {
+              const notice = cliInlineNotice(cliEnv[agent]);
+              if (!notice) return null;
+              const running = cliLogin[agent]?.phase === "running";
+              return (
+                <div className="cliInlineBanner" role="status">
+                  <Icon name="term" />
+                  <span className="clip">{notice.text}</span>
+                  <div className="cliInlineActions">
+                    {notice.action === "login" ? (
+                      running ? (
+                        <>
+                          <button type="button" disabled>
+                            等待浏览器确认…
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelCliLogin(agent)}
+                          >
+                            取消
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="primary"
+                            onClick={() => void handleStartCliLogin(agent)}
+                          >
+                            登录
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openSettings("cli")}
+                          >
+                            CLI 设置
+                          </button>
+                        </>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => openSettings("cli")}
+                      >
+                        去定位
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           <div className="context">
             <button
               title={noProj ? "不关联项目目录（仅全局技能）" : project.path}
@@ -2312,6 +2527,26 @@ function App({
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         onChange={updateSettings}
+        initialSection={settingsSection}
+        cliEnv={cliEnv}
+        cliChecking={cliChecking}
+        cliLogin={cliLogin}
+        cliError={cliError}
+        onSectionChange={(next) => {
+          setSettingsSection(next);
+          if (next === "cli" && native && !cliChecking) {
+            setCliError("");
+            void refreshCliEnv();
+          }
+        }}
+        onRecheckCli={(target) => {
+          setCliError("");
+          void refreshCliEnv(target);
+        }}
+        onPickCli={(target) => void handlePickCli(target)}
+        onClearCli={(target) => void handleClearCli(target)}
+        onStartCliLogin={(target) => void handleStartCliLogin(target)}
+        onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
       />
       {previewImg && (
         <ImageLightbox

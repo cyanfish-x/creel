@@ -183,6 +183,29 @@ impl HistoryCache {
             .collect()
     }
 
+    pub fn clear_agent(&self, agent: &str) {
+        let save_target = {
+            let mut state = self.state.lock().unwrap();
+            let mut changed = state.lists.remove(agent).is_some();
+            state.replays.retain(|r| r.agent != agent);
+            if agent == "agy" && !state.agy_texts.is_empty() {
+                state.agy_texts.clear();
+                changed = true;
+            }
+            if agent == "codex" {
+                state.codex_searches.clear();
+            }
+            if changed {
+                self.path.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(path) = save_target {
+            self.schedule_save(path);
+        }
+    }
+
     pub fn invalidate_session(&self, agent: &str, native_id: &str) {
         let save_target = {
             let mut state = self.state.lock().unwrap();

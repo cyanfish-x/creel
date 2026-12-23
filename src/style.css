@@ -624,6 +624,75 @@ strong {
   padding: 10px 16px;
   margin: 5px;
 }
+.emptyCliHint {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.emptyCliHint p {
+  margin: 0;
+}
+.empty .emptyCliBtn {
+  padding: 7px 14px;
+  font-size: 13px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.empty .emptyCliBtn svg {
+  width: 15px;
+  height: 15px;
+}
+.cliInlineBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, #d97706 32%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, #d97706 10%, var(--bg));
+  font-size: 12.5px;
+  color: var(--ink);
+  min-width: 0;
+}
+.cliInlineBanner svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #f59e0b;
+}
+.app:not(.dark) .cliInlineBanner svg {
+  color: #b45309;
+}
+.cliInlineActions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.cliInlineActions button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 12px;
+}
+.cliInlineActions button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.dark .cliInlineActions button.primary {
+  color: #10201d;
+}
+.cliInlineActions button:disabled {
+  opacity: 0.65;
+}
 button.selected {
   background: var(--active);
   color: var(--accent);

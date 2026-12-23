@@ -415,8 +415,13 @@ pub(super) async fn query_catalog(
     }
 }
 
-pub async fn catalog(name: &str, cwd: &Path, model: Option<String>) -> Result<Value> {
-    let mut child = spawn(name, cwd, None, false)?;
+pub async fn catalog(
+    name: &str,
+    cwd: &Path,
+    model: Option<String>,
+    manual_path: Option<&str>,
+) -> Result<Value> {
+    let mut child = spawn(name, cwd, None, false, manual_path)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     let outcome = timeout(Duration::from_secs(25), query_catalog(name, cwd, model, pipes))
         .await
@@ -589,6 +594,33 @@ impl ModelCache {
             .collect()
     }
 
+    pub fn clear_agent(&self, agent: &str) {
+        let prefix = format!("{agent}:");
+        let save_target = {
+            let mut state = self.state.lock().unwrap();
+            let before = state.entries.len();
+            state.entries.retain(|k, _| !k.starts_with(&prefix));
+            if state.entries.len() != before {
+                self.path.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(path) = save_target {
+            let state = self.state.clone();
+            let write_lock = self.write_lock.clone();
+            tokio::task::spawn_blocking(move || {
+                let _guard = write_lock.lock().unwrap();
+                let entries = state.lock().unwrap().entries.clone();
+                let disk = DiskCache {
+                    version: CACHE_VERSION,
+                    entries,
+                };
+                save_disk_cache(&path, &disk);
+            });
+        }
+    }
+
     pub async fn get(
         &self,
         agent: &str,
@@ -596,6 +628,7 @@ impl ModelCache {
         cwd_key: &str,
         model: Option<String>,
         force: bool,
+        manual_path: Option<&str>,
     ) -> Result<Value> {
         let now = now_ms();
         if !force {
@@ -625,14 +658,14 @@ impl ModelCache {
         }
 
         // 全量探测不传 model，避免把特定模型写进缓存；返回时再切换到请求模型。
-        let fetched = catalog(agent, cwd, None).await?;
+        let fetched = catalog(agent, cwd, None, manual_path).await?;
         let fetched_at = now_ms();
         self.store(agent, cwd_key, &fetched, fetched_at);
         if let Some(req) = model.as_deref() {
             if let Some(selected) = apply_cached_model(&fetched, Some(req)) {
                 return Ok(with_stale(selected, false));
             }
-            return catalog(agent, cwd, model).await;
+            return catalog(agent, cwd, model, manual_path).await;
         }
         Ok(with_stale(fetched, false))
     }

@@ -163,6 +163,24 @@ impl UsageCache {
         }
     }
 
+    pub fn clear_agent(&self, agent: &str) {
+        let prefix = format!("{agent}:");
+        let bytes = {
+            let mut guard = self.state.lock().unwrap();
+            let removed_entry = guard.entries.remove(agent).is_some();
+            let before_ctx = guard.contexts.len();
+            guard.contexts.retain(|k, _| !k.starts_with(&prefix));
+            if removed_entry || guard.contexts.len() != before_ctx {
+                self.snapshot_bytes(&guard)
+            } else {
+                None
+            }
+        };
+        if let Some(bytes) = bytes {
+            self.write_bytes(bytes);
+        }
+    }
+
     pub fn get_context(&self, agent: &str, native_id: &str) -> Option<Value> {
         let key = format!("{agent}:{native_id}");
         self.state.lock().unwrap().contexts.get(&key).cloned()
@@ -425,16 +443,16 @@ pub fn parse_agy_context_usage(update: &Value, updated_at: i64) -> Option<Value>
     Some(out)
 }
 
-pub async fn fetch(agent: &str, cwd: &Path) -> Result<Value> {
+pub async fn fetch(agent: &str, cwd: &Path, manual_path: Option<&str>) -> Result<Value> {
     match agent {
-        "codex" => fetch_codex(cwd).await,
-        "agy" => fetch_agy().await,
+        "codex" => fetch_codex(cwd, manual_path).await,
+        "agy" => fetch_agy(manual_path).await,
         _ => Err("未知助手".into()),
     }
 }
 
-async fn fetch_agy() -> Result<Value> {
-    let mut cmd = Command::new(executable("agy")?);
+async fn fetch_agy(manual_path: Option<&str>) -> Result<Value> {
+    let mut cmd = Command::new(executable("agy", manual_path)?);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let output = timeout(
@@ -457,8 +475,8 @@ async fn fetch_agy() -> Result<Value> {
     parse_agy_usage(&raw, now_ms())
 }
 
-async fn fetch_codex(cwd: &Path) -> Result<Value> {
-    let mut child = spawn("codex", cwd, None, false)?;
+async fn fetch_codex(cwd: &Path, manual_path: Option<&str>) -> Result<Value> {
+    let mut child = spawn("codex", cwd, None, false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let outcome = timeout(Duration::from_secs(15), async {

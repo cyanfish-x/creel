@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agent;
 mod attachments;
+mod config;
 mod fs;
 mod git;
 
@@ -135,14 +136,31 @@ fn restore_folders(state: State<Shared>, paths: Vec<String>) -> Vec<Value> {
 async fn fetch_and_store_list(
     state: &Shared,
     history_cache: &agent::HistoryCache,
+    local_config: &config::LocalConfigStore,
     agent: &str,
     cwd: &std::path::Path,
 ) -> Result<Vec<Value>, String> {
-    let mut items = agent::list(agent, cwd).await?;
+    let manual_path = local_config.cli_path(agent);
+    let mut items = agent::list(agent, cwd, manual_path.as_deref()).await?;
     history_cache.store_list(agent, items.clone());
     let mut store = state.lock().unwrap();
     hydrate_summaries(&mut store, agent, &mut items);
     Ok(items)
+}
+
+fn clear_agent_caches(
+    state: &Shared,
+    model_cache: &agent::ModelCache,
+    history_cache: &agent::HistoryCache,
+    usage_cache: &agent::UsageCache,
+    agent: &str,
+) {
+    model_cache.clear_agent(agent);
+    history_cache.clear_agent(agent);
+    usage_cache.clear_agent(agent);
+    if agent == "agy" {
+        state.lock().unwrap().agy_sources.clear();
+    }
 }
 
 struct UsageRefreshGuard {
@@ -159,6 +177,7 @@ impl Drop for UsageRefreshGuard {
 fn spawn_usage_refresh(
     handle: tauri::AppHandle,
     usage_cache: agent::UsageCache,
+    local_config: config::LocalConfigStore,
     agent: String,
     cwd: PathBuf,
 ) {
@@ -172,7 +191,8 @@ fn spawn_usage_refresh(
         };
         let lock = usage_cache.lock(&agent);
         let _guard = lock.lock().await;
-        if let Ok(snap) = agent::usage::fetch(&agent, &cwd).await {
+        let manual_path = local_config.cli_path(&agent);
+        if let Ok(snap) = agent::usage::fetch(&agent, &cwd, manual_path.as_deref()).await {
             usage_cache.store(&agent, snap.clone());
             let _ = handle.emit(
                 "usage-updated",
@@ -183,10 +203,105 @@ fn spawn_usage_refresh(
 }
 
 #[tauri::command]
+async fn check_cli_env(
+    local_config: State<'_, config::LocalConfigStore>,
+    agent: Option<String>,
+) -> Result<Vec<agent::env::CliEnvStatus>, String> {
+    agent::env::probe_agents(local_config.inner(), agent.as_deref()).await
+}
+
+#[tauri::command]
+async fn pick_cli_executable(
+    state: State<'_, Shared>,
+    local_config: State<'_, config::LocalConfigStore>,
+    model_cache: State<'_, agent::ModelCache>,
+    history_cache: State<'_, agent::HistoryCache>,
+    usage_cache: State<'_, agent::UsageCache>,
+    agent: String,
+) -> Result<Option<agent::env::CliEnvStatus>, String> {
+    if !matches!(agent.as_str(), "codex" | "agy") {
+        return Err("未知助手".into());
+    }
+    let title = if agent == "codex" {
+        "选择 Codex 可执行文件"
+    } else {
+        "选择 Antigravity (agy) 可执行文件"
+    };
+    let dialog = rfd::AsyncFileDialog::new().set_title(title);
+    #[cfg(windows)]
+    let dialog = dialog.add_filter("可执行文件", &["exe", "cmd"]);
+    let Some(file) = dialog.pick_file().await else {
+        return Ok(None);
+    };
+    let resolved = agent::resolve_manual_selection(&agent, file.path())?;
+    let path_str = resolved.display().to_string();
+    local_config.set_cli_path(&agent, Some(path_str.clone()))?;
+    clear_agent_caches(
+        state.inner(),
+        model_cache.inner(),
+        history_cache.inner(),
+        usage_cache.inner(),
+        &agent,
+    );
+    let status = agent::env::probe_agent(&agent, Some(&path_str)).await;
+    Ok(Some(status))
+}
+
+#[tauri::command]
+async fn clear_cli_executable(
+    state: State<'_, Shared>,
+    local_config: State<'_, config::LocalConfigStore>,
+    model_cache: State<'_, agent::ModelCache>,
+    history_cache: State<'_, agent::HistoryCache>,
+    usage_cache: State<'_, agent::UsageCache>,
+    agent: String,
+) -> Result<agent::env::CliEnvStatus, String> {
+    if !matches!(agent.as_str(), "codex" | "agy") {
+        return Err("未知助手".into());
+    }
+    local_config.set_cli_path(&agent, None)?;
+    clear_agent_caches(
+        state.inner(),
+        model_cache.inner(),
+        history_cache.inner(),
+        usage_cache.inner(),
+        &agent,
+    );
+    Ok(agent::env::probe_agent(&agent, None).await)
+}
+
+#[tauri::command]
+fn start_cli_login(
+    app: tauri::AppHandle,
+    local_config: State<'_, config::LocalConfigStore>,
+    login_manager: State<'_, agent::env::LoginManager>,
+    agent: String,
+) -> Result<Value, String> {
+    let handle = app.clone();
+    let started = login_manager.start(&agent, local_config.inner().clone(), move |payload| {
+        let _ = handle.emit("cli-login-state", payload);
+    })?;
+    Ok(json!({ "started": started }))
+}
+
+#[tauri::command]
+fn cancel_cli_login(
+    login_manager: State<'_, agent::env::LoginManager>,
+    agent: String,
+) -> Result<(), String> {
+    if !matches!(agent.as_str(), "codex" | "agy") {
+        return Err("未知助手".into());
+    }
+    login_manager.cancel(&agent);
+    Ok(())
+}
+
+#[tauri::command]
 async fn get_usage(
     app: tauri::AppHandle,
     state: State<'_, Shared>,
     usage_cache: State<'_, agent::UsageCache>,
+    local_config: State<'_, config::LocalConfigStore>,
     agent: String,
     force: Option<bool>,
 ) -> Result<Value, String> {
@@ -195,7 +310,13 @@ async fn get_usage(
     if !force {
         if let Some((cached, fresh)) = usage_cache.cached_any(&agent) {
             if !fresh {
-                spawn_usage_refresh(app, usage_cache.inner().clone(), agent, cwd);
+                spawn_usage_refresh(
+                    app,
+                    usage_cache.inner().clone(),
+                    local_config.inner().clone(),
+                    agent,
+                    cwd,
+                );
             }
             return Ok(cached);
         }
@@ -217,7 +338,8 @@ async fn get_usage(
             return Ok(cached);
         }
     }
-    let snap = agent::usage::fetch(&agent, &cwd).await?;
+    let manual_path = local_config.cli_path(&agent);
+    let snap = agent::usage::fetch(&agent, &cwd, manual_path.as_deref()).await?;
     usage_cache.store(&agent, snap.clone());
     Ok(snap)
 }
@@ -226,6 +348,7 @@ async fn get_usage(
 async fn list_sessions(
     state: State<'_, Shared>,
     history_cache: State<'_, agent::HistoryCache>,
+    local_config: State<'_, config::LocalConfigStore>,
     agent: String,
     force: Option<bool>,
 ) -> Result<Value, String> {
@@ -247,7 +370,14 @@ async fn list_sessions(
         }
     }
     let cwd = state.lock().unwrap().folders[0].clone();
-    let items = fetch_and_store_list(state.inner(), history_cache.inner(), &agent, &cwd).await?;
+    let items = fetch_and_store_list(
+        state.inner(),
+        history_cache.inner(),
+        local_config.inner(),
+        &agent,
+        &cwd,
+    )
+    .await?;
     Ok(json!(items))
 }
 
@@ -255,6 +385,7 @@ async fn list_sessions(
 async fn search_sessions(
     state: State<'_, Shared>,
     history_cache: State<'_, agent::HistoryCache>,
+    local_config: State<'_, config::LocalConfigStore>,
     query: String,
 ) -> Result<Value, String> {
     let trimmed = query.trim();
@@ -263,11 +394,13 @@ async fn search_sessions(
     }
     let cwd = state.lock().unwrap().folders[0].clone();
     let mut agy_summaries = history_cache.cached_list("agy").unwrap_or_default();
+    let codex_manual = local_config.cli_path("codex");
+    let agy_manual = local_config.cli_path("agy");
     let codex_fut = async {
         if let Some(cached) = history_cache.get_codex_search(trimmed) {
             return Ok(cached);
         }
-        let items = agent::search_codex(&cwd, trimmed).await?;
+        let items = agent::search_codex(&cwd, trimmed, codex_manual.as_deref()).await?;
         history_cache.put_codex_search(trimmed, items.clone());
         Ok::<Vec<Value>, String>(items)
     };
@@ -277,8 +410,14 @@ async fn search_sessions(
             let _guard = lock.lock().await;
             if let Some(cached) = history_cache.cached_list("agy") {
                 agy_summaries = cached;
-            } else if let Ok(list) =
-                fetch_and_store_list(state.inner(), history_cache.inner(), "agy", &cwd).await
+            } else if let Ok(list) = fetch_and_store_list(
+                state.inner(),
+                history_cache.inner(),
+                local_config.inner(),
+                "agy",
+                &cwd,
+            )
+            .await
             {
                 agy_summaries = list;
             }
@@ -298,7 +437,7 @@ async fn search_sessions(
                 .into_iter()
                 .map(|(id, scwd, src, _)| (id, scwd, src))
                 .collect();
-            if let Ok(fetched) = agent::cache_agy_texts(&cwd, &to_fetch).await {
+            if let Ok(fetched) = agent::cache_agy_texts(&cwd, &to_fetch, agy_manual.as_deref()).await {
                 let valid_ids: HashSet<String> = agy_summaries
                     .iter()
                     .filter_map(|s| s["nativeId"].as_str().map(str::to_owned))
@@ -336,6 +475,7 @@ async fn load_session(
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
     attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
     project: usize,
     agent: String,
     chat: Option<String>,
@@ -356,7 +496,15 @@ async fn load_session(
     let mut loaded = if let Some(cached) = history_cache.get_replay(&agent, &native_id, updated_at) {
         cached
     } else {
-        let fresh = agent::load(&agent, &cwd, &native_id, app_data_dir.as_deref()).await?;
+        let manual_path = local_config.cli_path(&agent);
+        let fresh = agent::load(
+            &agent,
+            &cwd,
+            &native_id,
+            app_data_dir.as_deref(),
+            manual_path.as_deref(),
+        )
+        .await?;
         history_cache.put_replay(&agent, &native_id, updated_at, fresh.clone());
         fresh
     };
@@ -427,6 +575,7 @@ fn theme(window: tauri::Window, dark: bool) -> Result<(), String> {
 async fn models(
     state: State<'_, Shared>,
     cache: State<'_, agent::ModelCache>,
+    local_config: State<'_, config::LocalConfigStore>,
     project: usize,
     agent: String,
     model: Option<String>,
@@ -439,8 +588,16 @@ async fn models(
         cwd
     };
     let cwd_key = normalize_path(&cwd);
+    let manual_path = local_config.cli_path(&agent);
     cache
-        .get(&agent, &cwd, &cwd_key, model, force.unwrap_or(false))
+        .get(
+            &agent,
+            &cwd,
+            &cwd_key,
+            model,
+            force.unwrap_or(false),
+            manual_path.as_deref(),
+        )
         .await
 }
 
@@ -504,6 +661,7 @@ async fn send(
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
     attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
     project: usize,
     agent: String,
     chat: String,
@@ -567,11 +725,13 @@ async fn send(
         }
     }
     let latest_ctx = Mutex::new(None::<Value>);
+    let manual_path = local_config.cli_path(&agent);
     let result = agent::run(
         &agent,
         &cwd,
         &mut id,
         app_data_dir.as_deref(),
+        manual_path.as_deref(),
         (&text, &choice),
         &prepared_images,
         rx,
@@ -645,6 +805,11 @@ fn main() {
                     }
                 }
             }
+            let local_config = app_data_root
+                .as_ref()
+                .map(|root| config::LocalConfigStore::with_dir(root.clone()))
+                .unwrap_or_else(config::LocalConfigStore::in_memory);
+            let login_manager = agent::env::LoginManager::default();
             let attachment_store = match app_data_root {
                 Some(root) => attachments::AttachmentStore::with_dir(root.join("attachments")),
                 None => attachments::AttachmentStore::unavailable("应用数据目录不可用"),
@@ -660,6 +825,8 @@ fn main() {
             let usage_cache = cache_dir
                 .map(agent::UsageCache::with_dir)
                 .unwrap_or_default();
+            app.manage(local_config.clone());
+            app.manage(login_manager);
             app.manage(attachment_store);
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
@@ -670,13 +837,18 @@ fn main() {
             let app_handle = app.handle().clone();
             for agent_name in ["agy", "codex"] {
                 let cache = model_cache.clone();
+                let cfg = local_config.clone();
                 let cwd = initial_cwd.clone();
                 let key = initial_key.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = cache.get(agent_name, &cwd, &key, None, true).await;
+                    let manual_path = cfg.cli_path(agent_name);
+                    let _ = cache
+                        .get(agent_name, &cwd, &key, None, true, manual_path.as_deref())
+                        .await;
                 });
 
                 let hcache = history_cache.clone();
+                let lcfg = local_config.clone();
                 let handle = app_handle.clone();
                 let list_cwd = initial_cwd.clone();
                 tauri::async_runtime::spawn(async move {
@@ -684,7 +856,8 @@ fn main() {
                     let _guard = lock.lock().await;
                     let state = handle.state::<Shared>();
                     if let Ok(items) =
-                        fetch_and_store_list(state.inner(), &hcache, agent_name, &list_cwd).await
+                        fetch_and_store_list(state.inner(), &hcache, &lcfg, agent_name, &list_cwd)
+                            .await
                     {
                         let _ = handle.emit(
                             "sessions-updated",
@@ -696,6 +869,7 @@ fn main() {
                 spawn_usage_refresh(
                     app_handle.clone(),
                     usage_cache.clone(),
+                    local_config.clone(),
                     agent_name.to_owned(),
                     initial_cwd.clone(),
                 );
@@ -708,7 +882,13 @@ fn main() {
             let builder = builder
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
-            builder.build()?;
+            let window = builder.build()?;
+            let win_handle = app.handle().clone();
+            window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+                    win_handle.state::<agent::env::LoginManager>().cancel_all();
+                }
+            });
             Ok(())
         })
         .manage(Mutex::new(Store {
@@ -718,6 +898,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             initial_folder,
             no_project_folder,
+            check_cli_env,
+            pick_cli_executable,
+            clear_cli_executable,
+            start_cli_login,
+            cancel_cli_login,
             fs::fs,
             git::git,
             theme,
@@ -734,6 +919,11 @@ fn main() {
             stop,
             respond_permission
         ])
-        .run(tauri::generate_context!())
-        .expect("Creel 启动失败");
+        .build(tauri::generate_context!())
+        .expect("Creel 启动失败")
+        .run(|app_handle, event| {
+            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+                app_handle.state::<agent::env::LoginManager>().cancel_all();
+            }
+        });
 }
