@@ -143,6 +143,44 @@ impl LocalConfigStore {
             .map(str::to_owned)
     }
 
+    pub fn attachments_config(&self) -> AttachmentsConfig {
+        self.state.lock().unwrap().attachments.clone()
+    }
+
+    pub fn set_attachments_dir(&self, dir: Option<String>) -> Result<(), String> {
+        let normalized = dir
+            .map(|d| d.trim().to_owned())
+            .filter(|d| !d.is_empty());
+        let _write_guard = self.write_lock.lock().unwrap();
+        let mut guard = self.state.lock().unwrap();
+        let mut candidate = guard.clone();
+        candidate.version = CONFIG_VERSION;
+        candidate.attachments.dir = normalized;
+        if let Some(file) = &self.path {
+            save_to_disk(file, &candidate)?;
+        }
+        *guard = candidate;
+        Ok(())
+    }
+
+    pub fn set_attachments_policy(
+        &self,
+        max_total_bytes: Option<u64>,
+        max_age_days: Option<u32>,
+    ) -> Result<(), String> {
+        let _write_guard = self.write_lock.lock().unwrap();
+        let mut guard = self.state.lock().unwrap();
+        let mut candidate = guard.clone();
+        candidate.version = CONFIG_VERSION;
+        candidate.attachments.max_total_bytes = max_total_bytes;
+        candidate.attachments.max_age_days = max_age_days;
+        if let Some(file) = &self.path {
+            save_to_disk(file, &candidate)?;
+        }
+        *guard = candidate;
+        Ok(())
+    }
+
     pub fn set_cli_path(&self, agent: &str, path: Option<String>) -> Result<(), String> {
         let _write_guard = self.write_lock.lock().unwrap();
         let next = {
@@ -276,5 +314,30 @@ mod tests {
             LocalConfigStore::with_dir(dir.path().to_path_buf()).snapshot(),
             LocalConfig::default()
         );
+    }
+
+    #[test]
+    fn persists_attachments_dir_and_policy_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = LocalConfigStore::with_dir(dir.path().to_path_buf());
+        store
+            .set_attachments_dir(Some("  D:\\creel-attachments  ".into()))
+            .unwrap();
+        store
+            .set_attachments_policy(Some(200 * 1024 * 1024), Some(7))
+            .unwrap();
+
+        let reloaded = LocalConfigStore::with_dir(dir.path().to_path_buf());
+        let att = reloaded.attachments_config();
+        assert_eq!(att.dir.as_deref(), Some("D:\\creel-attachments"));
+        assert_eq!(att.max_total_bytes, Some(200 * 1024 * 1024));
+        assert_eq!(att.max_age_days, Some(7));
+
+        reloaded.set_attachments_dir(Some("   ".into())).unwrap();
+        reloaded.set_attachments_policy(None, None).unwrap();
+        let cleared = LocalConfigStore::with_dir(dir.path().to_path_buf()).attachments_config();
+        assert_eq!(cleared.dir, None);
+        assert_eq!(cleared.max_total_bytes, None);
+        assert_eq!(cleared.max_age_days, None);
     }
 }

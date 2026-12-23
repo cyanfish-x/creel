@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { extractPastedImages } from "../src/attachments";
+import {
+  chooseNormalizedBlob,
+  extractPastedImages,
+  shouldAdoptWebp,
+} from "../src/attachments";
 import { chatHistory, chatTitle, type Chat } from "../src/chat";
 
 function mockDataTransfer(opts: {
@@ -104,5 +108,58 @@ describe("attachments", () => {
     expect(chatTitle(chat)).toBe("图片对话");
     expect(chatHistory([chat], "新建")).toEqual([]);
     expect(chatHistory([chat], "图片")).toEqual([chat]);
+  });
+
+  test("adopts WebP only when savings reach 20% threshold and falls back otherwise", () => {
+    expect(shouldAdoptWebp(1000, 800)).toBe(true);
+    expect(shouldAdoptWebp(1000, 799)).toBe(true);
+    expect(shouldAdoptWebp(1000, 801)).toBe(false);
+    expect(shouldAdoptWebp(1000, 0)).toBe(false);
+
+    const orig = { size: 500_000, tag: "orig" };
+    const webpSmall = { size: 350_000, tag: "webp" };
+    const webpMarginal = { size: 430_000, tag: "webp-marginal" };
+    const fallback = { size: 410_000, tag: "fallback" };
+
+    expect(
+      chooseNormalizedBlob(orig, {
+        mime: "image/png",
+        isSupportedMime: true,
+        resized: false,
+        webpBlob: webpSmall,
+        fallbackBlob: null,
+      }),
+    ).toBe(webpSmall);
+
+    expect(
+      chooseNormalizedBlob(orig, {
+        mime: "image/png",
+        isSupportedMime: true,
+        resized: false,
+        webpBlob: webpMarginal,
+        fallbackBlob: null,
+      }),
+    ).toBe(orig);
+
+    expect(
+      chooseNormalizedBlob(orig, {
+        mime: "image/png",
+        isSupportedMime: true,
+        resized: true,
+        webpBlob: webpMarginal,
+        fallbackBlob: fallback,
+      }),
+    ).toBe(fallback);
+
+    // GIF 永不转 WebP
+    expect(
+      chooseNormalizedBlob(orig, {
+        mime: "image/gif",
+        isSupportedMime: true,
+        resized: false,
+        webpBlob: webpSmall,
+        fallbackBlob: null,
+      }),
+    ).toBe(orig);
   });
 });

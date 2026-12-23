@@ -625,10 +625,13 @@ fn decode_header_name(raw: Option<&str>) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+struct DefaultAttachmentsDir(Option<PathBuf>);
+
 #[tauri::command]
 async fn save_attachment(
     request: tauri::ipc::Request<'_>,
     attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
 ) -> Result<attachments::AttachmentMeta, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("图片上传格式错误，请使用二进制流".into());
@@ -641,7 +644,8 @@ async fn save_attachment(
     );
     let owned = bytes.clone();
     let store = attachment_store.inner().clone();
-    tokio::task::spawn_blocking(move || store.save_bytes(&owned, name))
+    let policy = local_config.attachments_config();
+    tokio::task::spawn_blocking(move || store.save_bytes_with_policy(&owned, name, Some(&policy)))
         .await
         .map_err(|e| format!("保存图片任务异常：{e}"))?
 }
@@ -652,6 +656,169 @@ fn delete_attachment(
     id: String,
 ) -> Result<bool, String> {
     attachment_store.delete_unreferenced(&id)
+}
+
+#[tauri::command]
+async fn get_storage_stats(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    default_dir: State<'_, DefaultAttachmentsDir>,
+) -> Result<attachments::StorageStats, String> {
+    let def = default_dir
+        .0
+        .clone()
+        .ok_or_else(|| "应用数据目录不可用".to_owned())?;
+    let policy = local_config.attachments_config();
+    let store = attachment_store.inner().clone();
+    tokio::task::spawn_blocking(move || store.stats(&def, &policy))
+        .await
+        .map_err(|e| format!("读取存储统计失败：{e}"))?
+}
+
+#[tauri::command]
+async fn update_storage_policy(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    default_dir: State<'_, DefaultAttachmentsDir>,
+    max_total_bytes: Option<u64>,
+    max_age_days: Option<u32>,
+) -> Result<attachments::StorageStats, String> {
+    let def = default_dir
+        .0
+        .clone()
+        .ok_or_else(|| "应用数据目录不可用".to_owned())?;
+    local_config.set_attachments_policy(max_total_bytes, max_age_days)?;
+    let policy = local_config.attachments_config();
+    let store = attachment_store.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        if policy.max_total_bytes.is_some() || policy.max_age_days.is_some() {
+            let _ = store.cleanup("expired", &def, &policy);
+        }
+        store.stats(&def, &policy)
+    })
+    .await
+    .map_err(|e| format!("更新清理策略失败：{e}"))?
+}
+
+#[tauri::command]
+async fn pick_attachments_dir(
+    app: tauri::AppHandle,
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    default_dir: State<'_, DefaultAttachmentsDir>,
+) -> Result<Option<attachments::StorageStats>, String> {
+    let def = default_dir
+        .0
+        .clone()
+        .ok_or_else(|| "应用数据目录不可用".to_owned())?;
+    let Some(picked) = rfd::AsyncFileDialog::new()
+        .set_title("选择图片附件存储目录")
+        .pick_folder()
+        .await
+    else {
+        return Ok(None);
+    };
+    let target_dir = attachments::resolve_target_attachments_dir(picked.path())?;
+    let store = attachment_store.inner().clone();
+    let cfg = local_config.inner().clone();
+    let policy = cfg.attachments_config();
+    let stats = tokio::task::spawn_blocking(move || {
+        store.migrate_to(&target_dir, &def, &policy, |dir_opt| {
+            cfg.set_attachments_dir(dir_opt)
+        })
+    })
+    .await
+    .map_err(|e| format!("迁移附件目录任务异常：{e}"))??;
+
+    if let Err(e) = app
+        .asset_protocol_scope()
+        .allow_directory(PathBuf::from(&stats.dir), true)
+    {
+        eprintln!("放行自定义附件目录 asset protocol 失败: {e}");
+    }
+    Ok(Some(stats))
+}
+
+#[tauri::command]
+async fn reset_attachments_dir(
+    app: tauri::AppHandle,
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    default_dir: State<'_, DefaultAttachmentsDir>,
+) -> Result<attachments::StorageStats, String> {
+    let def = default_dir
+        .0
+        .clone()
+        .ok_or_else(|| "应用数据目录不可用".to_owned())?;
+    let store = attachment_store.inner().clone();
+    let cfg = local_config.inner().clone();
+    let policy = cfg.attachments_config();
+    let stats = tokio::task::spawn_blocking(move || {
+        store.migrate_to(&def, &def, &policy, |_| cfg.set_attachments_dir(None))
+    })
+    .await
+    .map_err(|e| format!("恢复默认附件目录任务异常：{e}"))??;
+
+    let _ = app
+        .asset_protocol_scope()
+        .allow_directory(PathBuf::from(&stats.dir), true);
+    Ok(stats)
+}
+
+#[tauri::command]
+async fn cleanup_attachments(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    default_dir: State<'_, DefaultAttachmentsDir>,
+    mode: String,
+) -> Result<attachments::CleanupResult, String> {
+    let def = default_dir
+        .0
+        .clone()
+        .ok_or_else(|| "应用数据目录不可用".to_owned())?;
+    let policy = local_config.attachments_config();
+    let store = attachment_store.inner().clone();
+    tokio::task::spawn_blocking(move || store.cleanup(&mode, &def, &policy))
+        .await
+        .map_err(|e| format!("清理附件任务异常：{e}"))?
+}
+
+#[tauri::command]
+fn open_attachments_dir(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    default_dir: State<'_, DefaultAttachmentsDir>,
+) -> Result<(), String> {
+    let target = attachment_store
+        .current_dir()
+        .or_else(|| default_dir.0.clone())
+        .ok_or_else(|| "附件目录不可用".to_owned())?;
+    if !target.exists() {
+        std::fs::create_dir_all(&target).map_err(|e| format!("创建附件目录失败：{e}"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer")
+            .arg(&target)
+            .creation_flags(0x08000000)
+            .spawn()
+            .map_err(|e| format!("打开文件夹失败：{e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开文件夹失败：{e}"))?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开文件夹失败：{e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -810,8 +977,28 @@ fn main() {
                 .map(|root| config::LocalConfigStore::with_dir(root.clone()))
                 .unwrap_or_else(config::LocalConfigStore::in_memory);
             let login_manager = agent::env::LoginManager::default();
-            let attachment_store = match app_data_root {
-                Some(root) => attachments::AttachmentStore::with_dir(root.join("attachments")),
+            let default_attachments_dir = app_data_root.as_ref().map(|root| root.join("attachments"));
+            let attachments_cfg = local_config.attachments_config();
+            let attachment_store = match default_attachments_dir.clone() {
+                Some(def) => {
+                    if let Some(custom) = attachments_cfg
+                        .dir
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let custom_path = PathBuf::from(custom);
+                        if let Err(e) = app
+                            .asset_protocol_scope()
+                            .allow_directory(&custom_path, true)
+                        {
+                            eprintln!("启动放行自定义附件目录 asset protocol 失败: {e}");
+                        }
+                        attachments::AttachmentStore::with_dir(custom_path)
+                    } else {
+                        attachments::AttachmentStore::with_dir(def)
+                    }
+                }
                 None => attachments::AttachmentStore::unavailable("应用数据目录不可用"),
             };
             let model_cache = cache_dir
@@ -825,12 +1012,23 @@ fn main() {
             let usage_cache = cache_dir
                 .map(agent::UsageCache::with_dir)
                 .unwrap_or_default();
+            app.manage(DefaultAttachmentsDir(default_attachments_dir.clone()));
             app.manage(local_config.clone());
             app.manage(login_manager);
-            app.manage(attachment_store);
+            app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
             app.manage(usage_cache.clone());
+            if let Some(def_dir) = default_attachments_dir {
+                let cleanup_store = attachment_store;
+                let cleanup_policy = attachments_cfg;
+                tauri::async_runtime::spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = cleanup_store.cleanup("expired", &def_dir, &cleanup_policy);
+                    })
+                    .await;
+                });
+            }
             // 启动时后台预热双端模型与会话列表，配合 inflight 去重避免与首屏请求重复拉起 CLI。
             let initial_cwd = app.state::<Shared>().lock().unwrap().folders[0].clone();
             let initial_key = normalize_path(&initial_cwd);
@@ -915,6 +1113,12 @@ fn main() {
             restore_folders,
             save_attachment,
             delete_attachment,
+            get_storage_stats,
+            update_storage_policy,
+            pick_attachments_dir,
+            reset_attachments_dir,
+            cleanup_attachments,
+            open_attachments_dir,
             send,
             stop,
             respond_permission

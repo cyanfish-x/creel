@@ -11,6 +11,8 @@ export type ChatImage = {
 
 export const MAX_IMAGES_PER_TURN = 10;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const WEBP_TRIGGER_BYTES = 256 * 1024;
+export const WEBP_MIN_SAVINGS_RATIO = 0.2;
 const COMPRESS_TRIGGER_BYTES = 1.5 * 1024 * 1024;
 const MAX_DIMENSION = 2048;
 
@@ -83,10 +85,51 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality?: number)
   return new Promise((resolve) => canvas.toBlob(resolve, mime, quality));
 }
 
+export function shouldAdoptWebp(originalSize: number, webpSize: number): boolean {
+  if (originalSize <= 0 || webpSize <= 0) return false;
+  return webpSize <= originalSize * (1 - WEBP_MIN_SAVINGS_RATIO);
+}
+
+export function chooseNormalizedBlob<T extends { size: number }>(
+  original: T,
+  opts: {
+    mime: string;
+    isSupportedMime: boolean;
+    resized: boolean;
+    webpBlob: T | null;
+    fallbackBlob: T | null;
+  },
+): T {
+  const { mime, isSupportedMime, resized, webpBlob, fallbackBlob } = opts;
+  const webpWins =
+    mime !== "image/gif" &&
+    webpBlob != null &&
+    (shouldAdoptWebp(original.size, webpBlob.size) || !isSupportedMime);
+
+  if (webpWins && webpBlob) {
+    if (fallbackBlob && !isSupportedMime && fallbackBlob.size < webpBlob.size) {
+      return fallbackBlob;
+    }
+    if (fallbackBlob && resized && fallbackBlob.size < webpBlob.size) {
+      return fallbackBlob;
+    }
+    return webpBlob;
+  }
+
+  if (fallbackBlob) {
+    if (!isSupportedMime || resized || fallbackBlob.size < original.size) {
+      return fallbackBlob;
+    }
+  }
+
+  return original;
+}
+
 async function normalizeImageBlob(file: File): Promise<Blob> {
   const mime = file.type.toLowerCase();
-  // GIF 动图保留原字节；小图直接原样保留避免无谓重压缩。
-  if (mime === "image/gif" || (SUPPORTED_MIMES.has(mime) && file.size <= COMPRESS_TRIGGER_BYTES)) {
+  const isSupportedMime = SUPPORTED_MIMES.has(mime);
+  // GIF 动图保留原字节；<= 256 KB 的受支持小图直接原样保留避免无谓重编码。
+  if (mime === "image/gif" || (isSupportedMime && file.size <= WEBP_TRIGGER_BYTES)) {
     return file;
   }
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") {
@@ -96,7 +139,8 @@ async function normalizeImageBlob(file: File): Promise<Blob> {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     try {
       const scale = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height));
-      if (scale === 1 && SUPPORTED_MIMES.has(mime) && file.size <= COMPRESS_TRIGGER_BYTES) {
+      const resized = scale < 1;
+      if (!resized && isSupportedMime && file.size <= WEBP_TRIGGER_BYTES) {
         return file;
       }
       const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -108,22 +152,35 @@ async function normalizeImageBlob(file: File): Promise<Blob> {
       if (!ctx) return file;
       ctx.drawImage(bitmap, 0, 0, w, h);
 
-      const needAlpha = mime === "image/png" || mime === "image/webp" ? canvasHasTransparency(ctx, w, h) : false;
-      const targetMime =
-        !SUPPORTED_MIMES.has(mime)
-          ? needAlpha
-            ? "image/png"
-            : "image/jpeg"
-          : needAlpha
-            ? "image/png"
-            : "image/jpeg";
-      const blob = await canvasToBlob(canvas, targetMime, targetMime === "image/jpeg" ? 0.88 : undefined);
-      if (!blob) return file;
-      // 如果原格式受支持且压缩后并未变小，则保留原图。
-      if (SUPPORTED_MIMES.has(mime) && blob.size >= file.size) {
-        return file;
+      // > 256 KB 的非 GIF 图片优先尝试编码为 WebP（支持透明通道，质量 0.88），节省 >= 20% 时采用。
+      const webpBlob = await canvasToBlob(canvas, "image/webp", 0.88);
+      const webpAdopted =
+        webpBlob != null && shouldAdoptWebp(file.size, webpBlob.size);
+
+      // 若仍在 <= 1.5 MB 且未缩放，未达到 WebP 节省阈值时直接保留原图，避免二次损失。
+      if (isSupportedMime && !resized && file.size <= COMPRESS_TRIGGER_BYTES) {
+        return webpAdopted && webpBlob ? webpBlob : file;
       }
-      return blob;
+
+      const needAlpha =
+        mime === "image/png" || mime === "image/webp"
+          ? canvasHasTransparency(ctx, w, h)
+          : false;
+      const targetMime = needAlpha ? "image/png" : "image/jpeg";
+      const fallbackBlob = webpAdopted
+        ? null
+        : await canvasToBlob(
+            canvas,
+            targetMime,
+            targetMime === "image/jpeg" ? 0.88 : undefined,
+          );
+      return chooseNormalizedBlob(file, {
+        mime,
+        isSupportedMime,
+        resized,
+        webpBlob,
+        fallbackBlob,
+      });
     } finally {
       bitmap.close();
     }

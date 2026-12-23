@@ -440,6 +440,57 @@
   font-size: 12px;
   color: var(--ink, inherit);
 }
+.storage-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.storage-sections h3 {
+  margin: 0 0 10px;
+}
+.storage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.storage-summary-line strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.storage-path-row {
+  font-size: 12.5px;
+}
+.storage-notice {
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent, #087969) 35%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent, #087969) 10%, transparent);
+  color: var(--accent, #087969);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.storage-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.storage-btn-danger-outline {
+  color: #f87171;
+  border-color: color-mix(in srgb, #dc2626 40%, var(--line));
+}
+.app:not(.dark) .storage-btn-danger-outline {
+  color: #b91c1c;
+}
+.storage-btn-danger {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #fff;
+}
+.storage-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
 .workspaceShell > aside nav {
   padding-bottom: 24px;
 }

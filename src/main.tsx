@@ -46,6 +46,17 @@ import {
 } from "./cliEnv";
 import { SettingsDialog, type SectionId } from "./SettingsDialog";
 import {
+  cleanupAttachments,
+  formatCleanupFeedback,
+  getStorageStats,
+  openAttachmentsDir,
+  pickAttachmentsDir,
+  resetAttachmentsDir,
+  updateStoragePolicy,
+  type CleanupMode,
+  type StorageStats,
+} from "./storage";
+import {
   NO_PROJECT_KEY,
   loadDrafts,
   loadLayout,
@@ -320,6 +331,11 @@ function App({
   >({});
   const [cliError, setCliError] = useState("");
   const cliCheckSeq = useRef(0);
+  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [storageNotice, setStorageNotice] = useState("");
+  const [storageError, setStorageError] = useState("");
   const [chats, setChats] = useState<Chat[]>(() => {
     const baseSettings = loadSettings();
     const defaultAgent: Agent = "codex";
@@ -667,6 +683,87 @@ function App({
     },
     [hydrateSessionDrafts, loadUsage],
   );
+  const refreshStorageStats = useCallback(async () => {
+    if (!isTauri()) return;
+    setStorageLoading(true);
+    setStorageError("");
+    try {
+      const next = await getStorageStats();
+      setStorageStats(next);
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStorageLoading(false);
+    }
+  }, []);
+  const handlePickStorageDir = useCallback(async () => {
+    setStorageBusy(true);
+    setStorageError("");
+    setStorageNotice("");
+    try {
+      const updated = await pickAttachmentsDir();
+      if (!updated) return;
+      setStorageStats(updated);
+      setStorageNotice("已迁移图片附件并切换到新目录");
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStorageBusy(false);
+    }
+  }, []);
+  const handleResetStorageDir = useCallback(async () => {
+    setStorageBusy(true);
+    setStorageError("");
+    setStorageNotice("");
+    try {
+      const updated = await resetAttachmentsDir();
+      setStorageStats(updated);
+      setStorageNotice("已恢复默认附件存储目录");
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStorageBusy(false);
+    }
+  }, []);
+  const handleOpenStorageDir = useCallback(async () => {
+    setStorageError("");
+    try {
+      await openAttachmentsDir();
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+  const handleUpdateStoragePolicy = useCallback(
+    async (maxTotalBytes: number | null, maxAgeDays: number | null) => {
+      setStorageBusy(true);
+      setStorageError("");
+      setStorageNotice("");
+      try {
+        const updated = await updateStoragePolicy(maxTotalBytes, maxAgeDays);
+        setStorageStats(updated);
+        setStorageNotice("已更新自动清理策略");
+      } catch (err) {
+        setStorageError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setStorageBusy(false);
+      }
+    },
+    [],
+  );
+  const handleCleanupStorage = useCallback(async (mode: CleanupMode) => {
+    setStorageBusy(true);
+    setStorageError("");
+    setStorageNotice("");
+    try {
+      const result = await cleanupAttachments(mode);
+      setStorageStats(result.stats);
+      setStorageNotice(formatCleanupFeedback(result, mode));
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStorageBusy(false);
+    }
+  }, []);
   const openSettings = useCallback(
     (section: SectionId = "permissions") => {
       setSettingsSection(section);
@@ -674,9 +771,12 @@ function App({
       if (section === "cli" && isTauri()) {
         setCliError("");
         void refreshCliEnv();
+      } else if (section === "storage" && isTauri()) {
+        setStorageNotice("");
+        void refreshStorageStats();
       }
     },
-    [refreshCliEnv],
+    [refreshCliEnv, refreshStorageStats],
   );
   const handlePickCli = useCallback(
     async (target: Agent) => {
@@ -2537,6 +2637,9 @@ function App({
           if (next === "cli" && native && !cliChecking) {
             setCliError("");
             void refreshCliEnv();
+          } else if (next === "storage" && native) {
+            setStorageNotice("");
+            void refreshStorageStats();
           }
         }}
         onRecheckCli={(target) => {
@@ -2547,6 +2650,19 @@ function App({
         onClearCli={(target) => void handleClearCli(target)}
         onStartCliLogin={(target) => void handleStartCliLogin(target)}
         onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
+        storageStats={storageStats}
+        storageLoading={storageLoading}
+        storageBusy={storageBusy}
+        storageNotice={storageNotice}
+        storageError={storageError}
+        onRefreshStorage={() => void refreshStorageStats()}
+        onPickStorageDir={() => void handlePickStorageDir()}
+        onResetStorageDir={() => void handleResetStorageDir()}
+        onOpenStorageDir={() => void handleOpenStorageDir()}
+        onUpdateStoragePolicy={(bytes, days) =>
+          void handleUpdateStoragePolicy(bytes, days)
+        }
+        onCleanupStorage={(mode) => void handleCleanupStorage(mode)}
       />
       {previewImg && (
         <ImageLightbox

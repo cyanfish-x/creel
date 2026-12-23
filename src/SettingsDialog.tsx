@@ -18,9 +18,18 @@ import {
   CODEX_PERMISSION_MODES,
   type Settings,
 } from "./settings";
+import {
+  MAX_AGE_DAYS_OPTIONS,
+  MAX_TOTAL_BYTES_OPTIONS,
+  formatStorageSummary,
+  limitToSelectValue,
+  parseOptionalLimit,
+  type CleanupMode,
+  type StorageStats,
+} from "./storage";
 import "./settings.css";
 
-export type SectionId = "permissions" | "cli";
+export type SectionId = "permissions" | "cli" | "storage";
 
 type SettingNavItem = {
   id: SectionId;
@@ -72,6 +81,26 @@ const NAV_ITEMS: SettingNavItem[] = [
       "cmd",
     ],
   },
+  {
+    id: "storage",
+    group: "数据与存储",
+    label: "存储管理",
+    icon: "folder",
+    keywords: [
+      "存储",
+      "附件",
+      "图片",
+      "空间",
+      "清理",
+      "目录",
+      "位置",
+      "c盘",
+      "d盘",
+      "配额",
+      "过期",
+      "storage",
+    ],
+  },
 ];
 
 function copyText(text: string, onDone: () => void) {
@@ -96,6 +125,17 @@ export function SettingsDialog({
   onClearCli,
   onStartCliLogin,
   onCancelCliLogin,
+  storageStats,
+  storageLoading = false,
+  storageBusy = false,
+  storageNotice = "",
+  storageError = "",
+  onRefreshStorage,
+  onPickStorageDir,
+  onResetStorageDir,
+  onOpenStorageDir,
+  onUpdateStoragePolicy,
+  onCleanupStorage,
 }: {
   open: boolean;
   onClose: () => void;
@@ -112,6 +152,20 @@ export function SettingsDialog({
   onClearCli?: (agent: Agent) => void;
   onStartCliLogin?: (agent: Agent) => void;
   onCancelCliLogin?: (agent: Agent) => void;
+  storageStats?: StorageStats | null;
+  storageLoading?: boolean;
+  storageBusy?: boolean;
+  storageNotice?: string;
+  storageError?: string;
+  onRefreshStorage?: () => void;
+  onPickStorageDir?: () => void;
+  onResetStorageDir?: () => void;
+  onOpenStorageDir?: () => void;
+  onUpdateStoragePolicy?: (
+    maxTotalBytes: number | null,
+    maxAgeDays: number | null,
+  ) => void;
+  onCleanupStorage?: (mode: CleanupMode) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -119,6 +173,7 @@ export function SettingsDialog({
   const [query, setQuery] = useState("");
   const [section, setSection] = useState<SectionId>(initialSection);
   const [copiedKey, setCopiedKey] = useState<string>("");
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const envMap = cliEnv ?? initialCliEnvMap();
 
   useEffect(() => {
@@ -130,9 +185,11 @@ export function SettingsDialog({
         setQuery("");
         setSection(initialSection);
         setCopiedKey("");
+        setConfirmClearAll(false);
         setTimeout(() => searchRef.current?.focus(), 0);
       } else {
         setSection(initialSection);
+        setConfirmClearAll(false);
       }
       wasOpenRef.current = true;
     } else {
@@ -168,6 +225,7 @@ export function SettingsDialog({
 
   function switchSection(next: SectionId) {
     setSection(next);
+    setConfirmClearAll(false);
     onSectionChange?.(next);
   }
 
@@ -214,11 +272,15 @@ export function SettingsDialog({
       ? "权限"
       : activeSection === "cli"
         ? "CLI 环境"
-        : "设置";
+        : activeSection === "storage"
+          ? "存储管理"
+          : "设置";
   const headerDesc =
     activeSection === "cli"
       ? "查看 Codex 与 Antigravity 的安装路径、版本和登录状态。登录由官方 CLI 完成，Creel 不保存账号密码或 API Key。"
-      : "配置新建对话和草稿的默认权限策略。修改仅影响之后新建的对话，重启后保留。";
+      : activeSection === "storage"
+        ? "管理本地图片附件的存储位置、空间配额与自动清理策略。清理图片不会删除对话文字记录。"
+        : "配置新建对话和草稿的默认权限策略。修改仅影响之后新建的对话，重启后保留。";
 
   return (
     <dialog
@@ -626,6 +688,211 @@ export function SettingsDialog({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+            ) : activeSection === "storage" ? (
+              <div className="settings-section storage-sections">
+                {storageError && (
+                  <div className="cli-inline-alert" role="alert">
+                    {storageError}
+                  </div>
+                )}
+                {storageNotice && (
+                  <div className="storage-notice" role="status">
+                    {storageNotice}
+                  </div>
+                )}
+
+                <div>
+                  <div className="cli-section-bar">
+                    <h3>占用概览</h3>
+                    {onRefreshStorage && (
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        disabled={storageLoading || storageBusy}
+                        onClick={onRefreshStorage}
+                      >
+                        <Icon name="refresh" />
+                        <span>{storageLoading ? "统计中…" : "刷新统计"}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="settings-card storage-card">
+                    <div className="storage-summary-line">
+                      <strong>
+                        {storageLoading && !storageStats
+                          ? "正在统计附件占用…"
+                          : storageStats
+                            ? formatStorageSummary(storageStats)
+                            : "暂无统计信息"}
+                      </strong>
+                    </div>
+                    <div className="cli-meta-row storage-path-row">
+                      <dt>位置</dt>
+                      <dd className="cli-path-cell">
+                        {storageStats && (
+                          <span
+                            className={
+                              storageStats.isDefault
+                                ? "cli-source-tag"
+                                : "cli-source-tag manual"
+                            }
+                          >
+                            {storageStats.isDefault ? "默认" : "自定义"}
+                          </span>
+                        )}
+                        <span
+                          className="cli-path-text"
+                          title={storageStats?.dir}
+                        >
+                          {storageStats?.dir || "—"}
+                        </span>
+                      </dd>
+                    </div>
+                    <div className="cli-actions">
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        disabled={storageBusy || !onPickStorageDir}
+                        onClick={() => onPickStorageDir?.()}
+                      >
+                        更改位置…
+                      </button>
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        disabled={!onOpenStorageDir}
+                        onClick={() => onOpenStorageDir?.()}
+                      >
+                        打开文件夹
+                      </button>
+                      {storageStats && !storageStats.isDefault && (
+                        <button
+                          type="button"
+                          className="cli-btn"
+                          disabled={storageBusy || !onResetStorageDir}
+                          onClick={() => onResetStorageDir?.()}
+                        >
+                          恢复默认
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h3>自动清理策略</h3>
+                  <div className="settings-card">
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <strong>空间上限</strong>
+                        <span>
+                          超出上限时优先清理未引用临时文件，再按最久未用淘汰旧图片，文字历史保留。
+                        </span>
+                      </div>
+                      <Select
+                        label="空间上限"
+                        value={limitToSelectValue(storageStats?.maxTotalBytes)}
+                        options={MAX_TOTAL_BYTES_OPTIONS.map((o) => ({
+                          value: o.value,
+                          label: o.label,
+                        }))}
+                        onChange={(v) => {
+                          if (!onUpdateStoragePolicy) return;
+                          onUpdateStoragePolicy(
+                            parseOptionalLimit(v),
+                            storageStats ? storageStats.maxAgeDays : 30,
+                          );
+                        }}
+                      />
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <strong>保留时长</strong>
+                        <span>超过保留天数的本地图片文件会自动淘汰。</span>
+                      </div>
+                      <Select
+                        label="保留时长"
+                        value={limitToSelectValue(storageStats?.maxAgeDays)}
+                        options={MAX_AGE_DAYS_OPTIONS.map((o) => ({
+                          value: o.value,
+                          label: o.label,
+                        }))}
+                        onChange={(v) => {
+                          if (!onUpdateStoragePolicy) return;
+                          onUpdateStoragePolicy(
+                            storageStats
+                              ? storageStats.maxTotalBytes
+                              : 500 * 1024 * 1024,
+                            parseOptionalLimit(v),
+                          );
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h3>手动释放空间</h3>
+                  <div className="settings-card">
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <strong>清理过期与临时图片</strong>
+                        <span>
+                          删除残留临时文件、超过 24 小时的未发送孤儿图片，以及超出配额或保留天数的旧图片。
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        disabled={storageBusy || !onCleanupStorage}
+                        onClick={() => onCleanupStorage?.("expired")}
+                      >
+                        清理过期与临时图片
+                      </button>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <strong>清空全部图片附件</strong>
+                        <span className="settings-risky-note">
+                          仅删除本地图片缓存文件，不影响对话文字记录；历史图片将显示为“图片已缺失”。
+                        </span>
+                      </div>
+                      {confirmClearAll ? (
+                        <div className="storage-confirm-actions">
+                          <button
+                            type="button"
+                            className="cli-btn storage-btn-danger"
+                            disabled={storageBusy || !onCleanupStorage}
+                            onClick={() => {
+                              setConfirmClearAll(false);
+                              onCleanupStorage?.("all");
+                            }}
+                          >
+                            确认清空
+                          </button>
+                          <button
+                            type="button"
+                            className="cli-btn"
+                            disabled={storageBusy}
+                            onClick={() => setConfirmClearAll(false)}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="cli-btn storage-btn-danger-outline"
+                          disabled={storageBusy || !onCleanupStorage}
+                          onClick={() => setConfirmClearAll(true)}
+                        >
+                          清空全部图片附件
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (
