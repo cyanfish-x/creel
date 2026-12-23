@@ -2,6 +2,14 @@ import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
 import { initialDockState, openFileTab } from "./dock";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
+import {
+  MAX_IMAGES_PER_TURN,
+  deleteAttachment,
+  imageSrc,
+  saveAttachment,
+  type ChatImage,
+} from "./attachments";
+import { ImageLightbox } from "./ImageLightbox";
 import { baseName } from "./fs";
 import { normalizeProjectRelPath, splitMentions } from "./fileRef";
 import { BranchPicker } from "./BranchPicker";
@@ -415,6 +423,60 @@ function App({
     isNoProject(p) ? { ...p, isNoProject: true } : p;
   const current = chats.find((c) => c.id === active)!;
   const { agent, status, turns, draft } = current;
+  const native = isTauri();
+  const attachments = current.attachments ?? [];
+  const [attNotice, setAttNotice] = useState("");
+  const [attUploading, setAttUploading] = useState(0);
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
+  useEffect(() => {
+    setAttNotice("");
+  }, [active]);
+  const handlePasteImages = useCallback(
+    (files: File[]) => {
+      if (!files.length) return;
+      if (!native) {
+        setAttNotice("请在 Creel 桌面端粘贴图片");
+        return;
+      }
+      const targetChatId = active;
+      const existing = chats.find((c) => c.id === targetChatId)?.attachments ?? [];
+      const room = MAX_IMAGES_PER_TURN - existing.length;
+      if (room <= 0) {
+        setAttNotice(`单条消息最多添加 ${MAX_IMAGES_PER_TURN} 张图片`);
+        return;
+      }
+      const picked = files.slice(0, room);
+      if (files.length > room) {
+        setAttNotice(`单条消息最多添加 ${MAX_IMAGES_PER_TURN} 张图片，已跳过多余图片`);
+      } else {
+        setAttNotice("");
+      }
+      setAttUploading((n) => n + picked.length);
+      for (const file of picked) {
+        saveAttachment(file)
+          .then((saved) => {
+            patch(targetChatId, (c) => ({
+              ...c,
+              attachments: [...(c.attachments ?? []), saved],
+            }));
+          })
+          .catch((err) => {
+            setAttNotice(String(err instanceof Error ? err.message : err));
+          })
+          .finally(() => {
+            setAttUploading((n) => Math.max(0, n - 1));
+          });
+      }
+    },
+    [native, active, chats],
+  );
+  const removeAttachment = useCallback((chatId: string, imgId: string) => {
+    patch(chatId, (c) => ({
+      ...c,
+      attachments: (c.attachments ?? []).filter((a) => a.id !== imgId),
+    }));
+    void deleteAttachment(imgId);
+  }, []);
   const project = normalizeProject(current.project);
   const noProj = isNoProject(project);
   const title = chatTitle(current);
@@ -426,7 +488,6 @@ function App({
       }),
     ).values(),
   ];
-  const native = isTauri();
 
   const { catalog, loading, problem } = current;
   const history = chatHistory(chats, "");
@@ -1109,20 +1170,24 @@ function App({
       }
       return;
     }
-    if (!draft.trim() || !native || loading) return;
+    if ((!draft.trim() && !attachments.length) || !native || loading || attUploading > 0) return;
     follow.current = true;
     setAway(false);
     setMenu("");
+    setAttNotice("");
     const index = turns.length;
+    const sentImages: ChatImage[] = attachments;
     patch(active, (c) => ({
       ...c,
       status: "连接中",
       draft: "",
+      attachments: [],
       turns: [
         ...c.turns,
         {
           started: Date.now(),
           question: draft,
+          ...(sentImages.length ? { images: sentImages } : {}),
           time: new Date().toTimeString().slice(0, 5),
           reply: "",
           notice: "",
@@ -1174,6 +1239,12 @@ function App({
           ...(selectedSkills.length ? { skills: selectedSkills } : {}),
         },
         text: draft,
+        ...(sentImages.length
+          ? {
+              imageIds: sentImages.map((img) => img.id),
+              turnIndex: index,
+            }
+          : {}),
         events,
       });
     } catch (error) {
@@ -1744,28 +1815,58 @@ function App({
             {turns.map((t, i) => (
               <section key={`${active}-${i}`}>
                 <div className="question">
-                  {noProj
-                    ? t.question
-                    : splitMentions(t.question, project.path).map((part, idx) => {
-                    if (typeof part === "string") return part;
-                    const label = part.ref.line
-                      ? `${baseName(part.ref.path)}:${part.ref.line}`
-                      : baseName(part.ref.path);
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="mentionPill"
-                        title={`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}（点击预览）`}
-                        onClick={() =>
-                          openFilePreview(part.ref.path, part.ref.line)
+                  {t.images && t.images.length > 0 && (
+                    <div className="questionImages">
+                      {t.images.map((img) => {
+                        const src = imageSrc(img);
+                        if (img.missing || !src) {
+                          return (
+                            <span key={img.id} className="questionImgMissing">
+                              <Icon name="file" />
+                              图片已缺失
+                            </span>
+                          );
                         }
-                      >
-                        <Icon name="file" />
-                        <span className="mentionPillText">{label}</span>
-                      </button>
-                    );
-                  })}
+                        return (
+                          <button
+                            key={img.id}
+                            type="button"
+                            className="questionImgBtn"
+                            title="点击查看大图"
+                            onClick={() => setPreviewImg(src)}
+                          >
+                            <img src={src} alt={img.name || "附件图片"} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {t.question && (
+                    <div className="questionText">
+                      {noProj
+                        ? t.question
+                        : splitMentions(t.question, project.path).map((part, idx) => {
+                            if (typeof part === "string") return part;
+                            const label = part.ref.line
+                              ? `${baseName(part.ref.path)}:${part.ref.line}`
+                              : baseName(part.ref.path);
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                className="mentionPill"
+                                title={`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}（点击预览）`}
+                                onClick={() =>
+                                  openFilePreview(part.ref.path, part.ref.line)
+                                }
+                              >
+                                <Icon name="file" />
+                                <span className="mentionPillText">{label}</span>
+                              </button>
+                            );
+                          })}
+                    </div>
+                  )}
                 </div>
                 <strong className="by">
                   <Icon name={agent} />
@@ -1871,6 +1972,39 @@ function App({
             )}
           </div>
           <div className="box">
+            {attachments.length > 0 && (
+              <div className="composerAttachments" aria-label="待发送图片">
+                {attachments.map((img) => {
+                  const src = imageSrc(img);
+                  return (
+                    <div key={img.id} className="attThumb">
+                      <button
+                        type="button"
+                        className="attThumbBtn"
+                        title={img.name || "点击预览大图"}
+                        onClick={() => src && setPreviewImg(src)}
+                      >
+                        {src ? (
+                          <img src={src} alt={img.name || "待发送图片"} />
+                        ) : (
+                          <Icon name="file" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="attRemove"
+                        aria-label="移除图片"
+                        title="移除图片"
+                        onClick={() => removeAttachment(active, img.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {attNotice && <div className="attNotice">{attNotice}</div>}
             <ComposerInput
               ref={input}
               placeholder={
@@ -1892,6 +2026,7 @@ function App({
                 if (!status) void submit();
               }}
               onOpenFile={openFilePreview}
+              onPasteImages={handlePasteImages}
             />
             <div className="row">
               {menu === "plus" && (
@@ -2034,7 +2169,10 @@ function App({
                 disabled={
                   !native ||
                   status === "停止中" ||
-                  (!status && (!!loading || !draft.trim()))
+                  (!status &&
+                    (!!loading ||
+                      attUploading > 0 ||
+                      (!draft.trim() && !attachments.length)))
                 }
                 title={status ? "停止" : "发送"}
                 onClick={submit}
@@ -2175,6 +2313,12 @@ function App({
         settings={settings}
         onChange={updateSettings}
       />
+      {previewImg && (
+        <ImageLightbox
+          src={previewImg}
+          onClose={() => setPreviewImg(null)}
+        />
+      )}
     </div>
   );
 }

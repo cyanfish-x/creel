@@ -154,31 +154,63 @@ fn delta(msg: &Value) -> Option<&str> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedImage {
+    pub path: String,
+    pub mime: String,
+    pub base64: Option<String>,
+}
+
 pub async fn run(
     name: &str,
     cwd: &Path,
     native: &mut Option<String>,
     app_data_dir: Option<&str>,
     prompt: (&str, &Value),
+    images: &[PreparedImage],
     stop: oneshot::Receiver<()>,
     approvals: mpsc::Receiver<(String, String)>,
+    on_sent: impl FnOnce(&str),
     emit: impl Fn(Value) -> Result<()>,
 ) -> Result<()> {
     let skip_permissions = name == "agy" && approval::agy_skip_permissions(prompt.1["mode"].as_str());
     let mut child = spawn(name, cwd, app_data_dir, skip_permissions)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    let outcome = exchange(name, cwd, native, prompt, stop, approvals, emit, pipes).await;
+    let outcome = exchange_with_images(
+        name, cwd, native, prompt, images, stop, approvals, on_sent, emit, pipes,
+    )
+    .await;
     if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
     outcome
 }
 
+#[cfg(test)]
 fn build_user_input(agy: bool, text: &str, choice: &Value) -> Value {
-    if agy {
-        return json!([{"type":"text","text":text}]);
-    }
+    build_user_input_with_images(agy, text, choice, &[])
+}
+
+fn build_user_input_with_images(
+    agy: bool,
+    text: &str,
+    choice: &Value,
+    images: &[PreparedImage],
+) -> Value {
     let mut parts: Vec<Value> = Vec::new();
+    if agy {
+        for img in images {
+            if let Some(data) = img.base64.as_deref() {
+                if !data.is_empty() {
+                    parts.push(json!({"type":"image","mimeType":img.mime,"data":data}));
+                }
+            }
+        }
+        if parts.is_empty() || !text.trim().is_empty() {
+            parts.push(json!({"type":"text","text":text}));
+        }
+        return Value::Array(parts);
+    }
     if let Some(skills) = choice["skills"].as_array() {
         for skill in skills {
             if let (Some(name), Some(path)) = (skill["name"].as_str(), skill["path"].as_str()) {
@@ -188,22 +220,63 @@ fn build_user_input(agy: bool, text: &str, choice: &Value) -> Value {
             }
         }
     }
+    for img in images {
+        if !img.path.is_empty() {
+            parts.push(json!({"type":"localImage","path":img.path}));
+        }
+    }
     if parts.is_empty() || !text.trim().is_empty() {
         parts.push(json!({"type":"text","text":text}));
     }
     Value::Array(parts)
 }
 
+async fn encode_images_for_agy(images: &[PreparedImage]) -> Result<Vec<PreparedImage>> {
+    let owned = images.to_vec();
+    tokio::task::spawn_blocking(move || {
+        let mut out = Vec::with_capacity(owned.len());
+        for mut img in owned {
+            if img.base64.is_none() {
+                let bytes = std::fs::read(&img.path)
+                    .map_err(|e| format!("读取图片附件失败：{e}"))?;
+                img.base64 = Some(crate::fs::encode_base64(&bytes));
+            }
+            out.push(img);
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| format!("图片编码任务异常：{e}"))?
+}
+
+#[cfg(test)]
 async fn exchange(
     name: &str,
     cwd: &Path,
     native: &mut Option<String>,
     prompt: (&str, &Value),
     stop: oneshot::Receiver<()>,
+    approvals: mpsc::Receiver<(String, String)>,
+    emit: impl Fn(Value) -> Result<()>,
+    pipes: (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
+) -> Result<()> {
+    exchange_with_images(name, cwd, native, prompt, &[], stop, approvals, |_| {}, emit, pipes)
+        .await
+}
+
+async fn exchange_with_images(
+    name: &str,
+    cwd: &Path,
+    native: &mut Option<String>,
+    prompt: (&str, &Value),
+    images: &[PreparedImage],
+    stop: oneshot::Receiver<()>,
     mut approvals: mpsc::Receiver<(String, String)>,
+    on_sent: impl FnOnce(&str),
     emit: impl Fn(Value) -> Result<()>,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<()> {
+    let mut on_sent = Some(on_sent);
     let (text, choice) = prompt;
     let agy = name == "agy";
     let mut lines = BufReader::new(output).lines();
@@ -306,7 +379,17 @@ async fn exchange(
                                 res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"配置超时")??,
                             }
                         }
-                        let part = build_user_input(agy, text, choice);
+                        let encoded_images;
+                        let effective_images: &[PreparedImage] = if agy && !images.is_empty() {
+                            encoded_images = tokio::select! {
+                                _ = &mut stop => break Err("已停止".into()),
+                                res = encode_images_for_agy(images) => res?,
+                            };
+                            &encoded_images
+                        } else {
+                            images
+                        };
+                        let part = build_user_input_with_images(agy, text, choice, effective_images);
                         let mut req = if agy {
                             json!({"id":3,"method":"session/prompt","params":{"sessionId":id,"prompt":part}})
                         } else {
@@ -321,6 +404,9 @@ async fn exchange(
                         }
                         write(&mut input, req).await?;
                         sent = true;
+                        if let Some(cb) = on_sent.take() {
+                            cb(id);
+                        }
                         emit(json!({"notice":"生成中"}))?;
                     }
                     Some(3) if agy => {

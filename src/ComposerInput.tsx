@@ -44,6 +44,7 @@ import {
   type ActiveSlash,
   type SlashCommand,
 } from "./slashCommand";
+import { extractPastedImages } from "./attachments";
 import "./mention.css";
 
 export type ComposerInputHandle = {
@@ -63,6 +64,7 @@ type Props = {
   onChange: (value: string) => void;
   onSubmit: () => void;
   onOpenFile: (path: string, line?: number) => void;
+  onPasteImages?: (files: File[]) => void;
 };
 
 const refreshMentionDecos = StateEffect.define<null>();
@@ -184,6 +186,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       onChange,
       onSubmit,
       onOpenFile,
+      onPasteImages,
     },
     ref,
   ) {
@@ -205,6 +208,8 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     onSubmitRef.current = onSubmit;
     const onOpenFileRef = useRef(onOpenFile);
     onOpenFileRef.current = onOpenFile;
+    const onPasteImagesRef = useRef(onPasteImages);
+    onPasteImagesRef.current = onPasteImages;
     const projectPathRef = useRef(projectPath);
     projectPathRef.current = projectPath;
     const disableMentionsRef = useRef(disableMentions);
@@ -484,6 +489,14 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       );
 
       const blurListener = EditorView.domEventHandlers({
+        paste: (event, view) => {
+          if (view.composing || !onPasteImagesRef.current) return false;
+          const images = extractPastedImages(event.clipboardData);
+          if (!images.length) return false;
+          event.preventDefault();
+          onPasteImagesRef.current(images);
+          return true;
+        },
         blur: () => {
           // 留出点击弹窗按钮的窗口期
           setTimeout(() => {

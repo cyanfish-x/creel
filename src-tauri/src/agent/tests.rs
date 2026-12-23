@@ -941,3 +941,45 @@ async fn model_cache_filters_skills_by_whitelist_and_strips_on_fallback() {
     assert!(fallback_b.get("commands").is_none());
     assert_eq!(fallback_b["model"], "m1");
 }
+
+#[test]
+fn builds_image_inputs_and_preserves_image_only_codex_turns() {
+    let codex_img = PreparedImage {
+        path: "C:\\data\\attachments\\abc.png".into(),
+        mime: "image/png".into(),
+        base64: None,
+    };
+    let codex_only = build_user_input_with_images(false, "", &json!({}), &[codex_img.clone()]);
+    assert_eq!(codex_only, json!([{"type": "localImage", "path": "C:\\data\\attachments\\abc.png"}]));
+
+    let codex_mixed = build_user_input_with_images(false, "这是什么", &json!({}), &[codex_img]);
+    assert_eq!(codex_mixed.as_array().unwrap().len(), 2);
+    assert_eq!(codex_mixed[0]["type"], "localImage");
+    assert_eq!(codex_mixed[1], json!({"type": "text", "text": "这是什么"}));
+
+    let agy_img = PreparedImage {
+        path: "C:\\data\\attachments\\abc.png".into(),
+        mime: "image/png".into(),
+        base64: Some("AAAA".into()),
+    };
+    let agy_only = build_user_input_with_images(true, "   ", &json!({}), &[agy_img]);
+    assert_eq!(agy_only, json!([{"type": "image", "mimeType": "image/png", "data": "AAAA"}]));
+
+    // parse_codex_thread 保留纯图轮次，同时 text_from_content 仍保持纯文本语义
+    let thread_res = json!({
+        "thread": {
+            "turns": [{
+                "status": "completed",
+                "items": [{
+                    "type": "userMessage",
+                    "content": [{"type": "localImage", "path": "C:\\data\\attachments\\abc.png"}]
+                }]
+            }]
+        }
+    });
+    assert_eq!(history::text_from_content(&thread_res["thread"]["turns"][0]["items"][0]["content"]), "");
+    let parsed = history::parse_codex_thread(&thread_res);
+    let turns = parsed["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0]["rawImagePaths"], json!(["C:\\data\\attachments\\abc.png"]));
+}

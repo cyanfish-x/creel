@@ -34,12 +34,14 @@ export type Activity = {
   status?: string;
   approval?: Approval;
 };
+import type { ChatImage } from "./attachments";
 export type Turn = {
   started?: number;
   ended?: number;
   outcome?: string;
   messages?: Record<string, number>;
   question: string;
+  images?: ChatImage[];
   reply: string;
   notice: string;
   time?: string;
@@ -52,6 +54,7 @@ export type Chat = {
   turns: Turn[];
   unread?: boolean;
   draft: string;
+  attachments?: ChatImage[];
   status: string;
   nativeId?: string;
   title?: string;
@@ -110,7 +113,11 @@ export function newChatDraft(chats: Chat[], project: Project) {
 }
 
 export function chatTitle(c: Chat) {
-  return c.title || c.turns[0]?.question || "新建对话";
+  if (c.title) return c.title;
+  const first = c.turns[0];
+  if (first?.question) return first.question;
+  if (first?.images?.length) return "图片对话";
+  return "新建对话";
 }
 
 export function chatHistory(chats: Chat[], search: string) {

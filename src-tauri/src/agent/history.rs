@@ -321,11 +321,24 @@ pub(super) fn text_from_content(content: &Value) -> String {
     }
 }
 
+pub(super) fn extract_codex_user_images(content: &Value) -> Vec<String> {
+    let Some(arr) = content.as_array() else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter(|c| c["type"].as_str() == Some("localImage"))
+        .filter_map(|c| c["path"].as_str())
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(super) fn parse_codex_thread(result: &Value) -> Value {
     let thread = &result["thread"];
     let mut turns = Vec::new();
     for t in thread["turns"].as_array().into_iter().flatten() {
         let mut question = String::new();
+        let mut raw_image_paths: Vec<String> = Vec::new();
         let mut blocks: Vec<Value> = Vec::new();
         let mut reply_parts: Vec<String> = Vec::new();
         for item in t["items"].as_array().into_iter().flatten() {
@@ -338,6 +351,7 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                         }
                         question.push_str(&text);
                     }
+                    raw_image_paths.extend(extract_codex_user_images(&item["content"]));
                 }
                 "agentMessage" => {
                     if let Some(text) = item["text"].as_str() {
@@ -357,7 +371,7 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                 }
             }
         }
-        if question.is_empty() && blocks.is_empty() {
+        if question.is_empty() && raw_image_paths.is_empty() && blocks.is_empty() {
             continue;
         }
         let outcome = match t["status"].as_str() {
@@ -369,7 +383,7 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
         let notice = t["error"]["message"].as_str().unwrap_or_default();
         let started = t["startedAt"].as_i64().map(|s| s.saturating_mul(1000));
         let ended = t["completedAt"].as_i64().map(|s| s.saturating_mul(1000));
-        turns.push(json!({
+        let mut turn_obj = json!({
             "question": question,
             "reply": reply_parts.join("\n\n"),
             "notice": notice,
@@ -377,7 +391,11 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
             "blocks": blocks,
             "started": started,
             "ended": ended,
-        }));
+        });
+        if !raw_image_paths.is_empty() {
+            turn_obj["rawImagePaths"] = json!(raw_image_paths);
+        }
+        turns.push(turn_obj);
     }
     json!({
         "turns": turns,

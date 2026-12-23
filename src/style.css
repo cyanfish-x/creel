@@ -646,6 +646,166 @@ article section {
   margin: 0 0 22px auto;
   border-radius: 17px 17px 4px 17px;
 }
+.questionImages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.questionImages + .questionText {
+  margin-top: 8px;
+}
+.questionImgBtn {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+  cursor: zoom-in;
+}
+.questionImgBtn img {
+  display: block;
+  max-width: 240px;
+  max-height: 180px;
+  object-fit: cover;
+}
+.questionImgMissing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.composerAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 4px 10px;
+}
+.attThumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.attThumbBtn {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  display: block;
+}
+.attThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.attRemove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(20, 24, 23, 0.72);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.attRemove:hover {
+  background: rgba(20, 24, 23, 0.92);
+}
+.attNotice {
+  font-size: 12px;
+  color: #cc6e44;
+  padding: 0 6px 6px;
+}
+.imgLightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(10, 14, 13, 0.76);
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+.imgLightbox.dragging,
+.imgLightbox.dragging img {
+  cursor: grabbing;
+}
+.imgLightbox img {
+  max-width: min(92vw, 1280px);
+  max-height: 88vh;
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  background: var(--bg);
+  cursor: grab;
+  transform-origin: center center;
+  touch-action: none;
+  will-change: transform;
+}
+.imgLightboxBar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(20, 24, 23, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  color: #f3f6f5;
+  font-size: 13px;
+}
+.imgLightboxBar button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+}
+.imgLightboxBar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.imgLightboxPct {
+  min-width: 52px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.imgLightboxSep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.18);
+}
 .reply {
   margin-top: 10px;
   line-height: 1.85;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agent;
+mod attachments;
 mod fs;
 mod git;
 
@@ -334,6 +335,7 @@ async fn load_session(
     state: State<'_, Shared>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
+    attachment_store: State<'_, attachments::AttachmentStore>,
     project: usize,
     agent: String,
     chat: Option<String>,
@@ -358,6 +360,8 @@ async fn load_session(
         history_cache.put_replay(&agent, &native_id, updated_at, fresh.clone());
         fresh
     };
+    // 实时回填附件元数据，不把文件路径存在性缓存进 HistoryCache。
+    attachment_store.hydrate_loaded_turns(&agent, &native_id, &mut loaded);
     if let Some(ctx) = usage_cache.get_context(&agent, &native_id) {
         if let Some(obj) = loaded.as_object_mut() {
             obj.insert("contextUsage".to_owned(), ctx);
@@ -440,19 +444,92 @@ async fn models(
         .await
 }
 
+fn decode_header_name(raw: Option<&str>) -> Option<String> {
+    let s = raw?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+#[tauri::command]
+async fn save_attachment(
+    request: tauri::ipc::Request<'_>,
+    attachment_store: State<'_, attachments::AttachmentStore>,
+) -> Result<attachments::AttachmentMeta, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("图片上传格式错误，请使用二进制流".into());
+    };
+    let name = decode_header_name(
+        request
+            .headers()
+            .get("x-file-name")
+            .and_then(|v| v.to_str().ok()),
+    );
+    let owned = bytes.clone();
+    let store = attachment_store.inner().clone();
+    tokio::task::spawn_blocking(move || store.save_bytes(&owned, name))
+        .await
+        .map_err(|e| format!("保存图片任务异常：{e}"))?
+}
+
+#[tauri::command]
+fn delete_attachment(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    id: String,
+) -> Result<bool, String> {
+    attachment_store.delete_unreferenced(&id)
+}
+
 #[tauri::command]
 async fn send(
     state: State<'_, Shared>,
     cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
+    attachment_store: State<'_, attachments::AttachmentStore>,
     project: usize,
     agent: String,
     chat: String,
     text: String,
     mut choice: Value,
+    image_ids: Option<Vec<String>>,
+    turn_index: Option<usize>,
     events: Channel<Value>,
 ) -> Result<(), String> {
+    let resolved_images = match image_ids {
+        Some(ref ids) if !ids.is_empty() => attachment_store.resolve_for_send(ids)?,
+        _ => Vec::new(),
+    };
+    let prepared_images: Vec<agent::PreparedImage> = resolved_images
+        .iter()
+        .map(|r| agent::PreparedImage {
+            path: r.meta.path.clone(),
+            mime: r.meta.mime.clone(),
+            base64: None,
+        })
+        .collect();
+    let image_metas: Vec<attachments::AttachmentMeta> =
+        resolved_images.into_iter().map(|r| r.meta).collect();
+    if text.trim().is_empty() && prepared_images.is_empty() {
+        return Err("消息不能为空".into());
+    }
     let key = (project, agent.clone(), chat);
     let (tx, rx) = oneshot::channel();
     let (atx, arx) = mpsc::channel(32);
@@ -496,8 +573,19 @@ async fn send(
         &mut id,
         app_data_dir.as_deref(),
         (&text, &choice),
+        &prepared_images,
         rx,
         arx,
+        |native_id| {
+            if !image_metas.is_empty() {
+                if let Some(idx) = turn_index {
+                    if let Err(e) = attachment_store.record_turn(&agent, native_id, idx, &image_metas)
+                    {
+                        eprintln!("记录附件历史索引失败: {e}");
+                    }
+                }
+            }
+        },
         |event| {
             if let Some(cu) = event.get("contextUsage") {
                 *latest_ctx.lock().unwrap() = Some(cu.clone());
@@ -542,11 +630,8 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             let cache_dir = app.path().app_cache_dir().ok();
-            let no_project_dir = app
-                .path()
-                .app_data_dir()
-                .ok()
-                .map(|d| d.join("no-project"));
+            let app_data_root = app.path().app_data_dir().ok();
+            let no_project_dir = app_data_root.as_ref().map(|d| d.join("no-project"));
             if let Some(dir) = no_project_dir {
                 match std::fs::create_dir_all(&dir) {
                     Ok(()) => {
@@ -560,6 +645,10 @@ fn main() {
                     }
                 }
             }
+            let attachment_store = match app_data_root {
+                Some(root) => attachments::AttachmentStore::with_dir(root.join("attachments")),
+                None => attachments::AttachmentStore::unavailable("应用数据目录不可用"),
+            };
             let model_cache = cache_dir
                 .clone()
                 .map(agent::ModelCache::with_dir)
@@ -571,6 +660,7 @@ fn main() {
             let usage_cache = cache_dir
                 .map(agent::UsageCache::with_dir)
                 .unwrap_or_default();
+            app.manage(attachment_store);
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
             app.manage(usage_cache.clone());
@@ -638,6 +728,8 @@ fn main() {
             load_session,
             pick_folder,
             restore_folders,
+            save_attachment,
+            delete_attachment,
             send,
             stop,
             respond_permission
