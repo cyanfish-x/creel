@@ -4,4 +4,4 @@
 - 前端用 Bun 与 bun.lock，Rust 用 Cargo 与 Cargo.lock。命令见 [README](README.md)。
 - 增删改功能、修复缺陷、重构或调整测试前读[测试维护](docs/testing.md)，同步维护相关用例，日常运行 `bun run verify`。
 - 界面和交互以 [prototype/index.html](prototype/index.html) 为准（本机目录 `D:\dev_work\creel\prototype`，含 `theme.css`、`panel.js` 和 `panel.css`）。改动前对照原型，沿用已有操作路径，不另行设计，不把模拟数据带入应用。
-- 验证桌面 IPC 必须运行真实 Tauri 窗口，浏览器预览不能代替。真实 CLI 请求会消耗账户用量。
+- 验证桌面 IPC、启动流程或跨重启状态必须运行真实 Tauri 窗口，浏览器预览不能代替。无 GUI 操控工具时，在 Windows 下用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` 启动 `src-tauri/target/debug/creel.exe`（配合 `bun run dev`），通过 CDP 连接断言 IPC、DOM、`localStorage` 与零控制台报错；测试后还原用户 `localStorage` 并关闭测试进程。涉及真实 CLI 请求前注意会消耗账户用量。若 Shell `PATH` 缺 Cargo，先补 `$env:Path = "$HOME\.cargo\bin;$env:Path"`。
