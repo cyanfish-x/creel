@@ -5,6 +5,7 @@ import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
 import { resolveMode, selectModel } from "../src/models";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
+import { SettingsDialog } from "../src/SettingsDialog";
 import { receive, type Chat, type Event } from "../src/chat";
 
 function stream(events: Event[]) {
@@ -253,4 +254,37 @@ test("ModelPicker 在模型名前渲染当前助手图标", () => {
     />,
   );
   expect(html).toMatch(/<button[^>]*id="effort"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>GPT Test<\/span>/);
+});
+
+test("权限设置页以图标悬停气泡展示说明，高风险权限标记警示态", () => {
+  const safeHtml = renderToStaticMarkup(
+    <SettingsDialog
+      open={true}
+      initialSection="permissions"
+      onClose={() => {}}
+      settings={DEFAULT_SETTINGS}
+      onChange={() => {}}
+    />,
+  );
+  expect(safeHtml).toContain('role="tooltip"');
+  expect(safeHtml).toContain('aria-describedby="settings-perm-tip-codex"');
+  expect(safeHtml).toContain('aria-describedby="settings-perm-tip-agy"');
+  expect(safeHtml).toContain("仅允许读取，执行命令或修改前询问");
+  expect(safeHtml).toContain("执行命令前需要你审批");
+  expect(safeHtml).not.toContain("settings-risky-note");
+  expect(safeHtml).not.toContain("settings-hint risky");
+
+  const riskyHtml = renderToStaticMarkup(
+    <SettingsDialog
+      open={true}
+      initialSection="permissions"
+      onClose={() => {}}
+      settings={{ defaultPermissions: { codex: "full", agy: "turbo" } }}
+      onChange={() => {}}
+    />,
+  );
+  expect(riskyHtml).toContain("settings-hint risky");
+  expect(riskyHtml).toContain("可不受限制地访问网络和本机文件");
+  expect(riskyHtml).toContain("自动批准所有命令与工具，不受限制");
+  expect(riskyHtml).not.toContain("settings-risky-note");
 });

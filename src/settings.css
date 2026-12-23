@@ -193,6 +193,117 @@
 .app:not(.dark) .settings-row-info span.settings-risky-note {
   color: #c2410c;
 }
+.settings-row-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.settings-hint {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.settings-hint-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.72;
+  cursor: default;
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease,
+    background 0.12s ease;
+}
+.settings-hint-trigger svg {
+  width: 15px;
+  height: 15px;
+}
+.settings-hint-trigger:hover,
+.settings-hint-trigger:focus-visible {
+  opacity: 1;
+  color: var(--ink);
+  background: #89929d1c;
+}
+.settings-hint.risky .settings-hint-trigger {
+  color: #f59e0b;
+  opacity: 0.88;
+}
+.app:not(.dark) .settings-hint.risky .settings-hint-trigger {
+  color: #c2410c;
+}
+.settings-hint.risky .settings-hint-trigger:hover,
+.settings-hint.risky .settings-hint-trigger:focus-visible {
+  opacity: 1;
+  color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+}
+.app:not(.dark) .settings-hint.risky .settings-hint-trigger:hover,
+.app:not(.dark) .settings-hint.risky .settings-hint-trigger:focus-visible {
+  color: #c2410c;
+  background: color-mix(in srgb, #c2410c 10%, transparent);
+}
+.settings-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  z-index: 30;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #ffffff1a;
+  background: #2b333b;
+  color: #f4f6f8;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 8px 24px #0000004d;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(3px);
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease,
+    visibility 0.14s ease;
+}
+.settings-tooltip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: 1px solid #ffffff1a;
+  border-bottom: 1px solid #ffffff1a;
+  background: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.app:not(.dark) .settings-tooltip {
+  border-color: transparent;
+  background: #242a30;
+  color: #f8fafc;
+  box-shadow: 0 8px 22px #1018202e;
+}
+.app:not(.dark) .settings-tooltip::after {
+  border-color: transparent;
+}
+.settings-hint:hover .settings-tooltip,
+.settings-hint-trigger:focus-visible + .settings-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
 .settings-empty-nav,
 .settings-empty-pane {
   padding: 18px 10px;

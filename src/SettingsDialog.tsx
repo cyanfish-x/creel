@@ -109,6 +109,35 @@ function copyText(text: string, onDone: () => void) {
   }
 }
 
+function PermissionHint({
+  id,
+  label,
+  description,
+  risky,
+}: {
+  id: string;
+  label: string;
+  description?: string;
+  risky: boolean;
+}) {
+  if (!description) return null;
+  return (
+    <span className={risky ? "settings-hint risky" : "settings-hint"}>
+      <button
+        type="button"
+        className="settings-hint-trigger"
+        aria-label={`${label}说明`}
+        aria-describedby={id}
+      >
+        <Icon name={risky ? "alert" : "info"} />
+      </button>
+      <span id={id} role="tooltip" className="settings-tooltip">
+        {description}
+      </span>
+    </span>
+  );
+}
+
 export function SettingsDialog({
   open,
   onClose,
@@ -361,27 +390,26 @@ export function SettingsDialog({
                     <div className="settings-row">
                       <div className="settings-row-info">
                         <strong>Codex 默认权限</strong>
-                        <span
-                          className={
-                            codexMode.tone === "danger"
-                              ? "settings-risky-note"
-                              : undefined
-                          }
-                        >
-                          {codexMode.description}
-                        </span>
                       </div>
-                      <Select
-                        label="Codex 默认权限"
-                        value={settings.defaultPermissions.codex}
-                        options={CODEX_PERMISSION_MODES.map((m) => ({
-                          value: m.value,
-                          label: m.name ?? m.value,
-                          description: m.description,
-                          tone: m.tone,
-                        }))}
-                        onChange={(v) => updatePermission("codex", v)}
-                      />
+                      <div className="settings-row-control">
+                        <PermissionHint
+                          id="settings-perm-tip-codex"
+                          label="Codex 默认权限"
+                          description={codexMode.description}
+                          risky={codexMode.tone === "danger"}
+                        />
+                        <Select
+                          label="Codex 默认权限"
+                          value={settings.defaultPermissions.codex}
+                          options={CODEX_PERMISSION_MODES.map((m) => ({
+                            value: m.value,
+                            label: m.name ?? m.value,
+                            description: m.description,
+                            tone: m.tone,
+                          }))}
+                          onChange={(v) => updatePermission("codex", v)}
+                        />
+                      </div>
                     </div>
                   )}
 
@@ -389,27 +417,26 @@ export function SettingsDialog({
                     <div className="settings-row">
                       <div className="settings-row-info">
                         <strong>Antigravity 默认权限</strong>
-                        <span
-                          className={
-                            agyMode.tone === "danger"
-                              ? "settings-risky-note"
-                              : undefined
-                          }
-                        >
-                          {agyMode.description}
-                        </span>
                       </div>
-                      <Select
-                        label="Antigravity 默认权限"
-                        value={settings.defaultPermissions.agy}
-                        options={AGY_PERMISSION_MODES.map((m) => ({
-                          value: m.value,
-                          label: m.name ?? m.value,
-                          description: m.description,
-                          tone: m.tone,
-                        }))}
-                        onChange={(v) => updatePermission("agy", v)}
-                      />
+                      <div className="settings-row-control">
+                        <PermissionHint
+                          id="settings-perm-tip-agy"
+                          label="Antigravity 默认权限"
+                          description={agyMode.description}
+                          risky={agyMode.tone === "danger"}
+                        />
+                        <Select
+                          label="Antigravity 默认权限"
+                          value={settings.defaultPermissions.agy}
+                          options={AGY_PERMISSION_MODES.map((m) => ({
+                            value: m.value,
+                            label: m.name ?? m.value,
+                            description: m.description,
+                            tone: m.tone,
+                          }))}
+                          onChange={(v) => updatePermission("agy", v)}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
