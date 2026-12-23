@@ -1418,13 +1418,13 @@ function App({
       additions?: number;
       deletions?: number;
       line?: number;
+      truncated?: boolean;
     }) => {
       const rel = !noProj
         ? normalizeProjectRelPath(input.path, project.path)
         : null;
-      const displayPath =
-        rel ??
-        input.path.replace(/\\/g, "/").replace(/^\/+([a-zA-Z]:\/)/, "$1");
+      const abs = !rel ? normalizeAbsoluteFilePath(input.path) : null;
+      const displayPath = rel ?? abs ?? input.path.replace(/\\/g, "/");
       if (!displayPath) return;
       setDockState((prev) =>
         openDiffTab(

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import parser from "gitdiff-parser";
 import { Icon } from "./Icon";
+import { normalizeAbsoluteFilePath } from "./fileRef";
 import { pathSegments } from "./fs";
 import type { DiffPayload } from "./dock";
 
@@ -29,7 +30,9 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
 
   const segments = pathSegments(payload.path);
   const isExternal = payload.inProject === false;
-  const canOpenFile = Boolean(onOpenFile);
+  const canOpenFile = Boolean(
+    onOpenFile && (!isExternal || normalizeAbsoluteFilePath(payload.path)),
+  );
 
   const firstNewLine = useMemo(() => {
     if (payload.line && payload.line > 0) return payload.line;
@@ -189,6 +192,19 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
                 })}
               </div>
             ))}
+          </div>
+        )}
+        {payload.truncated && (
+          <div className="dvTruncated" role="status">
+            <span>差异过长，仅展示前段变更</span>
+            {canOpenFile && (
+              <button
+                type="button"
+                onClick={() => onOpenFile?.(payload.path, firstNewLine, isExternal)}
+              >
+                打开文件查看完整内容
+              </button>
+            )}
           </div>
         )}
       </div>

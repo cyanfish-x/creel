@@ -1232,4 +1232,11 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     assert_eq!(blocks[0]["files"][0]["additions"], 1);
     assert_eq!(blocks[0]["files"][0]["deletions"], 1);
     assert!(blocks[0]["files"][0]["diff"].as_str().unwrap().contains("+c\n"));
+
+    // 6. 大 diff 超过行数上限时显式标记 truncated: true
+    let huge_new = (0..1700).map(|i| format!("row-{i}")).collect::<Vec<_>>().join("\n");
+    let huge_computed = diff::compute_unified_diff("src/huge.txt", None, &huge_new);
+    assert!(huge_computed.truncated);
+    assert_eq!(huge_computed.additions, 1700);
+    assert_eq!(huge_computed.deletions, 0);
 }

@@ -25,6 +25,7 @@ export type DiffPayload = {
   deletions?: number;
   line?: number;
   inProject?: boolean;
+  truncated?: boolean;
 };
 
 export type DockTab =
@@ -245,6 +246,7 @@ export function openDiffTab(
     deletions?: number;
     line?: number;
     inProject?: boolean;
+    truncated?: boolean;
   },
 ): DockState {
   const path = input.path.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -260,6 +262,7 @@ export function openDiffTab(
     ...(input.deletions != null ? { deletions: input.deletions } : {}),
     ...(input.line != null && input.line > 0 ? { line: input.line } : {}),
     ...(input.inProject != null ? { inProject: input.inProject } : {}),
+    ...(input.truncated ? { truncated: true } : {}),
   };
   const existing = state.tabs.find((t) => t.id === id && t.kind === "diff");
   const tabs = existing

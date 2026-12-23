@@ -917,3 +917,24 @@
   white-space: pre;
   color: var(--ink);
 }
+
+.dvTruncated {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+.dvTruncated button {
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+.dvTruncated button:hover {
+  background: var(--soft);
+}

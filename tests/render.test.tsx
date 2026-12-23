@@ -405,4 +405,23 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
   expect(diffHtml).toContain("打开文件");
   expect(diffHtml).toContain("new2");
   expect(diffHtml).toContain("@@ -1,2 +1,3 @@");
+  expect(diffHtml).not.toContain("dvTruncated");
+
+  // 截断时展示提示，且项目外相对路径不渲染无效的打开文件按钮
+  const truncHtml = renderToStaticMarkup(
+    <DiffTab
+      projectLabel="creel"
+      payload={{
+        key: "e2:0:huge.txt",
+        path: "huge.txt",
+        projectId: 1,
+        diff: diffText,
+        inProject: false,
+        truncated: true,
+      }}
+      onOpenFile={() => {}}
+    />,
+  );
+  expect(truncHtml).toContain("差异过长，仅展示前段变更");
+  expect(truncHtml).not.toContain("dvOpenBtn");
 });

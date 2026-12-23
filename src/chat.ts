@@ -27,6 +27,7 @@ export type ActivityFile = {
   additions?: number;
   deletions?: number;
   diff?: string;
+  truncated?: boolean;
 };
 export type Activity = {
   id?: string;
@@ -218,6 +219,7 @@ function mergeActivityFiles(
     if (item.additions != null) existing.additions = item.additions;
     if (item.deletions != null) existing.deletions = item.deletions;
     if (item.diff) existing.diff = item.diff;
+    if (item.truncated) existing.truncated = true;
   }
   return out;
 }

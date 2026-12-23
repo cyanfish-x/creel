@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     fs as stdfs,
     path::{Component, Path, PathBuf},
+    sync::{Mutex, OnceLock},
 };
 use tauri::State;
 
@@ -139,16 +141,22 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<Value, String> {
     }))
 }
 
-fn normalize_external_path(raw: &str) -> String {
-    let mut s = raw.trim().replace('\\', "/");
+fn external_allowlist() -> &'static Mutex<HashSet<PathBuf>> {
+    static ALLOWLIST: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    ALLOWLIST.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub(crate) fn normalize_external_path(raw: &str) -> String {
+    let s = raw.trim().replace('\\', "/");
     // 兼容 ACP/file URI 带前导斜杠的 Windows 盘符，如 /d:/foo/bar
-    while s.starts_with('/') && s.len() >= 4 {
-        let bytes = s.as_bytes();
-        if bytes[1].is_ascii_alphabetic() && bytes[2] == b':' && bytes[3] == b'/' {
-            s = s[1..].to_owned();
-            break;
-        }
-        break;
+    let bytes = s.as_bytes();
+    if bytes.len() >= 4
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && bytes[3] == b'/'
+    {
+        return s[1..].to_owned();
     }
     s
 }
@@ -162,11 +170,33 @@ fn resolve_absolute(raw: &str) -> Result<PathBuf, String> {
     stdfs::canonicalize(path).map_err(|e| format!("路径不存在或无法访问：{e}"))
 }
 
+/// 登记会话工具调用中实际出现过的外部文件，收紧项目外只读预览与定位边界。
+pub(crate) fn allow_external_file(raw: &str) {
+    let normalized = normalize_external_path(raw);
+    let path = Path::new(&normalized);
+    if !path.is_absolute() {
+        return;
+    }
+    if let Ok(canon) = stdfs::canonicalize(path) {
+        if canon.is_file() {
+            external_allowlist().lock().unwrap().insert(canon);
+        }
+    }
+}
+
+fn resolve_allowed_external(raw: &str) -> Result<PathBuf, String> {
+    let target = resolve_absolute(raw)?;
+    if !external_allowlist().lock().unwrap().contains(&target) {
+        return Err("不允许访问未在会话工具调用中出现的外部路径".into());
+    }
+    Ok(target)
+}
+
 pub fn read_file_external(raw: &str) -> Result<Value, String> {
     if raw.trim().is_empty() {
         return Err("文件路径不能为空".into());
     }
-    let target = resolve_absolute(raw)?;
+    let target = resolve_allowed_external(raw)?;
     let display = clean_display_path(&target);
     read_file_at(&target, &display.replace('\\', "/"))
 }
@@ -271,7 +301,7 @@ pub fn read_image_external(raw: &str) -> Result<Value, String> {
     if raw.trim().is_empty() {
         return Err("文件路径不能为空".into());
     }
-    let target = resolve_absolute(raw)?;
+    let target = resolve_allowed_external(raw)?;
     let display = clean_display_path(&target);
     read_image_at(&target, &display.replace('\\', "/"))
 }
@@ -430,7 +460,7 @@ fn reveal(root: &Path, rel: &str) -> Result<Value, String> {
 }
 
 fn reveal_external(raw: &str) -> Result<Value, String> {
-    let target = resolve_absolute(raw)?;
+    let target = resolve_allowed_external(raw)?;
     reveal_at(&target)
 }
 

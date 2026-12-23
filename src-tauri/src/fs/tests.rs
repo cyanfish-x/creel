@@ -114,6 +114,11 @@ fn read_external_handles_absolute_and_rejects_relative() {
     let txt_path = dir.path().join("outside.mjs");
     stdfs::write(&txt_path, "console.log('hi');").unwrap();
 
+    // 未在会话工具调用中登记过的外部文件必须被拒绝
+    let deny_err = read_file_external(txt_path.to_str().unwrap()).unwrap_err();
+    assert!(deny_err.contains("外部路径"));
+
+    allow_external_file(txt_path.to_str().unwrap());
     let ok = read_file_external(txt_path.to_str().unwrap()).unwrap();
     assert_eq!(ok["content"], "console.log('hi');");
     assert_eq!(ok["binary"], false);
@@ -121,6 +126,7 @@ fn read_external_handles_absolute_and_rejects_relative() {
     let png_path = dir.path().join("outside.png");
     let png_bytes: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     stdfs::write(&png_path, png_bytes).unwrap();
+    allow_external_file(png_path.to_str().unwrap());
     let img = read_image_external(png_path.to_str().unwrap()).unwrap();
     assert_eq!(img["mime"], "image/png");
     assert_eq!(img["truncated"], false);

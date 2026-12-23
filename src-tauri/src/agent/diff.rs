@@ -13,6 +13,7 @@ pub(super) struct ComputedDiff {
     pub deletions: usize,
     pub first_line: Option<usize>,
     pub diff: String,
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,28 +59,35 @@ fn myers_ops(a: &[&str], b: &[&str]) -> Option<Vec<EditOp>> {
             }
             v[idx] = x;
             if x >= n && y >= m {
-                trace.push(v.clone());
-                return Some(backtrack_myers(&trace, n, m, offset));
+                let lo = (offset - d_i) as usize;
+                let hi = (offset + d_i) as usize;
+                trace.push(v[lo..=hi].to_vec());
+                return Some(backtrack_myers(&trace, n, m));
             }
         }
-        trace.push(v.clone());
+        let lo = (offset - d_i) as usize;
+        let hi = (offset + d_i) as usize;
+        trace.push(v[lo..=hi].to_vec());
     }
     None
 }
 
-fn backtrack_myers(trace: &[Vec<usize>], mut x: usize, mut y: usize, offset: isize) -> Vec<EditOp> {
+fn backtrack_myers(trace: &[Vec<usize>], mut x: usize, mut y: usize) -> Vec<EditOp> {
     let mut ops = Vec::new();
     for d in (1..trace.len()).rev() {
         let prev = &trace[d - 1];
+        let prev_offset = (d - 1) as isize;
         let d_i = d as isize;
         let k = x as isize - y as isize;
-        let idx = (k + offset) as usize;
-        let prev_k = if k == -d_i || (k != d_i && prev[idx - 1] < prev[idx + 1]) {
+        let prev_k = if k == -d_i
+            || (k != d_i
+                && prev[(k - 1 + prev_offset) as usize] < prev[(k + 1 + prev_offset) as usize])
+        {
             k + 1
         } else {
             k - 1
         };
-        let prev_x = prev[(prev_k + offset) as usize];
+        let prev_x = prev[(prev_k + prev_offset) as usize];
         let prev_y = (prev_x as isize - prev_k) as usize;
 
         while x > prev_x && y > prev_y {
@@ -200,6 +208,7 @@ pub(super) fn compute_unified_diff(
             deletions: 0,
             first_line: None,
             diff: String::new(),
+            truncated: false,
         };
     }
 
@@ -216,7 +225,7 @@ pub(super) fn compute_unified_diff(
         ranges.push((start, end));
     }
 
-    let clean_path = path.replace('\\', "/");
+    let clean_path = crate::fs::normalize_external_path(path);
     let clean_path = clean_path.trim_start_matches('/');
     let mut out = String::new();
     out.push_str(&format!("diff --git a/{clean_path} b/{clean_path}\n"));
@@ -315,6 +324,7 @@ pub(super) fn compute_unified_diff(
         deletions,
         first_line,
         diff: out,
+        truncated,
     }
 }
 
@@ -364,12 +374,13 @@ pub(super) fn parse_unified_diff_stats(diff: &str) -> (usize, usize, Option<usiz
 }
 
 /// 若 unified diff 缺少 `diff --git` 或 `---/+++` 文件头，补齐标准头以便 gitdiff-parser 消费。
-pub(super) fn ensure_unified_headers(path: &str, diff: &str) -> String {
+/// 返回 `(规范化 diff, 是否发生截断)`。
+pub(super) fn ensure_unified_headers(path: &str, diff: &str) -> (String, bool) {
     let trimmed = diff.trim_start_matches('\n');
     if trimmed.is_empty() {
-        return String::new();
+        return (String::new(), false);
     }
-    let clean = path.replace('\\', "/");
+    let clean = crate::fs::normalize_external_path(path);
     let clean = clean.trim_start_matches('/');
     let mut out = if trimmed.starts_with("diff --git ") {
         String::new()
@@ -378,14 +389,30 @@ pub(super) fn ensure_unified_headers(path: &str, diff: &str) -> String {
     } else {
         format!("diff --git a/{clean} b/{clean}\n--- a/{clean}\n+++ b/{clean}\n")
     };
+    let mut truncated = false;
     for (idx, line) in trimmed.lines().enumerate() {
         if idx >= MAX_DIFF_LINES || out.len() + line.len() + 1 > MAX_DIFF_BYTES {
+            truncated = true;
             break;
         }
         out.push_str(line);
         out.push('\n');
     }
-    out
+    (out, truncated)
+}
+
+fn apply_computed_diff(item: &mut Value, computed: ComputedDiff, fallback_line: Option<usize>) {
+    if let Some(line) = computed.first_line.or(fallback_line) {
+        item["line"] = json!(line);
+    }
+    if !computed.diff.is_empty() || computed.additions > 0 || computed.deletions > 0 {
+        item["additions"] = json!(computed.additions);
+        item["deletions"] = json!(computed.deletions);
+        item["diff"] = json!(computed.diff);
+    }
+    if computed.truncated {
+        item["truncated"] = json!(true);
+    }
 }
 
 pub(super) fn truncate_detail(text: &str) -> String {
@@ -540,6 +567,7 @@ fn push_or_merge_file(out: &mut Vec<Value>, entry: Value) {
     let Some(path) = entry["path"].as_str().filter(|s| !s.is_empty()) else {
         return;
     };
+    crate::fs::allow_external_file(path);
     if let Some(existing) = out
         .iter_mut()
         .find(|item| item["path"].as_str() == Some(path))
@@ -602,14 +630,7 @@ pub(super) fn extract_acp_files(u: &Value) -> Vec<Value> {
             let new_text = c["newText"].as_str().unwrap_or_default();
             let computed = compute_unified_diff(&path, old_text, new_text);
             let mut item = json!({ "path": path });
-            if let Some(line) = computed.first_line.or_else(|| loc_first.as_ref().and_then(|(_, l)| *l)) {
-                item["line"] = json!(line);
-            }
-            if !computed.diff.is_empty() || computed.additions > 0 || computed.deletions > 0 {
-                item["additions"] = json!(computed.additions);
-                item["deletions"] = json!(computed.deletions);
-                item["diff"] = json!(computed.diff);
-            }
+            apply_computed_diff(&mut item, computed, loc_first.as_ref().and_then(|(_, l)| *l));
             push_or_merge_file(&mut files, item);
         }
     }
@@ -663,24 +684,20 @@ pub(super) fn extract_codex_file_changes(changes: &Value) -> Vec<Value> {
         };
         let mut item = json!({ "path": path });
         if let Some(raw_diff) = entry["diff"].as_str().filter(|s| !s.trim().is_empty()) {
-            let normalized = ensure_unified_headers(&path, raw_diff);
+            let (normalized, truncated) = ensure_unified_headers(&path, raw_diff);
             let (additions, deletions, first_line) = parse_unified_diff_stats(&normalized);
             item["diff"] = json!(normalized);
             item["additions"] = json!(additions);
             item["deletions"] = json!(deletions);
+            if truncated {
+                item["truncated"] = json!(true);
+            }
             if let Some(line) = first_line {
                 item["line"] = json!(line);
             }
         } else if let Some(new_text) = entry["newText"].as_str().or_else(|| entry["content"].as_str()) {
             let computed = compute_unified_diff(&path, entry["oldText"].as_str(), new_text);
-            if !computed.diff.is_empty() || computed.additions > 0 || computed.deletions > 0 {
-                item["additions"] = json!(computed.additions);
-                item["deletions"] = json!(computed.deletions);
-                item["diff"] = json!(computed.diff);
-            }
-            if let Some(line) = computed.first_line {
-                item["line"] = json!(line);
-            }
+            apply_computed_diff(&mut item, computed, None);
         }
         push_or_merge_file(&mut files, item);
     }

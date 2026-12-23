@@ -36,6 +36,7 @@ export type OpenDiffFn = (input: {
   additions?: number;
   deletions?: number;
   line?: number;
+  truncated?: boolean;
 }) => void;
 
 const InPreContext = createContext(false);
@@ -399,6 +400,7 @@ const FileOperation = memo(function FileOperation({
                     additions: file.additions,
                     deletions: file.deletions,
                     line: file.line,
+                    truncated: file.truncated,
                   })
                 }
               >
