@@ -321,13 +321,13 @@ button:hover {
 button:disabled {
   cursor: default;
 }
-aside,
+.workspaceShell > aside,
 main {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-aside {
+.workspaceShell > aside {
   width: var(--side-w);
   flex: none;
   background: var(--panel);
@@ -400,7 +400,7 @@ aside {
       visibility 0s linear 0.28s;
   }
 }
-aside .new {
+.workspaceShell > aside .new {
   margin: 0 13px;
 }
 .navHead {
@@ -547,7 +547,7 @@ aside .new {
   font-size: 12px;
   color: var(--muted);
 }
-aside nav {
+.workspaceShell > aside nav {
   padding: 0 9px 8px 13px;
   scrollbar-gutter: stable;
 }
@@ -790,7 +790,7 @@ footer {
   padding: 8px 6px 0;
   font-size: 12px;
 }
-aside footer {
+.workspaceShell > aside footer {
   border-top: 1px solid var(--line);
   padding: 14px 19px;
 }
@@ -1350,7 +1350,7 @@ button:focus-visible {
   header strong {
     margin-right: auto;
   }
-  aside {
+  .workspaceShell > aside {
     position: absolute;
     z-index: 4;
     height: 100%;
