@@ -109,6 +109,7 @@ test("设置持久化默认权限，异常值回退到保守默认值", () => {
   );
   expect(loadSettings(storage)).toEqual({
     defaultPermissions: { codex: "auto", agy: "turbo" },
+    defaultModels: {},
   });
   storage.setItem(
     "creel.settings.v1",

@@ -33,6 +33,9 @@ type Props = {
   gitStatus: Record<number, Status | null>;
   gitSync: number;
   onGitStatus: (projectId: number, next: Status | null) => void;
+  onGitDraft?: (projectId: number, text: string) => void;
+  width?: number | null;
+  onWidthChange?: (width: number) => void;
   close: () => void;
 };
 
@@ -50,6 +53,9 @@ export function DockPanel({
   gitStatus,
   gitSync,
   onGitStatus,
+  onGitDraft,
+  width,
+  onWidthChange,
   close,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -75,7 +81,15 @@ export function DockPanel({
   const gitChangeCount = gitStatus[ctx.projectId]?.files.length ?? 0;
 
   return (
-    <div className="gitDock" ref={panelRef}>
+    <div
+      className="gitDock"
+      ref={panelRef}
+      style={
+        width
+          ? ({ "--width": `${width}px` } as React.CSSProperties)
+          : undefined
+      }
+    >
       <div
         className={resizing ? "gGrip active" : "gGrip"}
         role="separator"
@@ -98,6 +112,7 @@ export function DockPanel({
         onPointerUp={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
+            onWidthChange?.(Math.round(innerWidth - e.clientX));
           }
           setResizing(false);
         }}
@@ -188,6 +203,7 @@ export function DockPanel({
                   activity={activity}
                   syncKey={gitSync}
                   onStatus={(next) => onGitStatus(ctx.projectId, next)}
+                  onDraftChange={onGitDraft}
                   close={close}
                 />
               ) : (

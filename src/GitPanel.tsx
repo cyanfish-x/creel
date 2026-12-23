@@ -4,7 +4,7 @@ import {Patch,GitHistory} from "./GitHistory";
 import {git,groups,counts,fileName,buildTree,type Status,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
 
-type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;close:()=>void;drafts:Map<number,string>};
+type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
 function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
@@ -74,7 +74,7 @@ function BranchList({data,branch,choose,remove}:{data:Branches;branch:string;cho
  </>
 }
 
-export function GitPanel({project,activity,syncKey=0,onStatus,drafts,close}:Props){
+export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,drafts,close}:Props){
  const [status,setStatus]=useState<Status>();
  const [error,fail]=useState(""),[notice,notify]=useState("");
  const [busy,pending]=useState("");
@@ -85,7 +85,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,drafts,close}:Prop
  const [revision,bump]=useState(0);
  const seq=useRef(0),running=useRef(false),reading=useRef(false);
  const panel=useRef<HTMLDivElement>(null);
- function draft(text:string){edit(text);drafts.set(project,text)}
+ function draft(text:string){edit(text);drafts.set(project,text);onDraftChange?.(project,text)}
  async function refresh(manual=false){
    if(!manual&&(reading.current||running.current||prompt))return;
    const id=++seq.current;reading.current=true;

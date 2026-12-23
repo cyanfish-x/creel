@@ -41,8 +41,14 @@ export const AGY_PERMISSION_MODES: ModeOption[] = [
   },
 ];
 
+export type ModelPreference = {
+  model?: string;
+  effort?: string;
+};
+
 export type Settings = {
   defaultPermissions: Record<Agent, string>;
+  defaultModels?: Partial<Record<Agent, ModelPreference>>;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
     codex: "read-only",
     agy: "ask",
   },
+  defaultModels: {},
 };
 
 function sanitizeMode(agent: Agent, value: unknown): string {
@@ -60,17 +67,35 @@ function sanitizeMode(agent: Agent, value: unknown): string {
     : DEFAULT_SETTINGS.defaultPermissions[agent];
 }
 
+function sanitizeModelPreference(value: unknown): ModelPreference | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const obj = value as { model?: unknown; effort?: unknown };
+  const model = typeof obj.model === "string" && obj.model.trim() ? obj.model.trim() : undefined;
+  const effort = typeof obj.effort === "string" && obj.effort.trim() ? obj.effort.trim() : undefined;
+  if (!model && !effort) return undefined;
+  return {
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+  };
+}
+
 export function loadSettings(storage: Storage | undefined = globalThis.localStorage): Settings {
   if (!storage) return DEFAULT_SETTINGS;
   try {
     const raw = storage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<Settings>;
+    const codexModel = sanitizeModelPreference(parsed.defaultModels?.codex);
+    const agyModel = sanitizeModelPreference(parsed.defaultModels?.agy);
+    const defaultModels: Partial<Record<Agent, ModelPreference>> = {};
+    if (codexModel) defaultModels.codex = codexModel;
+    if (agyModel) defaultModels.agy = agyModel;
     return {
       defaultPermissions: {
         codex: sanitizeMode("codex", parsed.defaultPermissions?.codex),
         agy: sanitizeMode("agy", parsed.defaultPermissions?.agy),
       },
+      defaultModels,
     };
   } catch {
     return DEFAULT_SETTINGS;

@@ -108,6 +108,29 @@ async fn pick_folder(state: State<'_, Shared>) -> Result<Option<Value>, String> 
     Ok(Some(json!({"id":id,"path":path})))
 }
 
+#[tauri::command]
+fn restore_folders(state: State<Shared>, paths: Vec<String>) -> Vec<Value> {
+    let mut store = state.lock().unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for raw in paths.into_iter().take(50) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(trimmed);
+        if !path.is_dir() {
+            continue;
+        }
+        let id = intern_folder(&mut store, path.clone());
+        if seen.insert(id) {
+            let stored = store.folders[id].clone();
+            out.push(json!({"id": id, "path": stored}));
+        }
+    }
+    out
+}
+
 async fn fetch_and_store_list(
     state: &Shared,
     history_cache: &agent::HistoryCache,
@@ -614,6 +637,7 @@ fn main() {
             search_sessions,
             load_session,
             pick_folder,
+            restore_folders,
             send,
             stop,
             respond_permission

@@ -21,6 +21,18 @@ import {
   type Settings,
 } from "./settings";
 import { SettingsDialog } from "./SettingsDialog";
+import {
+  NO_PROJECT_KEY,
+  loadDrafts,
+  loadLayout,
+  loadWorkspace,
+  normalizeProjectPath,
+  projectKey,
+  saveDrafts,
+  saveLayout,
+  saveWorkspace,
+  type DraftsState,
+} from "./persistence";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
@@ -233,20 +245,80 @@ function WindowControls() {
 function App({
   initial,
   noProject,
+  restoredProjects = [],
+  initialActiveProject,
 }: {
   initial: Project;
   noProject: Project | null;
+  restoredProjects?: Project[];
+  initialActiveProject?: string;
 }) {
+  const [savedLayout] = useState(() => loadLayout());
+  const savedDraftsRef = useRef<DraftsState>(loadDrafts());
+  const openedFoldersRef = useRef<string[]>(loadWorkspace().folders);
+  const draftSaveTimer = useRef<number | undefined>(undefined);
+  const scheduleDraftSave = useCallback(() => {
+    if (draftSaveTimer.current !== undefined) {
+      window.clearTimeout(draftSaveTimer.current);
+    }
+    draftSaveTimer.current = window.setTimeout(() => {
+      draftSaveTimer.current = undefined;
+      saveDrafts(savedDraftsRef.current);
+    }, 250);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (draftSaveTimer.current !== undefined) {
+        window.clearTimeout(draftSaveTimer.current);
+        saveDrafts(savedDraftsRef.current);
+      }
+    };
+  }, []);
+  const hydrateSessionDrafts = useCallback((list: Chat[]) => {
+    let changed = false;
+    const next = list.map((c) => {
+      if (!c.nativeId || c.draft) return c;
+      const saved = savedDraftsRef.current.sessions[`${c.agent}:${c.nativeId}`];
+      if (!saved) return c;
+      changed = true;
+      return { ...c, draft: saved };
+    });
+    return changed ? next : list;
+  }, []);
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [chats, setChats] = useState(() => [
-    blank(initial, "codex", loadSettings().defaultPermissions.codex),
-  ]);
-  const [active, setActive] = useState(chats[0].id);
+  const [chats, setChats] = useState<Chat[]>(() => {
+    const baseSettings = loadSettings();
+    const defaultAgent: Agent = "codex";
+    const seedProjectList: Project[] = [initial];
+    const seenIds = new Set<number>([initial.id]);
+    for (const rp of restoredProjects) {
+      if (!seenIds.has(rp.id)) {
+        seenIds.add(rp.id);
+        seedProjectList.push(rp);
+      }
+    }
+    if (noProject && !seenIds.has(noProject.id) && initialActiveProject === NO_PROJECT_KEY) {
+      seenIds.add(noProject.id);
+      seedProjectList.push({ ...noProject, isNoProject: true });
+    }
+    return seedProjectList.map((p) => {
+      const c = blank(p, defaultAgent, baseSettings.defaultPermissions[defaultAgent]);
+      const savedDraft = savedDraftsRef.current.newChats[projectKey(p)];
+      return savedDraft ? { ...c, draft: savedDraft } : c;
+    });
+  });
+  const [active, setActive] = useState(() => {
+    if (initialActiveProject) {
+      const match = chats.find((c) => projectKey(c.project) === initialActiveProject);
+      if (match) return match.id;
+    }
+    return chats[0].id;
+  });
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const appRef = useRef<HTMLDivElement>(null);
   const themeTimer = useRef<number | undefined>(undefined);
-  const [side, setSide] = useState(true);
+  const [side, setSide] = useState(savedLayout.side);
   const [sideWidth, setSideWidth] = useState<number | null>(loadSidebarWidth);
   const [sideResizing, setSideResizing] = useState(false);
   const [hoverCard, setHoverCard] = useState<{
@@ -285,7 +357,8 @@ function App({
       });
     }, 500);
   };
-  const [dock, setDock] = useState(false);
+  const [dock, setDock] = useState(savedLayout.dock);
+  const [dockWidth, setDockWidth] = useState<number | null>(savedLayout.dockWidth);
   const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
@@ -326,7 +399,7 @@ function App({
   const [usageError, setUsageError] = useState<Partial<Record<Agent, string>>>(
     {},
   );
-  const [folded, setFolded] = useState<number[]>([]);
+  const [foldedPaths, setFoldedPaths] = useState<string[]>(savedLayout.foldedPaths);
   const [refreshing, setRefreshing] = useState(false);
   const [listPrefs, setListPrefs] = useState<ListPrefs>(loadListPrefs);
   const [readState, setReadState] = useState(() => loadReadState());
@@ -487,12 +560,22 @@ function App({
         problem: "",
         retryModel: undefined,
       }));
+      updateSettings({
+        ...settings,
+        defaultModels: {
+          ...settings.defaultModels,
+          [agent]: { model: data.model, effort: data.effort },
+        },
+      });
       return;
     }
     const token = crypto.randomUUID();
     const chatId = active;
     const targetAgent = agent;
     const projectId = project.id;
+    const isNewChat = !turns.length && !current.nativeId;
+    const modelPref =
+      !model && isNewChat ? settings.defaultModels?.[targetAgent] : undefined;
     patch(chatId, (c) => ({ ...c, loading: token, problem: "" }));
     const update = (values: Partial<Chat>) =>
       patch(chatId, (c) =>
@@ -502,9 +585,13 @@ function App({
       const fetched = await invoke<Catalog>("models", {
         agent: targetAgent,
         project: projectId,
-        model,
+        model: model ?? modelPref?.model,
       });
-      const raw = selectModel(fetched);
+      const raw = selectModel(
+        fetched,
+        model ?? modelPref?.model ?? fetched.model,
+        modelPref?.effort ?? fetched.effort,
+      );
       patch(chatId, (c) => {
         if (c.loading !== token) return c;
         const latestMode =
@@ -524,6 +611,15 @@ function App({
           loading: undefined,
         };
       });
+      if (model) {
+        updateSettings({
+          ...settings,
+          defaultModels: {
+            ...settings.defaultModels,
+            [targetAgent]: { model: raw.model, effort: raw.effort },
+          },
+        });
+      }
       if (fetched.stale) {
         void refreshModelsSilently(chatId, targetAgent, projectId);
       }
@@ -565,7 +661,7 @@ function App({
           agent: a,
           force: true,
         }).then((items) => {
-          setChats((prev) => mergeRemoteSessions(prev, items));
+          setChats((prev) => hydrateSessionDrafts(mergeRemoteSessions(prev, items)));
         }),
       ),
     ).finally(() => setRefreshing(false));
@@ -576,7 +672,7 @@ function App({
     for (const a of agents) {
       invoke<SessionSummary[]>("list_sessions", { agent: a })
         .then((items) => {
-          if (alive) setChats((prev) => mergeRemoteSessions(prev, items));
+          if (alive) setChats((prev) => hydrateSessionDrafts(mergeRemoteSessions(prev, items)));
         })
         .catch(console.error);
     }
@@ -584,7 +680,7 @@ function App({
       "sessions-updated",
       (event) => {
         if (alive && event.payload?.items) {
-          setChats((prev) => mergeRemoteSessions(prev, event.payload.items));
+          setChats((prev) => hydrateSessionDrafts(mergeRemoteSessions(prev, event.payload.items)));
         }
       },
     );
@@ -610,6 +706,60 @@ function App({
   useEffect(() => {
     saveReadState(readState);
   }, [readState]);
+  useEffect(() => {
+    saveLayout({ side, dock, dockWidth, foldedPaths });
+  }, [side, dock, dockWidth, foldedPaths]);
+  useEffect(() => {
+    saveWorkspace({
+      folders: openedFoldersRef.current,
+      activeProject: projectKey(project),
+    });
+  }, [project.id, project.path, project.isNoProject]);
+  useEffect(() => {
+    const newChats: Record<string, string> = { ...savedDraftsRef.current.newChats };
+    const sessions: Record<string, string> = { ...savedDraftsRef.current.sessions };
+    let changed = false;
+    for (const c of chats) {
+      if (c.nativeId) {
+        const key = `${c.agent}:${c.nativeId}`;
+        if (c.draft) {
+          if (sessions[key] !== c.draft) {
+            sessions[key] = c.draft;
+            changed = true;
+          }
+        } else if (key in sessions) {
+          delete sessions[key];
+          changed = true;
+        }
+      } else if (!c.turns.length) {
+        const key = projectKey(normalizeProject(c.project));
+        if (c.draft) {
+          if (newChats[key] !== c.draft) {
+            newChats[key] = c.draft;
+            changed = true;
+          }
+        } else if (key in newChats) {
+          delete newChats[key];
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      savedDraftsRef.current = {
+        ...savedDraftsRef.current,
+        newChats,
+        sessions,
+      };
+      scheduleDraftSave();
+    }
+  }, [chats, scheduleDraftSave]);
+  useEffect(() => {
+    for (const p of projects) {
+      if (gitDrafts.current.has(p.id)) continue;
+      const saved = savedDraftsRef.current.git[projectKey(p)];
+      if (saved) gitDrafts.current.set(p.id, saved);
+    }
+  }, [projects.length, project.id]);
   useEffect(() => {
     const update = () => setNowTick(Date.now());
     const timer = window.setInterval(update, 30_000);
@@ -853,7 +1003,7 @@ function App({
         problem: "",
         retryModel: undefined,
       }));
-    setFolded((f) => f.filter((id) => id !== target.id));
+    setFoldedPaths((f) => f.filter((k) => k !== projectKey(target)));
     select(next.id);
   }
   function choose(a: Agent) {
@@ -863,6 +1013,14 @@ function App({
   async function pick() {
     const p = await invoke<Project | null>("pick_folder");
     if (!p) return;
+    const norm = normalizeProjectPath(p.path);
+    if (!openedFoldersRef.current.some((x) => normalizeProjectPath(x) === norm)) {
+      openedFoldersRef.current = [...openedFoldersRef.current, p.path];
+      saveWorkspace({
+        folders: openedFoldersRef.current,
+        activeProject: norm,
+      });
+    }
     const selected = projects.find((x) => x.id === p.id) ?? p;
     switchProject(selected);
   }
@@ -870,11 +1028,20 @@ function App({
     if (selected.id !== project.id) openDraft(selected);
   }
   function changeLevel(i: number) {
-    if (catalog)
+    if (catalog) {
+      const effort = catalog.levels[i].value;
       patch(active, (c) => ({
         ...c,
-        catalog: { ...catalog, effort: catalog.levels[i].value },
+        catalog: { ...catalog, effort },
       }));
+      updateSettings({
+        ...settings,
+        defaultModels: {
+          ...settings.defaultModels,
+          [agent]: { model: catalog.model, effort },
+        },
+      });
+    }
   }
   function changeMode(value: string) {
     patch(active, (c) => ({
@@ -1311,7 +1478,8 @@ function App({
             {listPrefs.group === "project" ? (
               visible.length ? (
                 visible.map((p) => {
-                  const isFolded = folded.includes(p.id);
+                  const pKey = projectKey(p);
+                  const isFolded = foldedPaths.includes(pKey);
                   const projectChats = filteredHistory.filter(
                     (c) => c.project.id === p.id,
                   );
@@ -1326,10 +1494,10 @@ function App({
                         className="folder"
                         title={p.path}
                         onClick={() =>
-                          setFolded((f) =>
-                            f.includes(p.id)
-                              ? f.filter((x) => x !== p.id)
-                              : [...f, p.id],
+                          setFoldedPaths((f) =>
+                            f.includes(pKey)
+                              ? f.filter((x) => x !== pKey)
+                              : [...f, pKey],
                           )
                         }
                       >
@@ -1906,6 +2074,16 @@ function App({
           onGitStatus={(pid, next) =>
             setGitStatus((prev) => ({ ...prev, [pid]: next }))
           }
+          onGitDraft={(_pid, text) => {
+            const key = projectKey(project);
+            const nextGit = { ...savedDraftsRef.current.git };
+            if (text) nextGit[key] = text;
+            else delete nextGit[key];
+            savedDraftsRef.current = { ...savedDraftsRef.current, git: nextGit };
+            scheduleDraftSave();
+          }}
+          width={dockWidth}
+          onWidthChange={setDockWidth}
           close={() => {
             setDockMax(false);
             setDock(false);
@@ -2009,6 +2187,20 @@ async function start() {
   const noProject = native
     ? await invoke<Project>("no_project_folder").catch(() => null)
     : null;
-  root.render(<App initial={{ id: 0, path }} noProject={noProject} />);
+  const savedWorkspace = loadWorkspace();
+  const restoredProjects =
+    native && savedWorkspace.folders.length
+      ? await invoke<Project[]>("restore_folders", {
+          paths: savedWorkspace.folders,
+        }).catch(() => [])
+      : [];
+  root.render(
+    <App
+      initial={{ id: 0, path }}
+      noProject={noProject}
+      restoredProjects={restoredProjects}
+      initialActiveProject={savedWorkspace.activeProject}
+    />,
+  );
 }
 start().catch((e) => root.render(<p>{String(e)}</p>));

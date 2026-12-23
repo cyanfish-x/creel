@@ -17,7 +17,7 @@
 
 ## 后续设计目标（未全部实现）
 
-- TODO(settings): 默认权限已通过 [settings.ts](../src/settings.ts) 与 [SettingsDialog.tsx](../src/SettingsDialog.tsx) 持久化到 `localStorage`（`creel.settings.v1`），主题沿用 `localStorage`。已打开项目列表、布局状态、未发送草稿和默认模型/档位暂未落盘，后续继续在设置面板内扩展。
+- 默认权限与默认模型/档位已通过 [settings.ts](../src/settings.ts) 持久化到 `localStorage`（`creel.settings.v1`），主题沿用 `localStorage`；布局状态（左右栏开合、右栏宽度、折叠项目）、已打开项目与活动项目、以及新对话/续聊/Git 提交草稿已通过 [persistence.ts](../src/persistence.ts) 持久化（`creel.layout.v1`、`creel.workspace.v1`、`creel.drafts.v1`）。启动时通过受限命令 `restore_folders` 校验并重新登记仍存在的目录。后续按需在设置面板中补齐默认模型可视化管理。
 - 断线时清除旧连接的审批句柄，忽略迟到事件，禁止自动重发。活动任务退出前提示用户，不能承诺关机后继续。
 - 输入区展示最近确认的模型与档位。Codex 在新轮提交前校验选项组合。Agy 先改模型，从回执重建可选档位，再提交有效强度。模型切换成功但强度失败时显示原生实际值。生成中的修改排到下轮，不能改写历史。缺少能力时隐藏对应控件。
 
