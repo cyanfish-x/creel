@@ -96,6 +96,12 @@ export type CliLoginMessageCode =
   | "login_failed"
   | "login_unsupported";
 
+export type CliInstallMessageCode =
+  | "install_cancelled"
+  | "install_timeout"
+  | "install_exited"
+  | "install_failed";
+
 export type CliUpdateMessageCode =
   | "update_cancelled"
   | "update_timeout"
@@ -439,6 +445,14 @@ export const en = {
     update_failed:
       "Update failed. Retry or copy the command to update manually.",
   } satisfies Record<CliUpdateMessageCode, string>,
+  cliInstallMessages: {
+    install_cancelled: "Installation cancelled",
+    install_timeout:
+      "Installation timed out. Retry or run the command manually.",
+    install_exited: "Installation process exited before completion",
+    install_failed:
+      "Installation failed. Retry or copy the command to install manually.",
+  } satisfies Record<CliInstallMessageCode, string>,
   permissionModes: {
     "read-only": {
       name: "Read-only",
@@ -524,9 +538,16 @@ export const en = {
     waitingBrowser: "Waiting for browser…",
     signIn: "Sign in",
     retrySignIn: "Retry sign-in",
+    install: "Install",
+    installing: "Installing…",
+    installingElapsed: (seconds: number) => `Installing… ${seconds}s`,
+    retryInstall: "Retry install",
+    npmAlternative: "Or install via npm",
     update: "Update",
     updating: "Updating…",
+    updatingElapsed: (seconds: number) => `Updating… ${seconds}s`,
     retryUpdate: "Retry update",
+    waitingOutput: "Waiting for output…",
     locateFile: "Locate file…",
     locateExe: "Locate executable…",
     changePath: "Change path…",
@@ -543,6 +564,19 @@ export const en = {
       `The configured ${name} path is invalid. Relocate it or restore auto-detection.`,
     noticeError: (name: string, detail?: string) =>
       `${name} CLI environment error${detail ? `: ${detail}` : ""}`,
+    proxyTitle: "Network Proxy",
+    proxyDesc:
+      "Applies only to CLI install, update, sign-in, and chat subprocesses. Does not modify system environment variables.",
+    proxyModeInherit: "Follow environment",
+    proxyModeSystem: "System proxy",
+    proxyModeManual: "Manual",
+    proxySystemDetected: (url: string) => `Detected system proxy: ${url}`,
+    proxySystemMissing: "No enabled Windows system proxy detected.",
+    proxyUrlPlaceholder: "http://127.0.0.1:7890",
+    proxyHint:
+      "Prefer an http:// mixed port (PowerShell installers do not support socks5://).",
+    proxySave: "Save",
+    proxySaved: "Proxy settings saved",
   },
   permissionsUi: {
     sectionTitle: "Default Permissions",

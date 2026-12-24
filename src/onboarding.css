@@ -269,6 +269,15 @@
 .onboarding-subhint-err {
   color: var(--danger, #dc2626);
 }
+.onboarding-subhint-log {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+}
 .onboarding-link-btn {
   display: inline-flex;
   align-items: center;

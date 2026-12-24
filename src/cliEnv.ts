@@ -6,7 +6,9 @@ import {
   en,
   type AuthMethodKey,
   type CliDetailCode,
+  type CliInstallMessageCode,
   type CliLoginMessageCode,
+  type CliUpdateMessageCode,
   type Strings,
 } from "./locales/en";
 
@@ -30,6 +32,7 @@ export type CliEnvStatus = {
   authSummary?: string;
   detailCode?: CliDetailCode | string;
   detail?: string;
+  canUpdate?: boolean;
   checkedAt: number;
 };
 
@@ -60,6 +63,34 @@ export type CliLoginState = {
   message?: string;
 };
 
+export type CliUpdatePhase = "running" | "completed" | "cancelled" | "failed";
+
+export type CliUpdateEvent = {
+  agent: Agent;
+  phase: CliUpdatePhase;
+  messageCode?: CliUpdateMessageCode | string;
+  message?: string;
+  line?: string;
+  replace?: boolean;
+  env?: CliEnvStatus;
+};
+
+export type CliUpdateState = {
+  phase: CliUpdatePhase;
+  messageCode?: CliUpdateMessageCode | CliInstallMessageCode | string;
+  message?: string;
+  startedAt?: number;
+  lines?: string[];
+  lastLine?: string;
+};
+
+export type CliInstallState = CliUpdateState;
+export type CliInstallEvent = Omit<CliUpdateEvent, "messageCode"> & {
+  messageCode?: CliInstallMessageCode | string;
+};
+
+export const MAX_UPDATE_LOG_LINES = 500;
+
 export const CLI_AGENTS: Agent[] = ["codex", "agy"];
 
 export function initialCliEnvMap(): CliEnvMap {
@@ -75,6 +106,20 @@ export function agentDisplayName(agent: Agent): string {
 
 export function loginCommand(agent: Agent): string {
   return agent === "codex" ? "codex login" : "agy login";
+}
+
+export function updateCommand(agent: Agent): string | null {
+  return agent === "agy" ? "agy update" : null;
+}
+
+export function installCommand(agent: Agent): string {
+  return agent === "codex"
+    ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"'
+    : 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"';
+}
+
+export function installAltCommand(agent: Agent): string | null {
+  return agent === "codex" ? "npm install -g @openai/codex" : null;
 }
 
 export function statusLabel(
@@ -135,15 +180,74 @@ export function formatCliDetail(
   return env.detail;
 }
 
+function formatCodeMessage<K extends string>(
+  code: string | undefined,
+  detail: string | undefined,
+  messages: Record<K, string>,
+  withDetailCodes: ReadonlySet<K>,
+): string | undefined {
+  if (code && Object.prototype.hasOwnProperty.call(messages, code)) {
+    const key = code as K;
+    const label = messages[key];
+    const trimmed = detail?.trim();
+    if (trimmed && withDetailCodes.has(key) && trimmed !== label) {
+      return `${label}: ${trimmed}`;
+    }
+    return label;
+  }
+  return detail;
+}
+
+const LOGIN_DETAIL_CODES = new Set<CliLoginMessageCode>([
+  "login_exited",
+  "login_failed",
+  "login_unsupported",
+]);
+
+const INSTALL_DETAIL_CODES = new Set<CliInstallMessageCode>([
+  "install_exited",
+  "install_failed",
+]);
+
+const UPDATE_DETAIL_CODES = new Set<CliUpdateMessageCode>([
+  "update_exited",
+  "update_failed",
+]);
+
 export function formatLoginMessage(
   state: CliLoginState,
   strings: Strings = en,
 ): string | undefined {
-  const code = state.messageCode as CliLoginMessageCode | undefined;
-  if (code && Object.prototype.hasOwnProperty.call(strings.cliLoginMessages, code)) {
-    return strings.cliLoginMessages[code];
-  }
-  return state.message;
+  return formatCodeMessage(
+    state.messageCode,
+    state.message,
+    strings.cliLoginMessages,
+    LOGIN_DETAIL_CODES,
+  );
+}
+
+export function formatInstallMessage(
+  state: CliInstallState,
+  strings: Strings = en,
+): string | undefined {
+  return formatCodeMessage(
+    state.messageCode,
+    state.message,
+    strings.cliInstallMessages,
+    INSTALL_DETAIL_CODES,
+  );
+}
+
+export function formatUpdateMessage(
+  state: CliUpdateState,
+  strings: Strings = en,
+): string | undefined {
+  return formatCodeMessage(
+    state.messageCode,
+    state.message,
+    strings.cliUpdateMessages,
+    UPDATE_DETAIL_CODES,
+  );
 }
 
 export function isCliUnavailable(env: CliEnvState | undefined): boolean {
@@ -295,6 +399,125 @@ export async function cancelCliLogin(agent: Agent): Promise<void> {
   return invoke<void>("cancel_cli_login", { agent });
 }
 
+function reduceCliTaskEvent<
+  TEvent extends {
+    agent: Agent;
+    phase: CliUpdatePhase;
+    messageCode?: string;
+    message?: string;
+    line?: string;
+    replace?: boolean;
+  },
+>(
+  prev: Partial<Record<Agent, CliUpdateState>>,
+  event: TEvent,
+  defaultFailCode: CliUpdateMessageCode | CliInstallMessageCode,
+  now: number,
+): Partial<Record<Agent, CliUpdateState>> {
+  const existing = prev[event.agent];
+  if (event.phase === "running") {
+    let lines = existing?.lines ? [...existing.lines] : [];
+    let lastLine = existing?.lastLine;
+    // 保留行首缩进供等宽滚动日志框展示，仅剔除行尾换行或空白。
+    const incoming = event.line?.trimEnd();
+    if (incoming && incoming.trim()) {
+      if (event.replace && lines.length > 0) {
+        lines[lines.length - 1] = incoming;
+      } else {
+        lines.push(incoming);
+        if (lines.length > MAX_UPDATE_LOG_LINES) {
+          lines = lines.slice(lines.length - MAX_UPDATE_LOG_LINES);
+        }
+      }
+      lastLine = incoming;
+    }
+    return {
+      ...prev,
+      [event.agent]: {
+        phase: "running",
+        startedAt:
+          existing?.phase === "running" ? (existing.startedAt ?? now) : now,
+        lines,
+        lastLine,
+        ...(event.messageCode ? { messageCode: event.messageCode } : {}),
+        message: event.message,
+      },
+    };
+  }
+  if (event.phase === "completed" || event.phase === "cancelled") {
+    const next = { ...prev };
+    delete next[event.agent];
+    return next;
+  }
+  return {
+    ...prev,
+    [event.agent]: {
+      phase: "failed",
+      startedAt: existing?.startedAt,
+      lines: existing?.lines,
+      lastLine: existing?.lastLine,
+      messageCode: event.messageCode ?? defaultFailCode,
+      message: event.message,
+    },
+  };
+}
+
+export function reduceUpdateEvent(
+  prev: Partial<Record<Agent, CliUpdateState>>,
+  event: CliUpdateEvent,
+  now: number = Date.now(),
+): Partial<Record<Agent, CliUpdateState>> {
+  return reduceCliTaskEvent(prev, event, "update_failed", now);
+}
+
+export function reduceInstallEvent(
+  prev: Partial<Record<Agent, CliInstallState>>,
+  event: CliInstallEvent,
+  now: number = Date.now(),
+): Partial<Record<Agent, CliInstallState>> {
+  return reduceCliTaskEvent(prev, event, "install_failed", now);
+}
+
+export async function startCliInstall(
+  agent: Agent,
+): Promise<{ started: boolean }> {
+  return invoke<{ started: boolean }>("start_cli_install", { agent });
+}
+
+export async function cancelCliInstall(agent: Agent): Promise<void> {
+  return invoke<void>("cancel_cli_install", { agent });
+}
+
+export async function listenCliInstallState(
+  handler: (event: CliInstallEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<CliInstallEvent>("cli-install-state", (e) => {
+    if (e.payload?.agent && e.payload?.phase) {
+      handler(e.payload);
+    }
+  });
+}
+
+export async function startCliUpdate(
+  agent: Agent,
+): Promise<{ started: boolean }> {
+  return invoke<{ started: boolean }>("start_cli_update", { agent });
+}
+
+export async function cancelCliUpdate(agent: Agent): Promise<void> {
+  return invoke<void>("cancel_cli_update", { agent });
+}
+
+export async function listenCliUpdateState(
+  handler: (event: CliUpdateEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<CliUpdateEvent>("cli-update-state", (e) => {
+    if (e.payload?.agent && e.payload?.phase) {
+      handler(e.payload);
+    }
+  });
+}
+
 export async function listenCliLoginState(
   handler: (event: CliLoginEvent) => void,
 ): Promise<UnlistenFn> {
@@ -302,5 +525,28 @@ export async function listenCliLoginState(
     if (e.payload?.agent && e.payload?.phase) {
       handler(e.payload);
     }
+  });
+}
+
+export type ProxyMode = "inherit" | "system" | "manual";
+
+export type ProxyConfigState = {
+  mode: ProxyMode;
+  url?: string | null;
+  effectiveProxy?: string | null;
+  systemProxy?: string | null;
+};
+
+export async function getProxyConfig(): Promise<ProxyConfigState> {
+  return invoke<ProxyConfigState>("get_proxy_config");
+}
+
+export async function setProxyConfig(
+  mode: ProxyMode,
+  url?: string,
+): Promise<ProxyConfigState> {
+  return invoke<ProxyConfigState>("set_proxy_config", {
+    mode,
+    url: url?.trim() ? url.trim() : null,
   });
 }

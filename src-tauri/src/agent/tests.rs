@@ -1366,6 +1366,21 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     assert_eq!(huge_computed.additions, 1700);
     assert_eq!(huge_computed.deletions, 0);
 }
+
+#[test]
+fn joins_registry_path_segments_cleanly() {
+    let joined = super::join_path_segments(vec![
+        "  C:\\Users\\张三\\bin;  ".into(),
+        "   ".into(),
+        ";C:\\Program Files\\Tool\\bin;".into(),
+    ]);
+    assert_eq!(
+        joined.as_deref(),
+        Some("C:\\Users\\张三\\bin;C:\\Program Files\\Tool\\bin")
+    );
+    assert_eq!(super::join_path_segments(vec!["  ".into(), ";".into()]), None);
+}
+
 #[test]
 fn parses_subagent_sleep_and_agy_background_activities() {
     // 1. Codex subAgentActivity started -> completed 使用同一 sub:{threadId}

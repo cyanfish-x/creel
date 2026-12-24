@@ -39,17 +39,31 @@ import {
   applyCliEnvUpdates,
   areBothCliUnavailable,
   cancelCliLogin,
+  cancelCliInstall,
+  cancelCliUpdate,
   checkCliEnv,
   clearCliExecutable,
   cliInlineNotice,
+  getProxyConfig,
   initialCliEnvMap,
   listenCliLoginState,
+  listenCliInstallState,
+  listenCliUpdateState,
   pickCliExecutable,
   reduceLoginEvent,
+  reduceInstallEvent,
+  reduceUpdateEvent,
+  setProxyConfig,
   shouldRefreshEnvOnError,
   startCliLogin,
+  startCliInstall,
+  startCliUpdate,
   type CliEnvMap,
+  type CliInstallState,
   type CliLoginState,
+  type CliUpdateState,
+  type ProxyConfigState,
+  type ProxyMode,
 } from "./cliEnv";
 import { SettingsDialog, type SectionId } from "./SettingsDialog";
 import { formatError } from "./errors";
@@ -367,6 +381,15 @@ function App({
   const [cliLogin, setCliLogin] = useState<
     Partial<Record<Agent, CliLoginState>>
   >({});
+  const [cliUpdate, setCliUpdate] = useState<
+    Partial<Record<Agent, CliUpdateState>>
+  >({});
+  const [cliInstall, setCliInstall] = useState<
+    Partial<Record<Agent, CliInstallState>>
+  >({});
+  const [proxyConfigState, setProxyConfigState] =
+    useState<ProxyConfigState | null>(null);
+  const [proxyError, setProxyError] = useState("");
   const [cliError, setCliError] = useState("");
   const cliCheckSeq = useRef(0);
   const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
@@ -809,6 +832,9 @@ function App({
       if (section === "cli" && isTauri()) {
         setCliError("");
         void refreshCliEnv();
+        void refreshProxyConfig();
+      } else if (section === "general" && isTauri()) {
+        void refreshProxyConfig();
       } else if (section === "storage" && isTauri()) {
         setStorageNotice("");
         void refreshStorageStats();
@@ -883,6 +909,81 @@ function App({
       setCliError(formatError(err, stringsRef.current.errors));
     }
   }, []);
+  const handleStartCliUpdate = useCallback(async (target: Agent) => {
+    setCliError("");
+    try {
+      const res = await startCliUpdate(target);
+      if (res.started) {
+        setCliUpdate((prev) => ({
+          ...prev,
+          [target]: { phase: "running", startedAt: Date.now(), lines: [] },
+        }));
+      }
+    } catch (err) {
+      const message = formatError(err, stringsRef.current.errors);
+      setCliUpdate((prev) => ({
+        ...prev,
+        [target]: { phase: "failed", messageCode: "update_failed", message },
+      }));
+    }
+  }, []);
+  const handleCancelCliUpdate = useCallback(async (target: Agent) => {
+    try {
+      await cancelCliUpdate(target);
+    } catch (err) {
+      setCliError(formatError(err, stringsRef.current.errors));
+    }
+  }, []);
+  const handleStartCliInstall = useCallback(async (target: Agent) => {
+    setCliError("");
+    try {
+      const res = await startCliInstall(target);
+      if (res.started) {
+        setCliInstall((prev) => ({
+          ...prev,
+          [target]: { phase: "running", startedAt: Date.now(), lines: [] },
+        }));
+      }
+    } catch (err) {
+      const message = formatError(err, stringsRef.current.errors);
+      setCliInstall((prev) => ({
+        ...prev,
+        [target]: { phase: "failed", messageCode: "install_failed", message },
+      }));
+    }
+  }, []);
+  const handleCancelCliInstall = useCallback(async (target: Agent) => {
+    try {
+      await cancelCliInstall(target);
+    } catch (err) {
+      setCliError(formatError(err, stringsRef.current.errors));
+    }
+  }, []);
+  const refreshProxyConfig = useCallback(async () => {
+    if (!native) return;
+    try {
+      const cfg = await getProxyConfig();
+      setProxyConfigState(cfg);
+      setProxyError("");
+    } catch (err) {
+      setProxyError(formatError(err, stringsRef.current.errors));
+    }
+  }, [native]);
+  const handleSaveProxyConfig = useCallback(
+    async (mode: ProxyMode, url?: string): Promise<boolean> => {
+      if (!native) return false;
+      setProxyError("");
+      try {
+        const saved = await setProxyConfig(mode, url);
+        setProxyConfigState(saved);
+        return true;
+      } catch (err) {
+        setProxyError(formatError(err, stringsRef.current.errors));
+        return false;
+      }
+    },
+    [native],
+  );
 
   async function loadModels(model?: string) {
     const prevMode = catalog?.mode ?? current.preferredMode;
@@ -1042,6 +1143,7 @@ function App({
     if (!native) return;
     let alive = true;
     void refreshCliEnv();
+    void refreshProxyConfig();
     for (const a of agents) {
       invoke<SessionSummary[]>("list_sessions", { agent: a })
         .then((items) => {
@@ -1077,11 +1179,33 @@ function App({
         reloadAgentData(event.agent);
       }
     });
+    const unlistenCliUpdatePromise = listenCliUpdateState((event) => {
+      if (!alive) return;
+      setCliUpdate((prev) => reduceUpdateEvent(prev, event));
+      if (event.env) {
+        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
+      }
+      if (event.phase === "completed") {
+        reloadAgentData(event.agent);
+      }
+    });
+    const unlistenCliInstallPromise = listenCliInstallState((event) => {
+      if (!alive) return;
+      setCliInstall((prev) => reduceInstallEvent(prev, event));
+      if (event.env) {
+        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
+      }
+      if (event.phase === "completed") {
+        reloadAgentData(event.agent);
+      }
+    });
     return () => {
       alive = false;
       void unlistenPromise.then((unlisten) => unlisten());
       void unlistenUsagePromise.then((unlisten) => unlisten());
       void unlistenCliLoginPromise.then((unlisten) => unlisten());
+      void unlistenCliUpdatePromise.then((unlisten) => unlisten());
+      void unlistenCliInstallPromise.then((unlisten) => unlisten());
     };
   }, [native]);
   useEffect(() => {
@@ -2882,9 +3006,17 @@ function App({
         cliEnv={cliEnv}
         cliChecking={cliChecking}
         cliLogin={cliLogin}
+        cliUpdate={cliUpdate}
+        cliInstall={cliInstall}
         cliError={cliError}
+        proxyConfig={proxyConfigState}
+        proxyError={proxyError}
+        onSaveProxy={handleSaveProxyConfig}
         onSectionChange={(next) => {
           setSettingsSection(next);
+          if (next === "cli" || next === "general") {
+            void refreshProxyConfig();
+          }
           if (next === "cli" && native && !cliChecking) {
             setCliError("");
             void refreshCliEnv();
@@ -2901,6 +3033,10 @@ function App({
         onClearCli={(target) => void handleClearCli(target)}
         onStartCliLogin={(target) => void handleStartCliLogin(target)}
         onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
+        onStartCliUpdate={(target) => void handleStartCliUpdate(target)}
+        onCancelCliUpdate={(target) => void handleCancelCliUpdate(target)}
+        onStartCliInstall={(target) => void handleStartCliInstall(target)}
+        onCancelCliInstall={(target) => void handleCancelCliInstall(target)}
         onOpenOnboarding={openOnboardingPreview}
         storageStats={storageStats}
         storageLoading={storageLoading}
@@ -2922,6 +3058,8 @@ function App({
         cliEnv={cliEnv}
         cliChecking={cliChecking}
         cliLogin={cliLogin}
+        cliUpdate={cliUpdate}
+        cliInstall={cliInstall}
         cliError={cliError}
         projectCount={projects.filter((p) => !isNoProject(p)).length}
         storageStats={storageStats}
@@ -2936,6 +3074,10 @@ function App({
         onClearCli={(target) => void handleClearCli(target)}
         onStartCliLogin={(target) => void handleStartCliLogin(target)}
         onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
+        onStartCliUpdate={(target) => void handleStartCliUpdate(target)}
+        onCancelCliUpdate={(target) => void handleCancelCliUpdate(target)}
+        onStartCliInstall={(target) => void handleStartCliInstall(target)}
+        onCancelCliInstall={(target) => void handleCancelCliInstall(target)}
         onPickProject={() => void pick()}
         onPickStorageDir={() => void handlePickStorageDir()}
         onComplete={completeOnboarding}

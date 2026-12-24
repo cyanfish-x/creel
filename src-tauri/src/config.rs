@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
 pub const CONFIG_VERSION: u32 = 1;
@@ -76,6 +76,208 @@ impl Default for AttachmentsConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyMode {
+    #[default]
+    Inherit,
+    System,
+    Manual,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyConfig {
+    #[serde(default)]
+    pub mode: ProxyMode,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+pub fn normalize_proxy_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Proxy URL cannot be empty".into());
+    }
+    if trimmed.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '\'' | '"' | '`' | ';' | '$' | '|' | '&' | '<' | '>')
+    }) {
+        return Err("Proxy URL contains invalid characters".into());
+    }
+    let with_scheme = if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("http://{trimmed}")
+    };
+    let lower = with_scheme.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("http://") {
+        r
+    } else if let Some(r) = lower.strip_prefix("https://") {
+        r
+    } else if let Some(r) = lower.strip_prefix("socks5://") {
+        r
+    } else if let Some(r) = lower.strip_prefix("socks5h://") {
+        r
+    } else {
+        return Err("Proxy URL must use http://, https://, or socks5://".into());
+    };
+    if rest.is_empty() || rest.starts_with('/') || rest.starts_with(':') {
+        return Err("Proxy URL must include a host".into());
+    }
+    Ok(with_scheme)
+}
+
+fn parse_reg_dword(val: &str) -> Option<u32> {
+    let trimmed = val.trim();
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        u32::from_str_radix(hex, 16).ok()
+    } else {
+        trimmed.parse::<u32>().ok()
+    }
+}
+
+#[cfg(any(windows, test))]
+pub fn parse_windows_system_proxy(reg_output: &str) -> Option<String> {
+    let mut enabled = false;
+    let mut server: Option<String> = None;
+
+    for line in reg_output.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("proxyenable") {
+            if let Some(idx) = trimmed.find("REG_DWORD") {
+                let val = trimmed[idx + "REG_DWORD".len()..].trim();
+                enabled = parse_reg_dword(val).is_some_and(|n| n != 0);
+            }
+        } else if lower.starts_with("proxyserver") {
+            if let Some(idx) = trimmed.find("REG_SZ") {
+                let val = trimmed[idx + "REG_SZ".len()..].trim();
+                if !val.is_empty() {
+                    server = Some(val.to_owned());
+                }
+            }
+        }
+    }
+
+    if !enabled {
+        return None;
+    }
+    let raw = server?;
+    let chosen = if raw.contains('=') {
+        let mut https_val = None;
+        let mut http_val = None;
+        let mut socks_val = None;
+        for part in raw.split(';') {
+            let Some((k, v)) = part.split_once('=') else {
+                continue;
+            };
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim();
+            if val.is_empty() {
+                continue;
+            }
+            match key.as_str() {
+                "https" => https_val = Some(val.to_owned()),
+                "http" => http_val = Some(val.to_owned()),
+                "socks" => {
+                    let with_scheme = if val.contains("://") {
+                        val.to_owned()
+                    } else {
+                        format!("socks5://{val}")
+                    };
+                    socks_val = Some(with_scheme);
+                }
+                _ => {}
+            }
+        }
+        https_val.or(http_val).or(socks_val)?
+    } else {
+        raw
+    };
+    normalize_proxy_url(&chosen).ok()
+}
+
+#[cfg(windows)]
+pub fn read_windows_system_proxy() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let output = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_windows_system_proxy(&text)
+}
+
+#[cfg(not(windows))]
+pub fn read_windows_system_proxy() -> Option<String> {
+    None
+}
+
+pub fn resolve_effective_proxy_with_system(
+    cfg: &ProxyConfig,
+    system_proxy: Option<&str>,
+) -> Option<String> {
+    match cfg.mode {
+        ProxyMode::Inherit => None,
+        ProxyMode::System => system_proxy.map(str::to_owned),
+        ProxyMode::Manual => cfg
+            .url
+            .as_deref()
+            .and_then(|raw| normalize_proxy_url(raw).ok()),
+    }
+}
+
+pub fn resolve_effective_proxy(cfg: &ProxyConfig) -> Option<String> {
+    match cfg.mode {
+        ProxyMode::System => read_windows_system_proxy(),
+        _ => resolve_effective_proxy_with_system(cfg, None),
+    }
+}
+
+fn runtime_proxy_slot() -> &'static RwLock<ProxyConfig> {
+    static SLOT: OnceLock<RwLock<ProxyConfig>> = OnceLock::new();
+    SLOT.get_or_init(|| RwLock::new(ProxyConfig::default()))
+}
+
+pub fn set_runtime_proxy_config(cfg: ProxyConfig) {
+    *runtime_proxy_slot().write().unwrap() = cfg;
+}
+
+pub fn current_effective_proxy() -> Option<String> {
+    let cfg = runtime_proxy_slot().read().unwrap().clone();
+    resolve_effective_proxy(&cfg)
+}
+
+pub fn apply_proxy_env(cmd: &mut tokio::process::Command, proxy_url: Option<&str>) {
+    let Some(url) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    cmd.env("HTTP_PROXY", url)
+        .env("HTTPS_PROXY", url)
+        .env("ALL_PROXY", url)
+        .env("http_proxy", url)
+        .env("https_proxy", url)
+        .env("all_proxy", url);
+    if std::env::var_os("NO_PROXY").is_none() && std::env::var_os("no_proxy").is_none() {
+        cmd.env("NO_PROXY", "localhost,127.0.0.1,::1")
+            .env("no_proxy", "localhost,127.0.0.1,::1");
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalConfig {
@@ -85,6 +287,8 @@ pub struct LocalConfig {
     pub cli_paths: CliPathsConfig,
     #[serde(default)]
     pub attachments: AttachmentsConfig,
+    #[serde(default)]
+    pub proxy: ProxyConfig,
 }
 
 impl Default for LocalConfig {
@@ -93,6 +297,7 @@ impl Default for LocalConfig {
             version: CONFIG_VERSION,
             cli_paths: CliPathsConfig::default(),
             attachments: AttachmentsConfig::default(),
+            proxy: ProxyConfig::default(),
         }
     }
 }
@@ -145,6 +350,38 @@ impl LocalConfigStore {
 
     pub fn attachments_config(&self) -> AttachmentsConfig {
         self.state.lock().unwrap().attachments.clone()
+    }
+
+    pub fn proxy_config(&self) -> ProxyConfig {
+        self.state.lock().unwrap().proxy.clone()
+    }
+
+    pub fn set_proxy_config(&self, mode: ProxyMode, url: Option<String>) -> Result<ProxyConfig, String> {
+        let _write_guard = self.write_lock.lock().unwrap();
+        let mut guard = self.state.lock().unwrap();
+        let normalized_url = match mode {
+            ProxyMode::Manual => Some(normalize_proxy_url(url.as_deref().unwrap_or(""))?),
+            ProxyMode::Inherit | ProxyMode::System => {
+                // 非 manual 模式下保留既有合法 url（方便切回），忽略未校验草稿。
+                guard
+                    .proxy
+                    .url
+                    .as_deref()
+                    .and_then(|raw| normalize_proxy_url(raw).ok())
+            }
+        };
+        let next = ProxyConfig {
+            mode,
+            url: normalized_url,
+        };
+        let mut candidate = guard.clone();
+        candidate.version = CONFIG_VERSION;
+        candidate.proxy = next.clone();
+        if let Some(file) = &self.path {
+            save_to_disk(file, &candidate)?;
+        }
+        *guard = candidate;
+        Ok(next)
     }
 
     pub fn set_attachments_dir(&self, dir: Option<String>) -> Result<(), String> {
@@ -339,5 +576,106 @@ mod tests {
         assert_eq!(cleared.dir, None);
         assert_eq!(cleared.max_total_bytes, None);
         assert_eq!(cleared.max_age_days, None);
+    }
+
+    #[test]
+    fn validates_and_persists_proxy_config_and_parses_windows_registry() {
+        assert_eq!(
+            normalize_proxy_url("127.0.0.1:7890").unwrap(),
+            "http://127.0.0.1:7890"
+        );
+        assert_eq!(
+            normalize_proxy_url("socks5://127.0.0.1:1080").unwrap(),
+            "socks5://127.0.0.1:1080"
+        );
+        assert!(normalize_proxy_url("   ").is_err());
+        assert!(normalize_proxy_url("ftp://127.0.0.1:21").is_err());
+        assert!(normalize_proxy_url("http://127.0.0.1:7890';calc").is_err());
+        assert!(normalize_proxy_url("http://127.0.0.1:7890`whoami").is_err());
+        assert!(normalize_proxy_url("http://127.0.0.1:7890$env:X").is_err());
+
+        let reg_simple = r"
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    127.0.0.1:7890
+";
+        assert_eq!(
+            parse_windows_system_proxy(reg_simple),
+            Some("http://127.0.0.1:7890".into())
+        );
+
+        let reg_leading_zero = r"
+    ProxyEnable    REG_DWORD    0x00000001
+    ProxyServer    REG_SZ    socks=socks5://127.0.0.1:1080
+";
+        assert_eq!(
+            parse_windows_system_proxy(reg_leading_zero),
+            Some("socks5://127.0.0.1:1080".into())
+        );
+
+        let reg_socks_bare = r"
+    ProxyEnable    REG_DWORD    1
+    ProxyServer    REG_SZ    socks=127.0.0.1:1081
+";
+        assert_eq!(
+            parse_windows_system_proxy(reg_socks_bare),
+            Some("socks5://127.0.0.1:1081".into())
+        );
+
+        let reg_multi = r"
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    http=127.0.0.1:8080;https=127.0.0.1:8443
+";
+        assert_eq!(
+            parse_windows_system_proxy(reg_multi),
+            Some("http://127.0.0.1:8443".into())
+        );
+
+        let reg_off = r"
+    ProxyEnable    REG_DWORD    0x0
+    ProxyServer    REG_SZ    127.0.0.1:7890
+";
+        assert_eq!(parse_windows_system_proxy(reg_off), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = LocalConfigStore::with_dir(dir.path().to_path_buf());
+        let saved = store
+            .set_proxy_config(ProxyMode::Manual, Some("127.0.0.1:7890".into()))
+            .unwrap();
+        assert_eq!(saved.mode, ProxyMode::Manual);
+        assert_eq!(saved.url.as_deref(), Some("http://127.0.0.1:7890"));
+
+        // 切到 system 模式传入未校验草稿时，不应覆盖既有合法 url。
+        let sys_saved = store
+            .set_proxy_config(ProxyMode::System, Some("ftp://bad';evil".into()))
+            .unwrap();
+        assert_eq!(sys_saved.mode, ProxyMode::System);
+        assert_eq!(sys_saved.url.as_deref(), Some("http://127.0.0.1:7890"));
+
+        let reloaded = LocalConfigStore::with_dir(dir.path().to_path_buf()).proxy_config();
+        assert_eq!(reloaded, sys_saved);
+
+        // 验证 apply_proxy_env 会注入大小写变量且补齐 localhost NO_PROXY。
+        let mut cmd = tokio::process::Command::new("echo");
+        apply_proxy_env(&mut cmd, Some("http://127.0.0.1:7890"));
+        let envs: std::collections::HashMap<_, _> = cmd
+            .as_std()
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().to_ascii_lowercase(),
+                    v.map(|x| x.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(envs.get("http_proxy").and_then(|v| v.as_deref()), Some("http://127.0.0.1:7890"));
+        assert_eq!(envs.get("https_proxy").and_then(|v| v.as_deref()), Some("http://127.0.0.1:7890"));
+        assert_eq!(envs.get("all_proxy").and_then(|v| v.as_deref()), Some("http://127.0.0.1:7890"));
+        if std::env::var_os("NO_PROXY").is_none() && std::env::var_os("no_proxy").is_none() {
+            assert_eq!(
+                envs.get("no_proxy").and_then(|v| v.as_deref()),
+                Some("localhost,127.0.0.1,::1")
+            );
+        }
     }
 }

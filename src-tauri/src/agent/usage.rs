@@ -455,6 +455,10 @@ async fn fetch_agy(manual_path: Option<&str>) -> Result<Value> {
     let mut cmd = Command::new(executable("agy", manual_path)?);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
+    crate::config::apply_proxy_env(
+        &mut cmd,
+        crate::config::current_effective_proxy().as_deref(),
+    );
     let output = timeout(
         Duration::from_secs(15),
         cmd.args(["usage", "--json"])

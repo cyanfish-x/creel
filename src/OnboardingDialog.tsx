@@ -3,10 +3,16 @@ import type { Agent } from "./chat";
 import {
   CLI_AGENTS,
   agentDisplayName,
+  formatInstallMessage,
   formatLoginMessage,
+  formatUpdateMessage,
+  installCommand,
   loginCommand,
+  updateCommand,
   type CliEnvMap,
+  type CliInstallState,
   type CliLoginState,
+  type CliUpdateState,
 } from "./cliEnv";
 import { useStrings } from "./i18n";
 import { Icon } from "./Icon";
@@ -26,6 +32,8 @@ export function OnboardingDialog({
   cliEnv,
   cliChecking,
   cliLogin,
+  cliUpdate = {},
+  cliInstall = {},
   cliError,
   projectCount,
   storageStats,
@@ -37,6 +45,10 @@ export function OnboardingDialog({
   onClearCli,
   onStartCliLogin,
   onCancelCliLogin,
+  onStartCliUpdate,
+  onCancelCliUpdate,
+  onStartCliInstall,
+  onCancelCliInstall,
   onPickProject,
   onPickStorageDir,
   onComplete,
@@ -46,6 +58,8 @@ export function OnboardingDialog({
   cliEnv: CliEnvMap;
   cliChecking: boolean;
   cliLogin: Partial<Record<Agent, CliLoginState>>;
+  cliUpdate?: Partial<Record<Agent, CliUpdateState>>;
+  cliInstall?: Partial<Record<Agent, CliInstallState>>;
   cliError?: string;
   projectCount: number;
   storageStats: StorageStats | null;
@@ -57,6 +71,10 @@ export function OnboardingDialog({
   onClearCli: (agent: Agent) => void;
   onStartCliLogin: (agent: Agent) => void;
   onCancelCliLogin: (agent: Agent) => void;
+  onStartCliUpdate?: (agent: Agent) => void;
+  onCancelCliUpdate?: (agent: Agent) => void;
+  onStartCliInstall?: (agent: Agent) => void;
+  onCancelCliInstall?: (agent: Agent) => void;
   onPickProject: () => void;
   onPickStorageDir: () => void;
   onComplete: () => void;
@@ -65,6 +83,17 @@ export function OnboardingDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const lastFocusProbeRef = useRef(0);
   const [copiedKey, setCopiedKey] = useState("");
+  const anyUpdating = CLI_AGENTS.some(
+    (a) =>
+      cliUpdate[a]?.phase === "running" || cliInstall[a]?.phase === "running",
+  );
+  const [updateNow, setUpdateNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!anyUpdating) return;
+    setUpdateNow(Date.now());
+    const timer = window.setInterval(() => setUpdateNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [anyUpdating]);
   const allReady =
     cliEnv.codex.status === "ready" && cliEnv.agy.status === "ready";
 
@@ -161,13 +190,33 @@ export function OnboardingDialog({
                 const name = agentDisplayName(a);
                 const summary = onboardingAgentSummary(env, strings);
                 const loginState = cliLogin[a];
+                const updateState = cliUpdate[a];
+                const installState = cliInstall[a];
                 const isLoggingIn = loginState?.phase === "running";
+                const isUpdating = updateState?.phase === "running";
+                const isInstalling = installState?.phase === "running";
+                const canUpdate =
+                  env.status !== "checking" && Boolean(env.canUpdate);
+                const updateCmd = updateCommand(a);
+                const isLoginUnsupported =
+                  env.status === "error" && env.detailCode === "login_unsupported";
                 const isManual =
                   env.status !== "checking" && env.source === "manual";
-                const cmd = loginCommand(a);
+                const cmd =
+                  env.status === "not_found" || installState?.phase === "failed"
+                    ? installCommand(a)
+                    : canUpdate &&
+                        updateCmd &&
+                        (isLoginUnsupported || updateState?.phase === "failed")
+                      ? updateCmd
+                      : loginCommand(a);
                 const showFallback =
                   Boolean(loginState?.authUrl) ||
-                  loginState?.phase === "failed";
+                  loginState?.phase === "failed" ||
+                  updateState?.phase === "running" ||
+                  updateState?.phase === "failed" ||
+                  installState?.phase === "running" ||
+                  installState?.phase === "failed";
 
                 return (
                   <div
@@ -222,6 +271,35 @@ export function OnboardingDialog({
                         ) : env.status === "not_found" ||
                           env.status === "invalid_path" ? (
                           <>
+                            {isInstalling ? (
+                              <>
+                                <span className="onboarding-status waiting">
+                                  {installState?.startedAt &&
+                                  Math.floor((updateNow - installState.startedAt) / 1000) > 0
+                                    ? strings.cli.installingElapsed(
+                                        Math.floor((updateNow - installState.startedAt) / 1000),
+                                      )
+                                    : strings.cli.installing}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="onboarding-btn"
+                                  onClick={() => onCancelCliInstall?.(a)}
+                                >
+                                  {strings.common.cancel}
+                                </button>
+                              </>
+                            ) : env.status === "not_found" && onStartCliInstall ? (
+                              <button
+                                type="button"
+                                className="onboarding-btn onboarding-btn-primary"
+                                onClick={() => onStartCliInstall(a)}
+                              >
+                                {installState?.phase === "failed"
+                                  ? strings.cli.retryInstall
+                                  : strings.cli.install}
+                              </button>
+                            ) : null}
                             {isManual && (
                               <button
                                 type="button"
@@ -241,6 +319,35 @@ export function OnboardingDialog({
                           </>
                         ) : (
                           <>
+                            {isUpdating ? (
+                              <>
+                                <span className="onboarding-status waiting">
+                                  {updateState?.startedAt &&
+                                  Math.floor((updateNow - updateState.startedAt) / 1000) > 0
+                                    ? strings.cli.updatingElapsed(
+                                        Math.floor((updateNow - updateState.startedAt) / 1000),
+                                      )
+                                    : strings.cli.updating}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="onboarding-btn"
+                                  onClick={() => onCancelCliUpdate?.(a)}
+                                >
+                                  {strings.common.cancel}
+                                </button>
+                              </>
+                            ) : canUpdate && isLoginUnsupported && onStartCliUpdate ? (
+                              <button
+                                type="button"
+                                className="onboarding-btn onboarding-btn-primary"
+                                onClick={() => onStartCliUpdate(a)}
+                              >
+                                {updateState?.phase === "failed"
+                                  ? strings.cli.retryUpdate
+                                  : strings.cli.update}
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="onboarding-btn"
@@ -269,6 +376,34 @@ export function OnboardingDialog({
                               {formatLoginMessage(loginState, strings)}
                             </span>
                           )}
+                        {installState?.phase === "failed" &&
+                          formatInstallMessage(installState, strings) && (
+                            <span className="onboarding-subhint-err">
+                              {formatInstallMessage(installState, strings)}
+                            </span>
+                          )}
+                        {isInstalling && (
+                          <span
+                            className="onboarding-subhint-log"
+                            title={installState?.lastLine}
+                          >
+                            {installState?.lastLine || strings.cli.waitingOutput}
+                          </span>
+                        )}
+                        {updateState?.phase === "failed" &&
+                          formatUpdateMessage(updateState, strings) && (
+                            <span className="onboarding-subhint-err">
+                              {formatUpdateMessage(updateState, strings)}
+                            </span>
+                          )}
+                        {isUpdating && (
+                          <span
+                            className="onboarding-subhint-log"
+                            title={updateState?.lastLine}
+                          >
+                            {updateState?.lastLine || strings.cli.waitingOutput}
+                          </span>
+                        )}
                         {loginState?.authUrl && (
                           <button
                             type="button"

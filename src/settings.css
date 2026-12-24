@@ -160,6 +160,16 @@
   font-weight: 600;
   color: inherit;
 }
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.settings-section-head h3 {
+  margin: 0;
+}
 .about-brand {
   display: flex;
   align-items: center;
@@ -252,6 +262,12 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel, transparent);
+}
+.settings-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
 }
 .settings-row {
   display: flex;
@@ -583,6 +599,40 @@
 .app:not(.dark) .cli-login-error {
   color: #b91c1c;
 }
+.cli-update-log {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.cli-update-log-cmd {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cli-update-log-pre {
+  margin: 0;
+  padding: 8px 10px;
+  height: 140px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink, inherit);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cli-update-log-empty {
+  font-family: inherit;
+  color: var(--muted);
+}
 .cli-actions {
   display: flex;
   flex-wrap: wrap;
@@ -601,6 +651,14 @@
 .cli-btn svg {
   width: 14px;
   height: 14px;
+}
+.cli-btn.spinning svg {
+  animation: cli-btn-spin 0.9s linear infinite;
+}
+@keyframes cli-btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .cli-btn:hover:not(:disabled) {
   background: var(--soft, #89929d20);
@@ -644,6 +702,69 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   color: var(--ink, inherit);
+  overflow-wrap: anywhere;
+}
+.cli-fallback-alt {
+  margin-top: 8px;
+}
+.cli-fallback-alt-label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.cli-proxy-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.cli-proxy-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cli-proxy-mode-btn {
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cli-proxy-mode-btn.active {
+  border-color: var(--accent, #0f766e);
+  background: color-mix(in srgb, var(--accent, #0f766e) 12%, transparent);
+  color: var(--accent, #0f766e);
+  font-weight: 500;
+}
+.cli-proxy-manual-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cli-proxy-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.cli-proxy-input:focus {
+  outline: none;
+  border-color: var(--accent, #0f766e);
+}
+.cli-proxy-note {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.cli-proxy-saved {
+  font-size: 11.5px;
+  color: var(--accent, #0f766e);
 }
 .storage-sections {
   display: flex;

@@ -266,7 +266,8 @@ async fn pick_cli_executable(
         usage_cache.inner(),
         &agent,
     );
-    let status = agent::env::probe_agent(&agent, Some(&path_str)).await;
+    let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
+    let status = agent::env::probe_agent(&agent, Some(&path_str), proxy.as_deref()).await;
     Ok(Some(status))
 }
 
@@ -290,33 +291,138 @@ async fn clear_cli_executable(
         usage_cache.inner(),
         &agent,
     );
-    Ok(agent::env::probe_agent(&agent, None).await)
+    let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
+    Ok(agent::env::probe_agent(&agent, None, proxy.as_deref()).await)
+}
+
+fn start_cli_task(
+    app: &tauri::AppHandle,
+    local_config: &config::LocalConfigStore,
+    tasks: &agent::env::CliTaskRegistry,
+    agent: &str,
+    kind: agent::env::CliTaskKind,
+    event_name: &'static str,
+) -> Result<Value, String> {
+    let handle = app.clone();
+    let started = tasks.start(agent, kind, local_config.clone(), move |payload| {
+        let _ = handle.emit(event_name, payload);
+    })?;
+    Ok(json!({ "started": started }))
+}
+
+fn cancel_cli_task(
+    tasks: &agent::env::CliTaskRegistry,
+    agent: &str,
+    kind: agent::env::CliTaskKind,
+) -> Result<(), String> {
+    if !matches!(agent, "codex" | "agy") {
+        return Err("未知助手".into());
+    }
+    tasks.cancel(agent, Some(kind));
+    Ok(())
 }
 
 #[tauri::command]
 fn start_cli_login(
     app: tauri::AppHandle,
     local_config: State<'_, config::LocalConfigStore>,
-    login_manager: State<'_, agent::env::LoginManager>,
+    tasks: State<'_, agent::env::CliTaskRegistry>,
     agent: String,
 ) -> Result<Value, String> {
-    let handle = app.clone();
-    let started = login_manager.start(&agent, local_config.inner().clone(), move |payload| {
-        let _ = handle.emit("cli-login-state", payload);
-    })?;
-    Ok(json!({ "started": started }))
+    start_cli_task(
+        &app,
+        local_config.inner(),
+        tasks.inner(),
+        &agent,
+        agent::env::CliTaskKind::Login,
+        "cli-login-state",
+    )
 }
 
 #[tauri::command]
 fn cancel_cli_login(
-    login_manager: State<'_, agent::env::LoginManager>,
+    tasks: State<'_, agent::env::CliTaskRegistry>,
     agent: String,
 ) -> Result<(), String> {
-    if !matches!(agent.as_str(), "codex" | "agy") {
-        return Err("未知助手".into());
-    }
-    login_manager.cancel(&agent);
-    Ok(())
+    cancel_cli_task(tasks.inner(), &agent, agent::env::CliTaskKind::Login)
+}
+
+#[tauri::command]
+fn start_cli_update(
+    app: tauri::AppHandle,
+    local_config: State<'_, config::LocalConfigStore>,
+    tasks: State<'_, agent::env::CliTaskRegistry>,
+    agent: String,
+) -> Result<Value, String> {
+    start_cli_task(
+        &app,
+        local_config.inner(),
+        tasks.inner(),
+        &agent,
+        agent::env::CliTaskKind::Update,
+        "cli-update-state",
+    )
+}
+
+#[tauri::command]
+fn cancel_cli_update(
+    tasks: State<'_, agent::env::CliTaskRegistry>,
+    agent: String,
+) -> Result<(), String> {
+    cancel_cli_task(tasks.inner(), &agent, agent::env::CliTaskKind::Update)
+}
+
+#[tauri::command]
+fn start_cli_install(
+    app: tauri::AppHandle,
+    local_config: State<'_, config::LocalConfigStore>,
+    tasks: State<'_, agent::env::CliTaskRegistry>,
+    agent: String,
+) -> Result<Value, String> {
+    start_cli_task(
+        &app,
+        local_config.inner(),
+        tasks.inner(),
+        &agent,
+        agent::env::CliTaskKind::Install,
+        "cli-install-state",
+    )
+}
+
+#[tauri::command]
+fn cancel_cli_install(
+    tasks: State<'_, agent::env::CliTaskRegistry>,
+    agent: String,
+) -> Result<(), String> {
+    cancel_cli_task(tasks.inner(), &agent, agent::env::CliTaskKind::Install)
+}
+
+fn proxy_config_payload(cfg: &config::ProxyConfig) -> Value {
+    let system_proxy = config::read_windows_system_proxy();
+    let effective = config::resolve_effective_proxy_with_system(cfg, system_proxy.as_deref());
+    json!({
+        "mode": cfg.mode,
+        "url": cfg.url,
+        "effectiveProxy": effective,
+        "systemProxy": system_proxy,
+    })
+}
+
+#[tauri::command]
+fn get_proxy_config(local_config: State<'_, config::LocalConfigStore>) -> Value {
+    let cfg = local_config.proxy_config();
+    proxy_config_payload(&cfg)
+}
+
+#[tauri::command]
+fn set_proxy_config(
+    local_config: State<'_, config::LocalConfigStore>,
+    mode: config::ProxyMode,
+    url: Option<String>,
+) -> Result<Value, String> {
+    let saved = local_config.set_proxy_config(mode, url)?;
+    config::set_runtime_proxy_config(saved.clone());
+    Ok(proxy_config_payload(&saved))
 }
 
 #[tauri::command]
@@ -1064,7 +1170,8 @@ fn main() {
                 .as_ref()
                 .map(|root| config::LocalConfigStore::with_dir(root.clone()))
                 .unwrap_or_else(config::LocalConfigStore::in_memory);
-            let login_manager = agent::env::LoginManager::default();
+            config::set_runtime_proxy_config(local_config.proxy_config());
+            let cli_tasks = agent::env::CliTaskRegistry::default();
             let default_attachments_dir = app_data_root.as_ref().map(|root| root.join("attachments"));
             let attachments_cfg = local_config.attachments_config();
             let attachment_store = match default_attachments_dir.clone() {
@@ -1104,7 +1211,7 @@ fn main() {
             let token_stats_store = token_stats::TokenStatsStore::with_cache_dir(cache_dir);
             app.manage(DefaultAttachmentsDir(default_attachments_dir.clone()));
             app.manage(local_config.clone());
-            app.manage(login_manager);
+            app.manage(cli_tasks);
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
@@ -1175,7 +1282,7 @@ fn main() {
             let win_handle = app.handle().clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
-                    win_handle.state::<agent::env::LoginManager>().cancel_all();
+                    win_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
                 }
             });
             Ok(())
@@ -1192,6 +1299,12 @@ fn main() {
             clear_cli_executable,
             start_cli_login,
             cancel_cli_login,
+            start_cli_update,
+            cancel_cli_update,
+            start_cli_install,
+            cancel_cli_install,
+            get_proxy_config,
+            set_proxy_config,
             fs::fs,
             git::git,
             theme,
@@ -1219,7 +1332,7 @@ fn main() {
         .expect("Creel 启动失败")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
-                app_handle.state::<agent::env::LoginManager>().cancel_all();
+                app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
             }
         });
 }

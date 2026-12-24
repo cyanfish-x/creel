@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Agent } from "./chat";
 import {
-  CLI_AGENTS,
-  agentDisplayName,
-  formatAuthSummary,
-  formatCliDetail,
-  formatLoginMessage,
   initialCliEnvMap,
-  loginCommand,
-  sourceLabel,
-  statusLabel,
-  statusTone,
   type CliEnvMap,
+  type CliInstallState,
   type CliLoginState,
+  type CliUpdateState,
+  type ProxyConfigState,
+  type ProxyMode,
 } from "./cliEnv";
 import { AboutSection } from "./AboutSection";
+import { CliEnvSection } from "./CliEnvSection";
+import { ProxySection } from "./ProxySection";
 import { Icon } from "./Icon";
 import {
   LOCALE_LIST,
@@ -80,6 +77,12 @@ function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem
         "英语",
         "英文",
         "跟随系统",
+        "proxy",
+        "network",
+        "http",
+        "代理",
+        "网络",
+        "网络代理",
       ],
     },
     {
@@ -213,12 +216,6 @@ function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem
   ];
 }
 
-function copyText(text: string, onDone: () => void) {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    void navigator.clipboard.writeText(text).then(onDone).catch(() => {});
-  }
-}
-
 function PermissionHint({
   id,
   label,
@@ -297,13 +294,22 @@ export function SettingsDialog({
   cliEnv,
   cliChecking = false,
   cliLogin = {},
+  cliUpdate = {},
+  cliInstall = {},
   cliError = "",
+  proxyConfig,
+  proxyError = "",
+  onSaveProxy,
   onSectionChange,
   onRecheckCli,
   onPickCli,
   onClearCli,
   onStartCliLogin,
   onCancelCliLogin,
+  onStartCliUpdate,
+  onCancelCliUpdate,
+  onStartCliInstall,
+  onCancelCliInstall,
   onOpenOnboarding,
   storageStats,
   storageLoading = false,
@@ -325,13 +331,22 @@ export function SettingsDialog({
   cliEnv?: CliEnvMap;
   cliChecking?: boolean;
   cliLogin?: Partial<Record<Agent, CliLoginState>>;
+  cliUpdate?: Partial<Record<Agent, CliUpdateState>>;
+  cliInstall?: Partial<Record<Agent, CliInstallState>>;
   cliError?: string;
+  proxyConfig?: ProxyConfigState | null;
+  proxyError?: string;
+  onSaveProxy?: (mode: ProxyMode, url?: string) => Promise<boolean> | void;
   onSectionChange?: (section: SectionId) => void;
   onRecheckCli?: (agent?: Agent) => void;
   onPickCli?: (agent: Agent) => void;
   onClearCli?: (agent: Agent) => void;
   onStartCliLogin?: (agent: Agent) => void;
   onCancelCliLogin?: (agent: Agent) => void;
+  onStartCliUpdate?: (agent: Agent) => void;
+  onCancelCliUpdate?: (agent: Agent) => void;
+  onStartCliInstall?: (agent: Agent) => void;
+  onCancelCliInstall?: (agent: Agent) => void;
   onOpenOnboarding?: () => void;
   storageStats?: StorageStats | null;
   storageLoading?: boolean;
@@ -354,7 +369,6 @@ export function SettingsDialog({
   const wasOpenRef = useRef(false);
   const [query, setQuery] = useState("");
   const [section, setSection] = useState<SectionId>(initialSection);
-  const [copiedKey, setCopiedKey] = useState<string>("");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const envMap = cliEnv ?? initialCliEnvMap();
   const navItems = useMemo(() => buildNavItems(strings), [strings]);
@@ -367,7 +381,6 @@ export function SettingsDialog({
       if (!wasOpenRef.current) {
         setQuery("");
         setSection(initialSection);
-        setCopiedKey("");
         setConfirmClearAll(false);
         setTimeout(() => searchRef.current?.focus(), 0);
       } else {
@@ -410,13 +423,6 @@ export function SettingsDialog({
     setSection(next);
     setConfirmClearAll(false);
     onSectionChange?.(next);
-  }
-
-  function flashCopied(key: string) {
-    setCopiedKey(key);
-    window.setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? "" : prev));
-    }, 1600);
   }
 
   const { showCodex, showAgy } = matchPermissionVisibility(
@@ -556,25 +562,36 @@ export function SettingsDialog({
 
           <div className="settings-body">
             {activeSection === "general" ? (
-              <div className="settings-section">
-                <h3>{strings.settings.general.appearanceTitle}</h3>
-                <div className="settings-card">
-                  <div className="settings-row">
-                    <div className="settings-row-info">
-                      <strong>{strings.settings.general.languageLabel}</strong>
-                      <span>{strings.settings.general.languageDesc}</span>
-                    </div>
-                    <div className="settings-row-control">
-                      <Select
-                        label={strings.settings.general.languageLabel}
-                        value={settings.locale}
-                        options={languageOptions}
-                        onChange={updateLocale}
-                      />
+              <>
+                <div className="settings-section">
+                  <h3>{strings.settings.general.appearanceTitle}</h3>
+                  <div className="settings-card">
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <strong>{strings.settings.general.languageLabel}</strong>
+                        <span>{strings.settings.general.languageDesc}</span>
+                      </div>
+                      <div className="settings-row-control">
+                        <Select
+                          label={strings.settings.general.languageLabel}
+                          value={settings.locale}
+                          options={languageOptions}
+                          onChange={updateLocale}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+
+                {onSaveProxy && (
+                  <ProxySection
+                    open={open}
+                    proxyConfig={proxyConfig}
+                    proxyError={proxyError}
+                    onSaveProxy={onSaveProxy}
+                  />
+                )}
+              </>
             ) : activeSection === "permissions" && (showCodex || showAgy) ? (
               <div className="settings-section">
                 <h3>{strings.permissionsUi.sectionTitle}</h3>
@@ -643,305 +660,25 @@ export function SettingsDialog({
                 </div>
               </div>
             ) : activeSection === "cli" ? (
-              <div className="settings-section">
-                <div className="cli-section-bar">
-                  <h3>{strings.cli.sectionTitle}</h3>
-                  <div className="cli-section-actions">
-                    {onOpenOnboarding && (
-                      <button
-                        type="button"
-                        className="cli-btn"
-                        onClick={onOpenOnboarding}
-                      >
-                        <span>{strings.cli.onboardingBtn}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={cliChecking || !onRecheckCli}
-                      onClick={() => onRecheckCli?.()}
-                    >
-                      <Icon name="refresh" />
-                      <span>
-                        {cliChecking
-                          ? strings.cli.checking
-                          : strings.cli.recheckAll}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {cliError && (
-                  <div className="cli-inline-alert" role="alert">
-                    {cliError}
-                  </div>
-                )}
-
-                <div className="cli-card-list">
-                  {CLI_AGENTS.map((a) => {
-                    const env = envMap[a];
-                    const name = agentDisplayName(a);
-                    const tone = statusTone(env.status);
-                    const label = statusLabel(env.status, strings);
-                    const isChecking = env.status === "checking";
-                    const loginState = cliLogin[a];
-                    const isLoggingIn = loginState?.phase === "running";
-                    const cmd = loginCommand(a);
-                    const isManual = !isChecking && env.source === "manual";
-                    const showFallbackDetails =
-                      env.status === "not_logged_in" ||
-                      env.status === "error" ||
-                      loginState?.phase === "failed";
-
-                    return (
-                      <div key={a} className="cli-card" data-cli-agent={a}>
-                        <div className="cli-card-head">
-                          <div className="cli-card-title">
-                            <Icon name={a} />
-                            <strong>{name}</strong>
-                          </div>
-                          <span className={`cli-badge cli-badge-${tone}`}>
-                            {label}
-                          </span>
-                        </div>
-
-                        <dl className="cli-meta">
-                          <div className="cli-meta-row">
-                            <dt>{strings.cli.versionLabel}</dt>
-                            <dd>
-                              {isChecking
-                                ? strings.cli.checking
-                                : env.version || "—"}
-                            </dd>
-                          </div>
-                          <div className="cli-meta-row">
-                            <dt>{strings.cli.locationLabel}</dt>
-                            <dd className="cli-path-cell">
-                              {!isChecking && env.source && (
-                                <span
-                                  className={
-                                    isManual
-                                      ? "cli-source-tag manual"
-                                      : "cli-source-tag"
-                                  }
-                                >
-                                  {sourceLabel(env.source, strings)}
-                                </span>
-                              )}
-                              <span
-                                className="cli-path-text"
-                                title={!isChecking ? env.path : undefined}
-                              >
-                                {isChecking
-                                  ? strings.cli.checking
-                                  : env.path || strings.cli.notDetected}
-                              </span>
-                            </dd>
-                          </div>
-                          {!isChecking && formatAuthSummary(env, strings) && (
-                            <div className="cli-meta-row">
-                              <dt>{strings.cli.authLabel}</dt>
-                              <dd>{formatAuthSummary(env, strings)}</dd>
-                            </div>
-                          )}
-                          {!isChecking && formatCliDetail(env, strings) && (
-                            <div className="cli-meta-row">
-                              <dt>{strings.cli.detailLabel}</dt>
-                              <dd className="cli-detail-text">
-                                {formatCliDetail(env, strings)}
-                              </dd>
-                            </div>
-                          )}
-                        </dl>
-
-                        {loginState?.phase === "running" && loginState.authUrl && (
-                          <div className="cli-auth-fallback">
-                            <span className="cli-auth-fallback-label">
-                              {strings.cli.browserFallback}
-                            </span>
-                            <span
-                              className="cli-auth-url"
-                              title={loginState.authUrl}
-                            >
-                              {loginState.authUrl}
-                            </span>
-                            <button
-                              type="button"
-                              className="cli-btn cli-btn-sm"
-                              onClick={() =>
-                                copyText(loginState.authUrl!, () =>
-                                  flashCopied(`url:${a}`),
-                                )
-                              }
-                            >
-                              <Icon
-                                name={copiedKey === `url:${a}` ? "check" : "copy"}
-                              />
-                              <span>
-                                {copiedKey === `url:${a}`
-                                  ? strings.common.copied
-                                  : strings.cli.copyLink}
-                              </span>
-                            </button>
-                          </div>
-                        )}
-
-                        {loginState?.phase === "failed" &&
-                          formatLoginMessage(loginState, strings) && (
-                            <div className="cli-login-error" role="alert">
-                              {formatLoginMessage(loginState, strings)}
-                            </div>
-                          )}
-
-                        <div className="cli-actions">
-                          {isLoggingIn ? (
-                            <>
-                              <button
-                                type="button"
-                                className="cli-btn cli-btn-primary"
-                                disabled
-                              >
-                                {strings.cli.waitingBrowser}
-                              </button>
-                              <button
-                                type="button"
-                                className="cli-btn"
-                                onClick={() => onCancelCliLogin?.(a)}
-                              >
-                                {strings.common.cancel}
-                              </button>
-                            </>
-                          ) : env.status === "not_logged_in" ? (
-                            <>
-                              <button
-                                type="button"
-                                className="cli-btn cli-btn-primary"
-                                disabled={!onStartCliLogin}
-                                onClick={() => onStartCliLogin?.(a)}
-                              >
-                                {loginState?.phase === "failed"
-                                  ? strings.cli.retrySignIn
-                                  : strings.cli.signIn}
-                              </button>
-                              <button
-                                type="button"
-                                className="cli-btn"
-                                disabled={!onPickCli}
-                                onClick={() => onPickCli?.(a)}
-                              >
-                                {strings.cli.locateFile}
-                              </button>
-                              {isManual && (
-                                <button
-                                  type="button"
-                                  className="cli-btn"
-                                  disabled={!onClearCli}
-                                  onClick={() => onClearCli?.(a)}
-                                >
-                                  {strings.cli.restoreAuto}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="cli-btn"
-                                disabled={isChecking || !onRecheckCli}
-                                onClick={() => onRecheckCli?.(a)}
-                              >
-                                {strings.cli.recheck}
-                              </button>
-                            </>
-                          ) : env.status === "not_found" ||
-                            env.status === "invalid_path" ? (
-                            <>
-                              <button
-                                type="button"
-                                className="cli-btn cli-btn-primary"
-                                disabled={!onPickCli}
-                                onClick={() => onPickCli?.(a)}
-                              >
-                                {strings.cli.locateExe}
-                              </button>
-                              {isManual && (
-                                <button
-                                  type="button"
-                                  className="cli-btn"
-                                  disabled={!onClearCli}
-                                  onClick={() => onClearCli?.(a)}
-                                >
-                                  {strings.cli.restoreAuto}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="cli-btn"
-                                disabled={isChecking || !onRecheckCli}
-                                onClick={() => onRecheckCli?.(a)}
-                              >
-                                {strings.cli.recheck}
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="cli-btn"
-                                disabled={isChecking || !onRecheckCli}
-                                onClick={() => onRecheckCli?.(a)}
-                              >
-                                {strings.cli.recheck}
-                              </button>
-                              <button
-                                type="button"
-                                className="cli-btn"
-                                disabled={!onPickCli}
-                                onClick={() => onPickCli?.(a)}
-                              >
-                                {strings.cli.changePath}
-                              </button>
-                              {isManual && (
-                                <button
-                                  type="button"
-                                  className="cli-btn"
-                                  disabled={!onClearCli}
-                                  onClick={() => onClearCli?.(a)}
-                                >
-                                  {strings.cli.restoreAuto}
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-
-                        {showFallbackDetails && (
-                          <details className="cli-fallback-details">
-                            <summary>{strings.cli.manualFallback}</summary>
-                            <div className="cli-fallback-cmd">
-                              <code>{cmd}</code>
-                              <button
-                                type="button"
-                                className="cli-btn cli-btn-sm"
-                                onClick={() =>
-                                  copyText(cmd, () => flashCopied(`cmd:${a}`))
-                                }
-                              >
-                                <Icon
-                                  name={copiedKey === `cmd:${a}` ? "check" : "copy"}
-                                />
-                                <span>
-                                  {copiedKey === `cmd:${a}`
-                                    ? strings.common.copied
-                                    : strings.cli.copyCommand}
-                                </span>
-                              </button>
-                            </div>
-                          </details>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <CliEnvSection
+                open={open}
+                envMap={envMap}
+                cliChecking={cliChecking}
+                cliLogin={cliLogin}
+                cliUpdate={cliUpdate}
+                cliInstall={cliInstall}
+                cliError={cliError}
+                onRecheckCli={onRecheckCli}
+                onPickCli={onPickCli}
+                onClearCli={onClearCli}
+                onStartCliLogin={onStartCliLogin}
+                onCancelCliLogin={onCancelCliLogin}
+                onStartCliUpdate={onStartCliUpdate}
+                onCancelCliUpdate={onCancelCliUpdate}
+                onStartCliInstall={onStartCliInstall}
+                onCancelCliInstall={onCancelCliInstall}
+                onOpenOnboarding={onOpenOnboarding}
+              />
             ) : activeSection === "storage" ? (
               <div className="settings-section storage-sections">
                 {storageError && (

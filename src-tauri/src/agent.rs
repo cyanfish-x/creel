@@ -166,18 +166,65 @@ pub fn resolve_executable_with(
     })
 }
 
+#[cfg(any(windows, test))]
+pub(crate) fn join_path_segments(segments: impl IntoIterator<Item = String>) -> Option<String> {
+    let parts: Vec<String> = segments
+        .into_iter()
+        .map(|s| s.trim().trim_matches(';').to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(";"))
+}
+
+#[cfg(windows)]
+fn read_windows_registry_path() -> Option<std::ffi::OsString> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    // 通过 .NET Environment API 以 UTF-8 读取并自动展开 %VAR%，避免 reg query 在非 UTF-8 OEM
+    // 代码页下损坏含中文的用户名路径，且 User/Machine 互不阻塞。
+    let script = concat!(
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ",
+        "@([Environment]::GetEnvironmentVariable('Path', 'User'), ",
+        "[Environment]::GetEnvironmentVariable('Path', 'Machine')) | ",
+        "Where-Object { $_ } | ForEach-Object { $_ }"
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    join_path_segments(text.lines().map(str::to_owned)).map(std::ffi::OsString::from)
+}
+
 pub fn resolve_executable(
     name: &str,
     manual_path: Option<&str>,
 ) -> std::result::Result<ResolvedCli, ResolveError> {
     let path_var = std_env::var_os("PATH");
     let local_app_data = std_env::var_os("LOCALAPPDATA");
-    resolve_executable_with(
+    let res = resolve_executable_with(
         name,
         manual_path,
         path_var.as_deref(),
         local_app_data.as_deref(),
-    )
+    );
+    #[cfg(windows)]
+    if matches!(res, Err(ResolveError::NotFound { .. })) {
+        if let Some(reg_path) = read_windows_registry_path() {
+            return resolve_executable_with(
+                name,
+                manual_path,
+                Some(reg_path.as_os_str()),
+                local_app_data.as_deref(),
+            );
+        }
+    }
+    res
 }
 
 fn executable(name: &str, manual_path: Option<&str>) -> Result<PathBuf> {
@@ -283,6 +330,10 @@ fn spawn(
     let mut cmd = Command::new(executable(name, manual_path)?);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
+    crate::config::apply_proxy_env(
+        &mut cmd,
+        crate::config::current_effective_proxy().as_deref(),
+    );
     let child = cmd
         .args(spawn_args(agy, app_data_dir, skip_permissions))
         .current_dir(cwd)

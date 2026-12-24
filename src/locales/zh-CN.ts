@@ -311,6 +311,12 @@ export const zhCN: Strings = {
     update_exited: "更新进程未完成即退出",
     update_failed: "更新失败，请重试或复制命令手动更新",
   },
+  cliInstallMessages: {
+    install_cancelled: "已取消安装",
+    install_timeout: "安装超时，请重试或复制命令手动安装",
+    install_exited: "安装进程未完成即退出",
+    install_failed: "安装失败，请重试或复制命令手动安装",
+  },
   permissionModes: {
     "read-only": {
       name: "只读",
@@ -394,9 +400,16 @@ export const zhCN: Strings = {
     waitingBrowser: "等待浏览器确认…",
     signIn: "登录",
     retrySignIn: "重试登录",
+    install: "安装",
+    installing: "安装中…",
+    installingElapsed: (seconds: number) => `安装中… ${seconds}s`,
+    retryInstall: "重试安装",
+    npmAlternative: "或使用 npm 安装",
     update: "更新",
     updating: "更新中…",
+    updatingElapsed: (seconds: number) => `更新中… ${seconds}s`,
     retryUpdate: "重试更新",
+    waitingOutput: "正在等待输出…",
     locateFile: "定位文件…",
     locateExe: "定位可执行文件…",
     changePath: "更换路径…",
@@ -412,6 +425,19 @@ export const zhCN: Strings = {
       `手动指定的 ${name} 路径无效，请重新定位或恢复自动检测`,
     noticeError: (name: string, detail?: string) =>
       `${name} CLI 环境异常${detail ? `：${detail}` : ""}`,
+    proxyTitle: "网络代理",
+    proxyDesc:
+      "仅注入到 CLI 安装、更新、登录和对话子进程，不修改系统环境变量。",
+    proxyModeInherit: "跟随环境",
+    proxyModeSystem: "使用系统代理",
+    proxyModeManual: "手动指定",
+    proxySystemDetected: (url: string) => `已检测到系统代理：${url}`,
+    proxySystemMissing: "未检测到已开启的 Windows 系统代理。",
+    proxyUrlPlaceholder: "http://127.0.0.1:7890",
+    proxyHint:
+      "建议填写 http:// 混合端口（PowerShell 安装脚本不支持 socks5://）。",
+    proxySave: "保存",
+    proxySaved: "代理设置已保存",
   },
   permissionsUi: {
     sectionTitle: "默认权限",
