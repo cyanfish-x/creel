@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { useTheme } from "./ThemeRoot";
 import { useStrings } from "./i18n";
 import { GitPanel } from "./GitPanel";
 import { FileTab } from "./FileTab";
@@ -29,7 +30,6 @@ type Props = {
   chatTitle: string;
   maximized: boolean;
   onShowChat: () => void;
-  dark: boolean;
   activity: string;
   gitDrafts: Map<number, string>;
   gitStatus: Record<number, Status | null>;
@@ -49,7 +49,6 @@ export function DockPanel({
   chatTitle,
   maximized,
   onShowChat,
-  dark,
   activity,
   gitDrafts,
   gitStatus,
@@ -60,6 +59,7 @@ export function DockPanel({
   onWidthChange,
   close,
 }: Props) {
+  const { mode } = useTheme();
   const panelRef = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState(false);
   const s = useStrings();
@@ -240,7 +240,7 @@ export function DockPanel({
                   path={tab.payload.path}
                   external={tab.payload.external}
                   jumpTo={tab.payload.jumpTo}
-                  dark={dark}
+                  dark={mode === "dark"}
                   onOpenFile={handleOpenFile}
                 />
               )}

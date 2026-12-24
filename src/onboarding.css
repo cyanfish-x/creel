@@ -252,7 +252,7 @@
 .onboarding-btn-primary {
   border-color: var(--btn-primary-bg, #087969);
   background: var(--btn-primary-bg, #087969);
-  color: #fff;
+  color: var(--btn-primary-fg);
 }
 .onboarding-btn-primary:hover:not(:disabled) {
   border-color: var(--btn-primary-hover, #076453);
@@ -339,7 +339,7 @@
 .onboarding-start-primary {
   border-color: var(--btn-primary-bg, #087969);
   background: var(--btn-primary-bg, #087969);
-  color: #fff;
+  color: var(--btn-primary-fg);
 }
 .onboarding-start-primary:hover {
   border-color: var(--btn-primary-hover, #076453);

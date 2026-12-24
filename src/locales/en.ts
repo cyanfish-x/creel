@@ -153,6 +153,7 @@ export const en = {
       about: "About",
     },
     nav: {
+      appearance: "Appearance",
       general: "General",
       permissions: "Permissions",
       cli: "CLI Environment",
@@ -161,6 +162,7 @@ export const en = {
       about: "Version & Updates",
     },
     headers: {
+      appearance: { title: "Appearance", description: "Light and dark themes are saved separately. Changes apply immediately." },
       general: {
         title: "General",
         description:
@@ -191,8 +193,15 @@ export const en = {
           "View your Creel version and check for signed updates.",
       },
     },
+    appearance: {
+      light: "Light theme", dark: "Dark theme", preset: "Preset", reset: "Reset",
+      custom: "Custom", background: "Background", foreground: "Foreground", accent: "Accent",
+      preview: "Preview", selection: "Selected", action: "Primary", input: "Sample input",
+      adjusted: "Some colors were adjusted for the current mode and text contrast. Your values are preserved.",
+      names: { creel: "Creel default", paper: "Paper", mist: "Mist", midnight: "Midnight", forest: "Forest", graphite: "Graphite" },
+    },
     general: {
-      appearanceTitle: "Appearance & Language",
+      appearanceTitle: "Language",
       languageLabel: "Language",
       languageDesc:
         "Switch display language immediately without restarting or clearing drafts.",

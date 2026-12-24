@@ -11,7 +11,7 @@
   height: 44px;
   flex: none;
   padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--divider);
   background: var(--bg);
   min-width: 0;
 }
@@ -642,10 +642,7 @@
   text-align: center;
 }
 .fvState.error {
-  color: #b73b37;
-}
-.dark .fvState.error {
-  color: #ff959b;
+  color: var(--negative);
 }
 .fvState button {
   padding: 5px 12px;
@@ -777,19 +774,11 @@
 }
 
 .dvAdd {
-  color: #168356;
+  color: var(--positive);
 }
 
 .dvDel {
-  color: #cf4646;
-}
-
-.dark .dvAdd {
-  color: #4ade80;
-}
-
-.dark .dvDel {
-  color: #f87171;
+  color: var(--negative);
 }
 
 .dvOpenBtn {
@@ -866,16 +855,10 @@
 }
 
 .dvLine.insert {
-  background: #e6f5ef;
+  background: var(--insert-bg);
 }
 .dvLine.delete {
-  background: #fbeceb;
-}
-.dark .dvLine.insert {
-  background: #17362b;
-}
-.dark .dvLine.delete {
-  background: #42252d;
+  background: var(--delete-bg);
 }
 
 .dvGutter {
@@ -908,16 +891,10 @@
   color: var(--muted);
 }
 .dvLine.insert .dvSign {
-  color: #168356;
+  color: var(--positive);
 }
 .dvLine.delete .dvSign {
-  color: #cf4646;
-}
-.dark .dvLine.insert .dvSign {
-  color: #4ade80;
-}
-.dark .dvLine.delete .dvSign {
-  color: #f87171;
+  color: var(--negative);
 }
 
 .dvCode {

@@ -11,6 +11,7 @@ import {
   type ProxyMode,
 } from "./cliEnv";
 import { AboutSection } from "./AboutSection";
+import { Appearance } from "./Appearance";
 import { CliEnvSection } from "./CliEnvSection";
 import { ProxySection } from "./ProxySection";
 import { Icon } from "./Icon";
@@ -42,6 +43,7 @@ import "./settings.css";
 
 export type SectionId =
   | "general"
+  | "appearance"
   | "permissions"
   | "cli"
   | "storage"
@@ -70,7 +72,6 @@ function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem
         "english",
         "chinese",
         "i18n",
-        "appearance",
         "通用",
         "语言",
         "界面语言",
@@ -85,6 +86,13 @@ function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem
         "网络",
         "网络代理",
       ],
+    },
+    {
+      id: "appearance",
+      group: s.settings.groups.general,
+      label: s.settings.nav.appearance,
+      icon: "sun",
+      keywords: ["appearance", "theme", "color", "dark", "light", "主题", "颜色", "配色", "深色", "浅色", "强调色"],
     },
     {
       id: "permissions",
@@ -561,8 +569,10 @@ export function SettingsDialog({
             </button>
           </div>
 
-          <div className="settings-body">
-            {activeSection === "general" ? (
+          <div className="settings-body" key={activeSection}>
+            {activeSection === "appearance" ? (
+              <Appearance />
+            ) : activeSection === "general" ? (
               <>
                 <div className="settings-section">
                   <h3>{strings.settings.general.appearanceTitle}</h3>

@@ -54,18 +54,16 @@ dialog::backdrop {
   background: #10182040;
 }
 .app {
-  --bg: #fff;
-  --panel: #f6f7f8;
-  --soft: #f1f4f5;
-  --line: #e2e6e8;
-  --muted: #68747e;
-  --active: #dfeeea;
-  --accent: #087969;
-  --btn-primary-bg: #087969;
-  --btn-primary-hover: #076453;
-  --ink: #242a30;
-  --scroll-thumb: #9aa7b259;
-  --scroll-thumb-hover: #68747e99;
+  --divider: color-mix(in srgb, var(--ink) 11%, transparent);
+  --insert-bg: color-mix(in srgb, var(--positive) 12%, var(--bg));
+  --delete-bg: color-mix(in srgb, var(--negative) 12%, var(--bg));
+  --scroll-thumb: color-mix(in srgb, var(--muted) 35%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--muted) 60%, transparent);
+  --highlight: inset 0 1px 2px #ffffff38;
+  --button-shadow: var(--highlight), 0 1px 2px #10233714, 0 3px 8px #10233708;
+  --card-shadow: var(--highlight), 0 2px 5px #1023370d, 0 8px 24px #10233712;
+  --inset-shadow: inset 0 1px 3px #10233714;
+  --menu-shadow: 0 3px 8px #10233710, 0 12px 34px #10233720;
   --grip-w: 2px;
   --grip-color: color-mix(in srgb, var(--accent) 65%, transparent);
   --side-w: clamp(
@@ -239,10 +237,10 @@ dialog::backdrop {
   min-height: 0;
   position: relative;
   margin: 0 8px 8px 0;
-  border: 1px solid var(--line);
+  padding: 1px;
+  box-shadow: var(--button-shadow);
   border-radius: 12px;
   background: var(--panel);
-  box-shadow: 0 1px 3px #10182008;
   overflow: hidden;
 }
 .stageCard > main {
@@ -264,32 +262,28 @@ dialog::backdrop {
 }
 .dark {
   color-scheme: dark;
-  --bg: #1b1e24;
-  --panel: #171a20;
-  --soft: #292f38;
-  --line: #363d47;
-  --muted: #a0aab7;
-  --active: #1c3937;
-  --accent: #67d7bf;
-  --btn-primary-bg: #116d60;
-  --btn-primary-hover: #138171;
-  --ink: #e0e5eb;
-  --scroll-thumb: #a0aab740;
-  --scroll-thumb-hover: #a0aab780;
+  --highlight: inset 0 1px 2px #ffffff12;
+  --button-shadow: var(--highlight), 0 1px 2px #0003, 0 3px 8px #0001;
+  --card-shadow: var(--highlight), 0 2px 5px #0002, 0 9px 25px #0003;
+  --inset-shadow: inset 0 1px 4px #0003;
+  --menu-shadow: var(--highlight), 0 12px 32px #0005;
 }
-/* 仅在点击切换亮暗主题时短暂挂载，避免常驻通配 transition 影响常规交互性能 */
-@media (prefers-reduced-motion: no-preference) {
-  .app.themeTransition,
-  .app.themeTransition *,
-  .app.themeTransition *::before,
-  .app.themeTransition *::after {
-    transition:
-      background-color var(--transition-duration) ease,
-      color var(--transition-duration) ease,
-      border-color var(--transition-duration) ease,
-      fill var(--transition-duration) ease,
-      stroke var(--transition-duration) ease !important;
-  }
+/* 只淡出旧画面。新页面保持可点击，长会话也只需一条动画。 */
+:root {
+  view-transition-name: none;
+}
+:root:active-view-transition .app {
+  --transition-duration: 0ms;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root) {
+  animation: themeFade var(--transition-duration) ease both;
+}
+@keyframes themeFade {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 /* 全局统一滚动条：不要在局部规则写 scrollbar-width，否则 WebView2 会禁用 ::-webkit-scrollbar。
    默认隐藏滑块，仅在 hover 的最近可滚动容器或滚动期间短暂显示，避免嵌套/浮层滚动条叠加。 */
@@ -333,7 +327,7 @@ button {
   cursor: pointer;
   white-space: nowrap;
 }
-button:hover {
+button:hover:where(:enabled) {
   background: var(--soft);
 }
 button:disabled {
@@ -451,8 +445,8 @@ main {
 }
 .navFilterBtn:hover:not(:disabled),
 .navFilterBtn[aria-expanded="true"] {
-  color: var(--fg);
-  background: var(--bg2);
+  color: var(--ink);
+  background: var(--soft);
 }
 .navFilterBtn svg {
   width: 15px;
@@ -516,7 +510,7 @@ main {
   gap: 2px;
   padding: 2px;
   border-radius: 8px;
-  background: var(--bg2);
+  background: var(--soft);
 }
 .menu.listMenu .listSeg button {
   flex: 1;
@@ -529,11 +523,11 @@ main {
   white-space: nowrap;
 }
 .menu.listMenu .listSeg button:hover {
-  color: var(--fg);
+  color: var(--ink);
   background: transparent;
 }
 .menu.listMenu .listSeg button[aria-pressed="true"] {
-  color: var(--fg);
+  color: var(--ink);
   background: var(--bg);
   font-weight: 500;
   box-shadow: 0 1px 2px #0001;
@@ -592,13 +586,24 @@ header button {
 .push {
   margin-left: auto;
 }
-.new,
-.menu,
-.box,
-.empty button {
+.menu {
   background: var(--bg);
   border: 1px solid var(--line);
-  box-shadow: 0 2px 6px #17263808;
+}
+.new {
+  box-shadow: var(--button-shadow);
+  background: var(--bg);
+  border: 1px solid transparent;
+}
+.new:active,
+.empty button.selected {
+  box-shadow: var(--inset-shadow);
+}
+.dark .new {
+  background: var(--soft);
+}
+.dark .new:hover {
+  background: color-mix(in srgb, var(--ink) 6%, var(--soft));
 }
 input {
   margin: 9px 0;
@@ -639,6 +644,7 @@ strong {
   padding: clamp(25px, 15vh, 200px) 0 30px;
 }
 .empty button {
+  border: 1px solid var(--divider);
   padding: 10px 16px;
   margin: 5px;
 }
@@ -703,7 +709,7 @@ strong {
 .cliInlineActions button.primary {
   border-color: var(--btn-primary-bg, #087969);
   background: var(--btn-primary-bg, #087969);
-  color: #fff;
+  color: var(--btn-primary-fg);
 }
 .cliInlineActions button.primary:hover:not(:disabled) {
   border-color: var(--btn-primary-hover, #076453);
@@ -823,7 +829,7 @@ article section {
 }
 .attNotice {
   font-size: 12px;
-  color: #cc6e44;
+  color: var(--negative);
   padding: 0 6px 6px;
 }
 .imgLightbox {
@@ -902,7 +908,7 @@ article section {
   line-height: 1.85;
 }
 .error {
-  color: #cc6e44;
+  color: var(--negative);
 }
 .composer {
   padding: 10px 0 16px;
@@ -912,8 +918,9 @@ article section {
   margin: 0 12px -20px;
   padding: 0 16px 20px;
   height: 61px;
+  box-shadow: var(--inset-shadow);
   background: var(--soft);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 17px 17px 0 0;
   font-size: 13px;
 }
@@ -927,11 +934,14 @@ article section {
 .box {
   position: relative;
   padding: 12px;
+  background: var(--composer-bg);
+  border: 1px solid transparent;
   border-radius: 18px;
-  box-shadow: 0 3px 14px #2039330b;
+  box-shadow: var(--card-shadow);
 }
 .box:focus-within {
-  border-color: #70a69d;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 28%, transparent),
+    var(--card-shadow);
 }
 textarea {
   display: block;
@@ -1022,8 +1032,8 @@ textarea {
   min-width: 175px;
 }
 .send {
-  background: #087969;
-  color: white;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   border-radius: 50%;
   flex: 0 0 34px;
   padding: 0;
@@ -1032,9 +1042,10 @@ textarea {
   font-size: 19px;
 }
 .send:hover {
-  background: #0c9280;
+  background: var(--btn-primary-hover);
 }
 .send:disabled {
+  color: var(--ink);
   background: #84979b66;
 }
 footer {
@@ -1153,7 +1164,7 @@ kbd {
 }
 .reply :is(td, th) {
   padding: 9px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--divider);
   min-width: 5em;
 }
 .reply blockquote {
@@ -1182,7 +1193,7 @@ details[open] > summary svg:last-child {
   z-index: 2;
   max-height: calc(100dvh - 160px);
   overflow: auto;
-  box-shadow: 0 6px 26px #14232d22;
+  box-shadow: var(--menu-shadow);
   white-space: normal;
 }
 .menu small {
@@ -1248,7 +1259,7 @@ details[open] > summary svg:last-child {
   font-weight: 500;
 }
 .menu.branch .branchError {
-  color: #cc6e44;
+  color: var(--negative);
   font-size: 12px;
   padding: 4px 8px;
   white-space: normal;
@@ -1750,7 +1761,7 @@ button:focus-visible {
   color: var(--muted);
 }
 .fileOpRow.error {
-  color: #cc6e44;
+  color: var(--negative);
 }
 .fileOpVerb {
   flex: none;
@@ -1806,16 +1817,10 @@ button.fileOpDiff:hover {
   cursor: default;
 }
 .fileOpAdd {
-  color: #168356;
+  color: var(--positive);
 }
 .fileOpDel {
-  color: #cf4646;
-}
-.dark .fileOpAdd {
-  color: #4ade80;
-}
-.dark .fileOpDel {
-  color: #f87171;
+  color: var(--negative);
 }
 .fileOpState {
   font-size: 12px;
@@ -1823,7 +1828,7 @@ button.fileOpDiff:hover {
   margin-left: 2px;
 }
 .fileOpRow.error .fileOpState {
-  color: #cc6e44;
+  color: var(--negative);
 }
 .fileOpErr {
   margin-top: 2px;
@@ -1834,7 +1839,7 @@ article {
   scrollbar-gutter: stable;
 }
 summary.error {
-  color: #cc6e44;
+  color: var(--negative);
 }
 .thread .waiting {
   color: #d97706;
@@ -1900,9 +1905,9 @@ summary.error {
   cursor: pointer;
 }
 .approval-actions button.yes {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
 }
 .approval-actions button:disabled {
   opacity: 0.5;

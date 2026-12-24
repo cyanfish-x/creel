@@ -93,12 +93,9 @@
   border: 1px solid #d8575466;
   border-radius: 8px;
   background: #d8575414;
-  color: #b73b37;
+  color: var(--negative);
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-.dark .gError {
-  color: #ff959b;
 }
 .gError button {
   padding: 0 4px;
@@ -124,7 +121,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--divider);
   border-radius: 8px;
   background: var(--bg);
   overflow: hidden;
@@ -150,7 +147,7 @@
 .gSync {
   flex: none;
   min-height: 28px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--divider);
   border-radius: 0;
   padding: 4px 8px;
   font-size: 12px;
@@ -178,7 +175,7 @@
   color: var(--muted);
 }
 .gActions > button[aria-pressed="true"] {
-  background: #149c831a;
+  background: var(--active);
   color: var(--accent);
 }
 .gMenu {
@@ -196,7 +193,7 @@
   overflow: auto;
 }
 .dark .gMenu {
-  background: #242830;
+  background: var(--composer-bg);
 }
 .gMenu button {
   width: 100%;
@@ -256,9 +253,10 @@
   padding: 0 12px 8px;
 }
 .gWork textarea {
+  box-shadow: var(--inset-shadow);
   width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--divider);
   border-radius: 8px;
   font-size: 13px;
   padding: 8px;
@@ -275,23 +273,24 @@
   justify-content: center;
   height: 34px;
   margin: 8px 0 14px;
-  background: #087969;
-  color: #fff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   font-weight: 500;
-}
-.dark .gPrimary {
-  background: #116d60;
+  box-shadow: var(--button-shadow);
 }
 .gPrimary:enabled:hover {
-  background: #076453;
-}
-.dark .gPrimary:enabled:hover {
-  background: #138171;
+  background: var(--btn-primary-hover);
 }
 .gitDock button:disabled,
 .gDialog button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+.gitDock .gPrimary:disabled {
+  background: var(--soft);
+  color: var(--muted);
+  opacity: 1;
+  box-shadow: none;
 }
 .gClean {
   display: flex;
@@ -350,7 +349,7 @@
   padding-left: 10px;
 }
 .gEntry svg {
-  color: #7e919c;
+  color: var(--muted);
 }
 .gEntry svg:first-child {
   width: 13px;
@@ -375,19 +374,13 @@
   text-align: center;
 }
 .gFile b:not(.positive):not(.negative) {
-  color: #b27827;
-}
-.dark .gFile b:not(.positive):not(.negative) {
-  color: #efbd72;
+  color: var(--warning);
 }
 .positive {
-  color: var(--accent);
+  color: var(--positive);
 }
 .negative {
-  color: #bf413d;
-}
-.dark .negative {
-  color: #ff959b;
+  color: var(--negative);
 }
 .gDiscard {
   opacity: 0;
@@ -433,16 +426,10 @@
   white-space: pre;
 }
 .gitPatch pre .insert {
-  background: #e6f5ef;
+  background: var(--insert-bg);
 }
 .gitPatch pre .delete {
-  background: #fbeceb;
-}
-.dark .gitPatch pre .insert {
-  background: #18392f;
-}
-.dark .gitPatch pre .delete {
-  background: #442831;
+  background: var(--delete-bg);
 }
 .gitPatch i {
   display: inline-block;
@@ -452,7 +439,7 @@
   user-select: none;
 }
 .gHistory {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--divider);
   display: grid;
   grid-template-rows: auto 0fr;
   max-height: 46%;
@@ -550,7 +537,7 @@
   font: 11px/18px Consolas, monospace;
   font-style: normal;
   color: var(--accent);
-  background: #149c8314;
+  background: var(--active);
   border-radius: 5px;
   padding: 0 5px;
   flex: none;
@@ -591,7 +578,7 @@
   overflow-wrap: anywhere;
 }
 .dark .gDialog {
-  background: #242830;
+  background: var(--composer-bg);
 }
 .gDialog::backdrop {
   background: #121c273d;
@@ -692,23 +679,17 @@
   font: 11px/18px "Segoe UI", sans-serif;
   font-style: normal;
   color: var(--accent);
-  background: #149c8314;
+  background: var(--active);
   border-radius: 5px;
   padding: 0 5px;
   flex: none;
 }
 .yes {
-  background: #087969;
-  color: #fff;
-}
-.dark .yes {
-  background: #116d60;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
 }
 .yes:enabled:hover {
-  background: #076453;
-}
-.dark .yes:enabled:hover {
-  background: #138171;
+  background: var(--btn-primary-hover);
 }
 .danger {
   color: #fff;
@@ -733,7 +714,7 @@
   z-index: 6;
 }
 .dark .gToast {
-  background: #242830;
+  background: var(--composer-bg);
 }
 @media (max-width: 1040px) {
   .gitDock {

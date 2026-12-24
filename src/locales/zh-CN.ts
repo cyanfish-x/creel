@@ -27,6 +27,7 @@ export const zhCN: Strings = {
       about: "关于",
     },
     nav: {
+      appearance: "外观",
       general: "通用",
       permissions: "权限",
       cli: "CLI 环境",
@@ -35,6 +36,7 @@ export const zhCN: Strings = {
       about: "版本与更新",
     },
     headers: {
+      appearance: { title: "外观", description: "浅色与深色主题分别保存，修改即时生效。" },
       general: {
         title: "通用",
         description: "配置界面语言与常规应用偏好，修改立即生效。",
@@ -63,8 +65,15 @@ export const zhCN: Strings = {
         description: "查看 Creel 版本信息，检查并安装新版本。",
       },
     },
+    appearance: {
+      light: "浅色主题", dark: "深色主题", preset: "预设", reset: "恢复默认",
+      custom: "自定义", background: "背景色", foreground: "前景色", accent: "强调色",
+      preview: "效果预览", selection: "选中项", action: "主按钮", input: "试试输入…",
+      adjusted: "为保持当前模式和文字可读性，部分显示颜色已自动调整。输入值会保留。",
+      names: { creel: "Creel 默认", paper: "暖纸", mist: "雾蓝", midnight: "午夜蓝", forest: "森林绿", graphite: "石墨灰" },
+    },
     general: {
-      appearanceTitle: "界面与语言",
+      appearanceTitle: "语言",
       languageLabel: "界面语言",
       languageDesc: "即时切换显示语言，无需重启，不会清空草稿。",
       languageAuto: (resolvedNativeName: string) =>

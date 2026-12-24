@@ -181,7 +181,7 @@ function themeExtension(dark: boolean): Extension {
           color: "var(--ink)",
         },
         ".cm-selectionBackground, ::selection": {
-          backgroundColor: dark ? "#24927b52" : "#0879692e",
+          backgroundColor: "color-mix(in srgb, var(--accent) 20%, transparent)",
         },
         ".cm-selectionMatch": {
           backgroundColor: dark ? "#ffffff18" : "#00000012",
@@ -223,8 +223,8 @@ function themeExtension(dark: boolean): Extension {
           padding: "0 4px",
         },
         ".cm-matchingBracket": {
-          backgroundColor: dark ? "#ffffff22" : "#08796920",
-          outline: dark ? "1px solid #ffffff30" : "1px solid #08796940",
+          backgroundColor: "var(--active)",
+          outline: "1px solid color-mix(in srgb, var(--accent) 30%, transparent)",
         },
         "&.cm-focused": {
           outline: "none",

@@ -87,6 +87,7 @@ import {
   type DraftsState,
 } from "./persistence";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ThemeRoot, ThemeToggle } from "./ThemeRoot";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -415,9 +416,7 @@ function App({
     }
     return chats[0].id;
   });
-  const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const appRef = useRef<HTMLDivElement>(null);
-  const [themeTransition, setThemeTransition] = useState(false);
   const [side, setSide] = useState(savedLayout.side);
   const [sideWidth, setSideWidth] = useState<number | null>(loadSidebarWidth);
   const [sideResizing, setSideResizing] = useState(false);
@@ -1097,22 +1096,7 @@ function App({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
-  useLayoutEffect(() => {
-    if (native) void invoke("theme", { dark }).catch(console.error);
-  }, [dark]);
 
-  useLayoutEffect(() => {
-    if (!themeTransition) return;
-    // 快速反向切换会取消上一轮过渡，只有当前轮可以清理主题类。
-    let current = true;
-    const transitions = appRef.current?.getAnimations() ?? [];
-    void Promise.allSettled(transitions.map((animation) => animation.finished)).then(() => {
-      if (current) setThemeTransition(false);
-    });
-    return () => {
-      current = false;
-    };
-  }, [dark, themeTransition]);
   useLayoutEffect(() => {
     let media: MediaQueryList | undefined;
     const syncGripWidth = () => {
@@ -1412,7 +1396,7 @@ function App({
       catalog?.mode ?? current.preferredMode,
       settings.defaultPermissions[agent],
     ) ?? permissionModes[0]?.value;
-  function respondPermission(approvalId: string, optionId: string) {
+  const respondPermission = useCallback((approvalId: string, optionId: string) => {
     return invoke<void>("respond_permission", {
       agent,
       project: project.id,
@@ -1420,7 +1404,7 @@ function App({
       approvalId,
       optionId,
     });
-  }
+  }, [active, agent, project.id]);
   const openFilePreview = useCallback(
     (rawPath: string, line?: number) => {
       if (!native) return;
@@ -1599,22 +1583,11 @@ function App({
       preference={settings.locale}
       onChangePreference={updateLocalePreference}
     >
-      <div
-        ref={appRef}
-        className={[
-          "app",
-          dark && "dark",
-          themeTransition && "themeTransition",
-          sideResizing && "sideResizing",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        style={
-          sideWidth !== null
-            ? ({ "--side-w-custom": `${sideWidth}px` } as React.CSSProperties)
-            : undefined
-        }
-        onClick={() => setMenu("")}
+      <ThemeRoot
+        appRef={appRef}
+        sideResizing={sideResizing}
+        sideWidth={sideWidth}
+        onClick={menu ? () => setMenu("") : undefined}
       >
       <div
         className={
@@ -1681,18 +1654,7 @@ function App({
         </div>
         <div className="tbSpacer" data-tauri-drag-region />
         <div className="tbTools">
-          <button
-            className="tbIcon"
-            title={strings.main.toggleTheme}
-            aria-label={strings.main.toggleTheme}
-            onClick={() => {
-              setThemeTransition(true);
-              localStorage.setItem("theme", dark ? "light" : "dark");
-              setDark(!dark);
-            }}
-          >
-            <Icon name={dark ? "sun" : "moon"} />
-          </button>
+          <ThemeToggle />
           <OverviewPopover
             chat={current}
             gitStatus={gitStatus[project.id]}
@@ -2721,7 +2683,6 @@ function App({
           chatTitle={title}
           maximized={dock && dockMax}
           onShowChat={() => setDockMax(false)}
-          dark={dark}
           activity={status}
           gitDrafts={gitDrafts.current}
           gitStatus={gitStatus}
@@ -2915,7 +2876,7 @@ function App({
           onClose={() => setPreviewImg(null)}
         />
       )}
-      </div>
+      </ThemeRoot>
     </I18nProvider>
   );
 }
