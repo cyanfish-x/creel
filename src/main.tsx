@@ -36,35 +36,11 @@ import {
   type Settings,
 } from "./settings";
 import {
-  applyCliEnvUpdates,
   areBothCliUnavailable,
-  cancelCliLogin,
-  cancelCliInstall,
-  cancelCliUpdate,
-  checkCliEnv,
-  clearCliExecutable,
   cliInlineNotice,
-  getProxyConfig,
-  initialCliEnvMap,
-  listenCliLoginState,
-  listenCliInstallState,
-  listenCliUpdateState,
-  pickCliExecutable,
-  reduceLoginEvent,
-  reduceInstallEvent,
-  reduceUpdateEvent,
-  setProxyConfig,
   shouldRefreshEnvOnError,
-  startCliLogin,
-  startCliInstall,
-  startCliUpdate,
-  type CliEnvMap,
-  type CliInstallState,
-  type CliLoginState,
-  type CliUpdateState,
-  type ProxyConfigState,
-  type ProxyMode,
 } from "./cliEnv";
+import { useCliEnv } from "./hooks/useCliEnv";
 import { SettingsDialog, type SectionId } from "./SettingsDialog";
 import { formatError } from "./errors";
 import {
@@ -376,22 +352,33 @@ function App({
     useState<SectionId>("general");
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const onboardingEvaluatedRef = useRef(false);
-  const [cliEnv, setCliEnv] = useState<CliEnvMap>(initialCliEnvMap);
-  const [cliChecking, setCliChecking] = useState(false);
-  const [cliLogin, setCliLogin] = useState<
-    Partial<Record<Agent, CliLoginState>>
-  >({});
-  const [cliUpdate, setCliUpdate] = useState<
-    Partial<Record<Agent, CliUpdateState>>
-  >({});
-  const [cliInstall, setCliInstall] = useState<
-    Partial<Record<Agent, CliInstallState>>
-  >({});
-  const [proxyConfigState, setProxyConfigState] =
-    useState<ProxyConfigState | null>(null);
-  const [proxyError, setProxyError] = useState("");
-  const [cliError, setCliError] = useState("");
-  const cliCheckSeq = useRef(0);
+  const reloadAgentDataRef = useRef<(agent: Agent) => void>(() => {});
+  const {
+    cliEnv,
+    cliChecking,
+    cliLogin,
+    cliUpdate,
+    cliInstall,
+    cliError,
+    setCliError,
+    proxyConfig: proxyConfigState,
+    proxyError,
+    refreshCliEnv,
+    refreshProxyConfig,
+    handlePickCli,
+    handleClearCli,
+    handleStartCliLogin,
+    handleCancelCliLogin,
+    handleStartCliUpdate,
+    handleCancelCliUpdate,
+    handleStartCliInstall,
+    handleCancelCliInstall,
+    handleSaveProxyConfig,
+  } = useCliEnv({
+    native: isTauri(),
+    stringsRef,
+    onAgentReady: (target) => reloadAgentDataRef.current(target),
+  });
   const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
   const [storageLoading, setStorageLoading] = useState(false);
   const [storageBusy, setStorageBusy] = useState(false);
@@ -710,19 +697,6 @@ function App({
     },
     [],
   );
-  const refreshCliEnv = useCallback(async (target?: Agent) => {
-    if (!isTauri()) return;
-    const seq = ++cliCheckSeq.current;
-    setCliChecking(true);
-    try {
-      const results = await checkCliEnv(target);
-      setCliEnv((prev) => applyCliEnvUpdates(prev, results));
-    } catch (err) {
-      setCliError(formatError(err, stringsRef.current.errors));
-    } finally {
-      if (cliCheckSeq.current === seq) setCliChecking(false);
-    }
-  }, []);
   const reloadAgentData = useCallback(
     (target: Agent) => {
       if (!isTauri()) return;
@@ -856,134 +830,7 @@ function App({
     markOnboardingCompleted();
     setOnboardingOpen(false);
   }, []);
-  const handlePickCli = useCallback(
-    async (target: Agent) => {
-      setCliError("");
-      try {
-        const updated = await pickCliExecutable(target, stringsRef.current);
-        if (!updated) return;
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
-        if (updated.status === "ready") reloadAgentData(target);
-      } catch (err) {
-        setCliError(formatError(err, stringsRef.current.errors));
-      }
-    },
-    [reloadAgentData],
-  );
-  const handleClearCli = useCallback(
-    async (target: Agent) => {
-      setCliError("");
-      try {
-        const updated = await clearCliExecutable(target);
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
-        if (updated.status === "ready") reloadAgentData(target);
-      } catch (err) {
-        setCliError(formatError(err, stringsRef.current.errors));
-      }
-    },
-    [reloadAgentData],
-  );
-  const handleStartCliLogin = useCallback(
-    async (target: Agent) => {
-      setCliError("");
-      try {
-        const res = await startCliLogin(target);
-        if (res.started) {
-          setCliLogin((prev) => ({
-            ...prev,
-            [target]: { phase: "running" },
-          }));
-        }
-      } catch (err) {
-        const msg = formatError(err, stringsRef.current.errors);
-        setCliError(msg);
-        if (shouldRefreshEnvOnError(err)) void refreshCliEnv(target);
-      }
-    },
-    [refreshCliEnv],
-  );
-  const handleCancelCliLogin = useCallback(async (target: Agent) => {
-    try {
-      await cancelCliLogin(target);
-    } catch (err) {
-      setCliError(formatError(err, stringsRef.current.errors));
-    }
-  }, []);
-  const handleStartCliUpdate = useCallback(async (target: Agent) => {
-    setCliError("");
-    try {
-      const res = await startCliUpdate(target);
-      if (res.started) {
-        setCliUpdate((prev) => ({
-          ...prev,
-          [target]: { phase: "running", startedAt: Date.now(), lines: [] },
-        }));
-      }
-    } catch (err) {
-      const message = formatError(err, stringsRef.current.errors);
-      setCliUpdate((prev) => ({
-        ...prev,
-        [target]: { phase: "failed", messageCode: "update_failed", message },
-      }));
-    }
-  }, []);
-  const handleCancelCliUpdate = useCallback(async (target: Agent) => {
-    try {
-      await cancelCliUpdate(target);
-    } catch (err) {
-      setCliError(formatError(err, stringsRef.current.errors));
-    }
-  }, []);
-  const handleStartCliInstall = useCallback(async (target: Agent) => {
-    setCliError("");
-    try {
-      const res = await startCliInstall(target);
-      if (res.started) {
-        setCliInstall((prev) => ({
-          ...prev,
-          [target]: { phase: "running", startedAt: Date.now(), lines: [] },
-        }));
-      }
-    } catch (err) {
-      const message = formatError(err, stringsRef.current.errors);
-      setCliInstall((prev) => ({
-        ...prev,
-        [target]: { phase: "failed", messageCode: "install_failed", message },
-      }));
-    }
-  }, []);
-  const handleCancelCliInstall = useCallback(async (target: Agent) => {
-    try {
-      await cancelCliInstall(target);
-    } catch (err) {
-      setCliError(formatError(err, stringsRef.current.errors));
-    }
-  }, []);
-  const refreshProxyConfig = useCallback(async () => {
-    if (!native) return;
-    try {
-      const cfg = await getProxyConfig();
-      setProxyConfigState(cfg);
-      setProxyError("");
-    } catch (err) {
-      setProxyError(formatError(err, stringsRef.current.errors));
-    }
-  }, [native]);
-  const handleSaveProxyConfig = useCallback(
-    async (mode: ProxyMode, url?: string): Promise<boolean> => {
-      if (!native) return false;
-      setProxyError("");
-      try {
-        const saved = await setProxyConfig(mode, url);
-        setProxyConfigState(saved);
-        return true;
-      } catch (err) {
-        setProxyError(formatError(err, stringsRef.current.errors));
-        return false;
-      }
-    },
-    [native],
-  );
+  reloadAgentDataRef.current = reloadAgentData;
 
   async function loadModels(model?: string) {
     const prevMode = catalog?.mode ?? current.preferredMode;
@@ -1169,43 +1016,10 @@ function App({
         setUsageError((prev) => ({ ...prev, [snap.agent]: "" }));
       }
     });
-    const unlistenCliLoginPromise = listenCliLoginState((event) => {
-      if (!alive) return;
-      setCliLogin((prev) => reduceLoginEvent(prev, event));
-      if (event.env) {
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
-      }
-      if (event.phase === "completed") {
-        reloadAgentData(event.agent);
-      }
-    });
-    const unlistenCliUpdatePromise = listenCliUpdateState((event) => {
-      if (!alive) return;
-      setCliUpdate((prev) => reduceUpdateEvent(prev, event));
-      if (event.env) {
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
-      }
-      if (event.phase === "completed") {
-        reloadAgentData(event.agent);
-      }
-    });
-    const unlistenCliInstallPromise = listenCliInstallState((event) => {
-      if (!alive) return;
-      setCliInstall((prev) => reduceInstallEvent(prev, event));
-      if (event.env) {
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
-      }
-      if (event.phase === "completed") {
-        reloadAgentData(event.agent);
-      }
-    });
     return () => {
       alive = false;
       void unlistenPromise.then((unlisten) => unlisten());
       void unlistenUsagePromise.then((unlisten) => unlisten());
-      void unlistenCliLoginPromise.then((unlisten) => unlisten());
-      void unlistenCliUpdatePromise.then((unlisten) => unlisten());
-      void unlistenCliInstallPromise.then((unlisten) => unlisten());
     };
   }, [native]);
   useEffect(() => {
