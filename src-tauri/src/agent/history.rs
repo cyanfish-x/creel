@@ -380,8 +380,7 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
             _ => "completed",
         };
         let notice = t["error"]["message"].as_str().unwrap_or_default();
-        let started = t["startedAt"].as_i64().map(|s| s.saturating_mul(1000));
-        let ended = t["completedAt"].as_i64().map(|s| s.saturating_mul(1000));
+        let (started, ended) = extract_codex_turn_times(t);
         let mut turn_obj = json!({
             "question": question,
             "reply": reply_parts.join("\n\n"),
@@ -401,6 +400,48 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
         "model": non_empty(&thread["model"]),
         "effort": non_empty(&thread["reasoningEffort"]),
     })
+}
+
+/// 解析 Codex 轮次的起止毫秒时间戳：优先秒级 turn 字段，空值时回退到 item 毫秒范围与 durationMs。
+fn extract_codex_turn_times(turn: &Value) -> (Option<i64>, Option<i64>) {
+    let mut item_min_start: Option<i64> = None;
+    let mut item_max_end: Option<i64> = None;
+    for item in turn["items"].as_array().into_iter().flatten() {
+        if let Some(ms) = item["startedAtMs"].as_i64().filter(|&v| v > 0) {
+            item_min_start = Some(item_min_start.map_or(ms, |cur| cur.min(ms)));
+            item_max_end = Some(item_max_end.map_or(ms, |cur| cur.max(ms)));
+        }
+        if let Some(ms) = item["completedAtMs"].as_i64().filter(|&v| v > 0) {
+            item_max_end = Some(item_max_end.map_or(ms, |cur| cur.max(ms)));
+        }
+    }
+    let duration_ms = turn["durationMs"].as_i64().filter(|&v| v >= 0);
+    let mut started = turn["startedAt"]
+        .as_i64()
+        .filter(|&v| v > 0)
+        .map(|s| s.saturating_mul(1000))
+        .or(item_min_start);
+    let mut ended = turn["completedAt"]
+        .as_i64()
+        .filter(|&v| v > 0)
+        .map(|s| s.saturating_mul(1000))
+        .or(item_max_end);
+    if started.is_none() {
+        if let (Some(e), Some(d)) = (ended, duration_ms) {
+            started = Some(e.saturating_sub(d));
+        }
+    }
+    if ended.is_none() {
+        if let (Some(s), Some(d)) = (started, duration_ms) {
+            ended = Some(s.saturating_add(d));
+        }
+    }
+    if let (Some(s), Some(e)) = (started, ended) {
+        if e < s {
+            ended = Some(s);
+        }
+    }
+    (started, ended)
 }
 
 fn merge_activity_object(existing: &mut Value, item: &Value) {
@@ -538,6 +579,133 @@ impl AgyReplay {
     }
 }
 
+pub(super) fn is_safe_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+#[derive(serde::Deserialize)]
+struct TranscriptStepMeta<'a> {
+    #[serde(borrow)]
+    created_at: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow)]
+    timestamp: Option<std::borrow::Cow<'a, str>>,
+    #[serde(rename = "type", borrow)]
+    kind: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow)]
+    source: Option<std::borrow::Cow<'a, str>>,
+}
+
+#[derive(Default)]
+struct TranscriptTimeState {
+    out: Vec<(Option<i64>, Option<i64>)>,
+    current: Option<(Option<i64>, Option<i64>)>,
+}
+
+impl TranscriptTimeState {
+    fn push_line_bytes(&mut self, raw: &[u8]) {
+        let trimmed = raw.trim_ascii();
+        if trimmed.is_empty() {
+            return;
+        }
+        let Ok(meta) = serde_json::from_slice::<TranscriptStepMeta<'_>>(trimmed) else {
+            return;
+        };
+        let ts = meta
+            .created_at
+            .as_deref()
+            .or(meta.timestamp.as_deref())
+            .and_then(parse_iso_ms);
+        let is_user =
+            meta.kind.as_deref() == Some("USER_INPUT") || meta.source.as_deref() == Some("USER_EXPLICIT");
+        if is_user {
+            if let Some(prev) = self.current.replace((ts, ts)) {
+                self.out.push(prev);
+            }
+        } else if let (Some(cur), Some(t)) = (self.current.as_mut(), ts) {
+            cur.1 = Some(cur.1.map_or(t, |prev| prev.max(t)));
+        }
+    }
+
+    fn finish(mut self) -> Vec<(Option<i64>, Option<i64>)> {
+        if let Some(last) = self.current {
+            self.out.push(last);
+        }
+        self.out
+    }
+}
+
+/// 从 Agy 本地 transcript.jsonl 文本解析每轮 `(started_ms, ended_ms)`。
+#[cfg(test)]
+pub(super) fn parse_agy_transcript_times(raw: &str) -> Vec<(Option<i64>, Option<i64>)> {
+    let mut state = TranscriptTimeState::default();
+    for line in raw.lines() {
+        state.push_line_bytes(line.as_bytes());
+    }
+    state.finish()
+}
+
+pub(super) fn read_agy_transcript_times(path: &Path) -> std::io::Result<Vec<(Option<i64>, Option<i64>)>> {
+    use std::io::BufRead;
+    let file = std::fs::File::open(path)?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut buf = Vec::new();
+    let mut state = TranscriptTimeState::default();
+    loop {
+        buf.clear();
+        if reader.read_until(b'\n', &mut buf)? == 0 {
+            break;
+        }
+        state.push_line_bytes(&buf);
+    }
+    Ok(state.finish())
+}
+
+/// 仅在轮次数量严格一致时把 transcript 时间戳回填到 Agy 回放轮次，避免错位。
+pub(super) fn apply_agy_transcript_times(
+    loaded: &mut Value,
+    times: &[(Option<i64>, Option<i64>)],
+) {
+    let Some(turns) = loaded["turns"].as_array_mut() else {
+        return;
+    };
+    if turns.is_empty() || turns.len() != times.len() {
+        return;
+    }
+    for (turn, &(started, ended)) in turns.iter_mut().zip(times.iter()) {
+        if let Some(obj) = turn.as_object_mut() {
+            if let Some(s) = started {
+                obj.insert("started".into(), json!(s));
+            }
+            if let Some(e) = ended {
+                obj.insert("ended".into(), json!(e));
+            }
+        }
+    }
+}
+
+fn load_agy_transcript_times(native_id: &str) -> Vec<(Option<i64>, Option<i64>)> {
+    if !is_safe_session_id(native_id) {
+        return Vec::new();
+    }
+    let roots = crate::token_stats::ScanRoots::detect_default();
+    for brain in roots.agy_brain_dirs() {
+        let path = brain
+            .join(native_id)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        if let Ok(parsed) = read_agy_transcript_times(&path) {
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    Vec::new()
+}
+
 fn config_value(result: &Value, key: &str) -> Option<String> {
     result["configOptions"]
         .as_array()?
@@ -632,6 +800,8 @@ pub async fn load(
     let query = async {
         request_with_updates(&mut input, &mut lines, initialize(agy), |_| {}).await?;
         if agy {
+            let id = native_id.to_owned();
+            let times_task = tokio::task::spawn_blocking(move || load_agy_transcript_times(&id));
             let mut replay = AgyReplay::new();
             let res = request_with_updates(
                 &mut input,
@@ -640,7 +810,10 @@ pub async fn load(
                 |u| replay.push(u),
             )
             .await?;
-            Ok(replay.finish(&res))
+            let mut loaded = replay.finish(&res);
+            let times = times_task.await.unwrap_or_default();
+            apply_agy_transcript_times(&mut loaded, &times);
+            Ok(loaded)
         } else {
             write(&mut input, json!({"method":"initialized"})).await?;
             let res = request_with_updates(

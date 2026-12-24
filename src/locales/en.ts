@@ -766,6 +766,7 @@ export const en = {
     groupRunning: (count: number) => `${count} running`,
     groupFailed: (count: number) => `${count} failed or denied`,
     copyReply: "Copy reply",
+    copyMessage: "Copy message",
   },
   main: {
     noProject: "No project",

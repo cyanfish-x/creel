@@ -29,6 +29,7 @@ import {
 import { formatError } from "./errors";
 import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
+import { MessageActions } from "./MessageActions";
 import type {
   ActivityKindKey,
   ActivityStatusKey,
@@ -800,16 +801,7 @@ export const Reply = memo(function Reply({
 }) {
   const s = useStrings();
   const groups = timeline(turn.blocks ?? [turn.reply]);
-  const [copied, setCopied] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(turn.reply);
-      setCopied(s.common.copied);
-    } catch {
-      setCopied(s.common.copyFailed);
-    }
-    setTimeout(() => setCopied(""), 1600);
-  }
+  const replyTs = turn.ended ?? turn.started;
   return (
     <>
       <div className="reply">
@@ -907,10 +899,12 @@ export const Reply = memo(function Reply({
         </div>
       )}
       {turn.reply && (
-        <button className="copy" title={s.reply.copyReply} onClick={copy}>
-          <Icon name="copy" />
-          {copied}
-        </button>
+        <MessageActions
+          text={turn.reply}
+          ts={replyTs}
+          fallbackTime={turn.time}
+          label={s.reply.copyReply}
+        />
       )}
     </>
   );

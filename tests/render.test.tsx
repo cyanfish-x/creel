@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MessageActions, formatReplyTime } from "../src/MessageActions";
 import { Reply, pieces } from "../src/Reply";
 import { DiffTab } from "../src/DiffTab";
 import { BranchPicker } from "../src/BranchPicker";
@@ -428,6 +429,77 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
   expect(truncHtml).toContain(en.diffTab.truncatedHint);
   expect(truncHtml).not.toContain("dvOpenBtn");
 });
+
+test("Reply 操作栏独立成行并展示完成时间（回退开始时间与文本时间）", () => {
+  const now = new Date(2026, 11, 24, 16, 26, 0).getTime();
+  const sameYearTs = new Date(2026, 9, 10, 18, 7, 5).getTime();
+  const prevYearTs = new Date(2025, 9, 10, 0, 5, 9).getTime();
+
+  expect(formatReplyTime(sameYearTs, "zh-CN", undefined, now)).toBe(
+    "10月10日 18:07",
+  );
+  expect(formatReplyTime(prevYearTs, "zh-CN", undefined, now)).toBe(
+    "2025年10月10日 00:05",
+  );
+  expect(formatReplyTime(sameYearTs, "en", undefined, now)).toBe(
+    "Oct 10, 18:07",
+  );
+  expect(formatReplyTime(undefined, "zh-CN", "18:07", now)).toBe("18:07");
+  expect(formatReplyTime(0, "zh-CN", "18:07", now)).toBe("18:07");
+  expect(formatReplyTime(-1, "zh-CN", undefined, now)).toBe("");
+  expect(formatReplyTime(Number.NaN, "zh-CN", undefined, now)).toBe("");
+  expect(formatReplyTime(Number.POSITIVE_INFINITY, "zh-CN", "18:07", now)).toBe(
+    "18:07",
+  );
+
+  const html = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        turn={{
+          question: "hi",
+          reply: "已完成部署",
+          notice: "",
+          outcome: "completed",
+          started: sameYearTs - 10_000,
+          ended: sameYearTs,
+        }}
+      />
+    </I18nProvider>,
+  );
+  const progressIdx = html.indexOf('class="progress ');
+  const actionsIdx = html.indexOf('class="replyActions"');
+  expect(progressIdx).toBeGreaterThan(-1);
+  expect(actionsIdx).toBeGreaterThan(progressIdx);
+  expect(html).toContain("</small><div class=\"replyActions\">");
+  expect(html).toContain('class="copy"');
+  expect(html).toContain('class="replyTime"');
+  expect(html).toContain("10月10日 18:07");
+  expect(html).toContain(`dateTime="${new Date(sameYearTs).toISOString()}"`);
+
+  const userHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <MessageActions
+        text="帮我部署测试环境"
+        ts={sameYearTs - 10_000}
+        label="复制消息"
+        align="right"
+      />
+    </I18nProvider>,
+  );
+  expect(userHtml).toContain('class="replyActions right"');
+  expect(userHtml).toContain('class="copy"');
+  expect(userHtml).toContain('class="replyTime"');
+  expect(userHtml).toContain("10月10日 18:06");
+
+  const imgOnlyHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <MessageActions ts={sameYearTs} label="复制消息" align="right" />
+    </I18nProvider>,
+  );
+  expect(imgOnlyHtml).toContain('class="replyTime"');
+  expect(imgOnlyHtml).not.toContain('class="copy"');
+});
+
 test("Reply 结构化渲染子 Agent、协作等待与 sleep 卡片", () => {
   const html = renderToStaticMarkup(
     <I18nProvider preference="zh-CN" onChangePreference={() => {}}>

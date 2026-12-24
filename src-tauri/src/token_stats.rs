@@ -161,6 +161,13 @@ impl ScanRoots {
             agy_app_brain: Some(home.join(".gemini").join("antigravity").join("brain")),
         }
     }
+
+    pub fn agy_brain_dirs(&self) -> impl Iterator<Item = &Path> {
+        self.agy_cli_brain
+            .as_deref()
+            .into_iter()
+            .chain(self.agy_app_brain.as_deref())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]

@@ -633,6 +633,7 @@ export const zhCN: Strings = {
     groupRunning: (count: number) => `${count} 项进行中`,
     groupFailed: (count: number) => `${count} 项失败或拒绝`,
     copyReply: "复制回复",
+    copyMessage: "复制消息",
   },
   main: {
     noProject: "无项目",

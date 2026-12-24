@@ -20,6 +20,7 @@ import {
 } from "./fileRef";
 import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
+import { MessageActions } from "./MessageActions";
 import { Reply } from "./Reply";
 import { ModelPicker } from "./ModelPicker";
 import { UsagePopover } from "./UsagePopover";
@@ -2310,73 +2311,83 @@ function App({
               )}
             {turns.map((t, i) => (
               <section key={`${active}-${i}`}>
-                <div className="question">
-                  {t.images && t.images.length > 0 && (
-                    <div className="questionImages">
-                      {t.images.map((img) => {
-                        const src = imageSrc(img);
-                        if (img.missing || !src) {
-                          return (
-                            <span key={img.id} className="questionImgMissing">
-                              <Icon name="file" />
-                              {strings.main.imageMissing}
-                            </span>
-                          );
-                        }
-                        return (
-                          <button
-                            key={img.id}
-                            type="button"
-                            className="questionImgBtn"
-                            title={strings.main.clickZoom}
-                            onClick={() => setPreviewImg(src)}
-                          >
-                            <img src={src} alt={img.name || strings.main.attachedImageAlt} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {t.question && (
-                    <div className="questionText">
-                      {noProj
-                        ? t.question
-                        : splitMentions(t.question, project.path).map((part, idx) => {
-                            if (typeof part === "string") return part;
-                            const label = part.ref.line
-                              ? `${baseName(part.ref.path)}:${part.ref.line}`
-                              : baseName(part.ref.path);
+                <div className="questionBlock">
+                  <div className="question">
+                    {t.images && t.images.length > 0 && (
+                      <div className="questionImages">
+                        {t.images.map((img) => {
+                          const src = imageSrc(img);
+                          if (img.missing || !src) {
                             return (
-                              <button
-                                key={idx}
-                                type="button"
-                                className="mentionPill"
-                                title={strings.markdown.clickToPreview(`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`)}
-                                onClick={() =>
-                                  openFilePreview(part.ref.path, part.ref.line)
-                                }
-                              >
+                              <span key={img.id} className="questionImgMissing">
                                 <Icon name="file" />
-                                <span className="mentionPillText">{label}</span>
-                              </button>
+                                {strings.main.imageMissing}
+                              </span>
                             );
-                          })}
-                    </div>
-                  )}
+                          }
+                          return (
+                            <button
+                              key={img.id}
+                              type="button"
+                              className="questionImgBtn"
+                              title={strings.main.clickZoom}
+                              onClick={() => setPreviewImg(src)}
+                            >
+                              <img src={src} alt={img.name || strings.main.attachedImageAlt} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {t.question && (
+                      <div className="questionText">
+                        {noProj
+                          ? t.question
+                          : splitMentions(t.question, project.path).map((part, idx) => {
+                              if (typeof part === "string") return part;
+                              const label = part.ref.line
+                                ? `${baseName(part.ref.path)}:${part.ref.line}`
+                                : baseName(part.ref.path);
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  className="mentionPill"
+                                  title={strings.markdown.clickToPreview(`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`)}
+                                  onClick={() =>
+                                    openFilePreview(part.ref.path, part.ref.line)
+                                  }
+                                >
+                                  <Icon name="file" />
+                                  <span className="mentionPillText">{label}</span>
+                                </button>
+                              );
+                            })}
+                      </div>
+                    )}
+                  </div>
+                  <MessageActions
+                    text={t.question || undefined}
+                    ts={t.started}
+                    fallbackTime={t.time}
+                    label={strings.reply.copyMessage}
+                    align="right"
+                  />
                 </div>
-                <strong className="by">
-                  <Icon name={agent} />
-                  {names[agent]}
-                  <small>{t.time}</small>
-                </strong>
-                <Reply
-                  turn={t}
-                  status={i === turns.length - 1 ? status : ""}
-                  onApprove={respondPermission}
-                  projectPath={project.path}
-                  onOpenFile={native ? openFilePreview : undefined}
-                  onOpenDiff={openDiffPreview}
-                />
+                <div className="answerBlock">
+                  <strong className="by">
+                    <Icon name={agent} />
+                    {names[agent]}
+                  </strong>
+                  <Reply
+                    turn={t}
+                    status={i === turns.length - 1 ? status : ""}
+                    onApprove={respondPermission}
+                    projectPath={project.path}
+                    onOpenFile={native ? openFilePreview : undefined}
+                    onOpenDiff={openDiffPreview}
+                  />
+                </div>
               </section>
             ))}
           </div>

@@ -442,6 +442,126 @@ fn history_load_codex_and_agy_replay() {
     assert_eq!(agy["turns"][1]["reply"], "收到");
 }
 
+#[test]
+fn history_turn_timestamps_codex_fallback_and_agy_transcript() {
+    let codex = history::parse_codex_thread(&json!({
+        "thread": {
+            "turns": [
+                {
+                    "status": "completed",
+                    "startedAt": null,
+                    "completedAt": null,
+                    "items": [
+                        {"type": "userMessage", "content": [{"text": "q1"}], "startedAtMs": 1_700_000_001_000i64, "completedAtMs": 1_700_000_001_100i64},
+                        {"type": "agentMessage", "text": "a1", "startedAtMs": 1_700_000_002_000i64, "completedAtMs": 1_700_000_005_500i64}
+                    ]
+                },
+                {
+                    "status": "completed",
+                    "startedAt": 1_700_000_010i64,
+                    "durationMs": 4_200i64,
+                    "items": [
+                        {"type": "userMessage", "content": [{"text": "q2"}]},
+                        {"type": "agentMessage", "text": "a2"}
+                    ]
+                },
+                {
+                    "status": "completed",
+                    "completedAt": 1_700_000_020i64,
+                    "durationMs": 3_500i64,
+                    "items": [
+                        {"type": "userMessage", "content": [{"text": "q3"}]},
+                        {"type": "agentMessage", "text": "a3"}
+                    ]
+                },
+                {
+                    "status": "completed",
+                    "startedAt": 1_700_000_050i64,
+                    "completedAt": 1_700_000_040i64,
+                    "items": [
+                        {"type": "userMessage", "content": [{"text": "q4"}]},
+                        {"type": "agentMessage", "text": "a4"}
+                    ]
+                }
+            ]
+        }
+    }));
+    assert_eq!(codex["turns"][0]["started"], 1_700_000_001_000i64);
+    assert_eq!(codex["turns"][0]["ended"], 1_700_000_005_500i64);
+    assert_eq!(codex["turns"][1]["started"], 1_700_000_010_000i64);
+    assert_eq!(codex["turns"][1]["ended"], 1_700_000_014_200i64);
+    assert_eq!(codex["turns"][2]["started"], 1_700_000_016_500i64);
+    assert_eq!(codex["turns"][2]["ended"], 1_700_000_020_000i64);
+    assert_eq!(codex["turns"][3]["started"], 1_700_000_050_000i64);
+    assert_eq!(codex["turns"][3]["ended"], 1_700_000_050_000i64);
+
+    assert!(history::is_safe_session_id("2b24751a-45f7-4126-b460-cb1b05730eb2"));
+    assert!(!history::is_safe_session_id(""));
+    assert!(!history::is_safe_session_id("../secret"));
+    assert!(!history::is_safe_session_id("a/b"));
+    assert!(!history::is_safe_session_id(r"a\b"));
+
+    let transcript = [
+        r#"{"step_index":0,"source":"SYSTEM","type":"INIT","created_at":"2026-11-25T02:50:00Z"}"#,
+        "not json",
+        r#"{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-11-25T02:50:38Z"}"#,
+        r#"{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-11-25T02:54:32Z"}"#,
+        r#"{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-11-25T03:00:00Z"}"#,
+        r#"{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-11-25T03:00:15Z"}"#,
+    ]
+    .join("\n");
+    let times = history::parse_agy_transcript_times(&transcript);
+    assert_eq!(times.len(), 2);
+    assert_eq!(times[0], (Some(1_795_575_038_000), Some(1_795_575_272_000)));
+    assert_eq!(times[1], (Some(1_795_575_600_000), Some(1_795_575_615_000)));
+
+    // 验证 BufReader 文件流式读取遇到非法 UTF-8 行时不会截断后续轮次。
+    let tmp_path = std::env::temp_dir().join(format!(
+        "creel_transcript_test_{}.jsonl",
+        std::process::id()
+    ));
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(
+        br#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-11-25T02:50:38Z","content":"hi"}"#,
+    );
+    bytes.extend_from_slice(b"\n");
+    bytes.extend_from_slice(&[0xff, 0xfe, b'{', b'\n']);
+    bytes.extend_from_slice(
+        br#"{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-11-25T02:54:32Z","content":"done"}"#,
+    );
+    bytes.extend_from_slice(b"\n");
+    bytes.extend_from_slice(
+        br#"{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-11-25T03:00:00Z"}"#,
+    );
+    bytes.extend_from_slice(b"\n");
+    bytes.extend_from_slice(
+        br#"{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-11-25T03:00:15Z"}"#,
+    );
+    std::fs::write(&tmp_path, &bytes).unwrap();
+    let file_times = history::read_agy_transcript_times(&tmp_path);
+    let _ = std::fs::remove_file(&tmp_path);
+    assert_eq!(file_times.unwrap(), times);
+
+    let mut matched = json!({
+        "turns": [
+            {"question": "q1", "reply": "a1"},
+            {"question": "q2", "reply": "a2"}
+        ]
+    });
+    history::apply_agy_transcript_times(&mut matched, &times);
+    assert_eq!(matched["turns"][0]["started"], 1_795_575_038_000i64);
+    assert_eq!(matched["turns"][0]["ended"], 1_795_575_272_000i64);
+    assert_eq!(matched["turns"][1]["started"], 1_795_575_600_000i64);
+    assert_eq!(matched["turns"][1]["ended"], 1_795_575_615_000i64);
+
+    let mut mismatched = json!({
+        "turns": [{"question": "only one", "reply": "a1"}]
+    });
+    history::apply_agy_transcript_times(&mut mismatched, &times);
+    assert!(mismatched["turns"][0].get("started").is_none());
+    assert!(mismatched["turns"][0].get("ended").is_none());
+}
+
 #[tokio::test]
 async fn codex_active_writer_error_is_localized() {
     let (_tx, rx) = oneshot::channel();
