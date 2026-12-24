@@ -6,6 +6,7 @@ import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
 import { resolveMode, selectModel } from "../src/models";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
+import { I18nProvider } from "../src/i18n";
 import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
 import { receive, type Chat, type Event } from "../src/chat";
@@ -426,4 +427,53 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
   );
   expect(truncHtml).toContain(en.diffTab.truncatedHint);
   expect(truncHtml).not.toContain("dvOpenBtn");
+});
+test("Reply 结构化渲染子 Agent、协作等待与 sleep 卡片", () => {
+  const html = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        turn={{
+          question: "spawn",
+          reply: "",
+          notice: "",
+          blocks: [
+            {
+              id: "sub:t1",
+              kind: "subAgent",
+              label: "reply",
+              status: "in_progress",
+              subAgent: {
+                threadId: "t1",
+                path: "/root/reply",
+                model: "gpt-6.3-astra",
+                state: "running",
+                lastMessage: "SUB-OK",
+              },
+            },
+            {
+              id: "wait-1",
+              kind: "collabAgentToolCall",
+              toolName: "wait",
+              label: "wait",
+              status: "completed",
+            },
+            {
+              id: "sleep-1",
+              kind: "sleep",
+              label: "Sleep",
+              duration: 4000,
+              status: "completed",
+            },
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  expect(html).toContain('data-activity-id="sub:t1"');
+  expect(html).toContain("子 Agent · reply");
+  expect(html).toContain("gpt-6.3-astra");
+  expect(html).toContain("回报摘要: SUB-OK");
+  expect(html).toContain("等待子 Agent");
+  expect(html).toContain("等待");
+  expect(html).toContain("4 秒");
 });

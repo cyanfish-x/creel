@@ -1246,3 +1246,326 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     assert_eq!(huge_computed.additions, 1700);
     assert_eq!(huge_computed.deletions, 0);
 }
+#[test]
+fn parses_subagent_sleep_and_agy_background_activities() {
+    // 1. Codex subAgentActivity started -> completed 使用同一 sub:{threadId}
+    let started = activity(&json!({
+        "method": "item/started",
+        "params": {
+            "item": {
+                "type": "subAgentActivity",
+                "id": "call-sub-1",
+                "kind": "started",
+                "agentThreadId": "sub-thread-1",
+                "agentPath": "/root/reply",
+                "model": "gpt-6.3-astra",
+                "reasoningEffort": "high"
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(started["activity"]["id"], "sub:sub-thread-1");
+    assert_eq!(started["activity"]["kind"], "subAgent");
+    assert_eq!(started["activity"]["label"], "reply");
+    assert_eq!(started["activity"]["status"], "in_progress");
+    assert_eq!(started["activity"]["subAgent"]["state"], "running");
+    assert_eq!(started["activity"]["subAgent"]["model"], "gpt-6.3-astra");
+
+    let completed = activity(&json!({
+        "method": "item/completed",
+        "params": {
+            "item": {
+                "type": "subAgentActivity",
+                "id": "subagent-completed-1",
+                "kind": "completed",
+                "agentThreadId": "sub-thread-1",
+                "agentPath": "/root/reply"
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(completed["activity"]["id"], "sub:sub-thread-1");
+    assert_eq!(completed["activity"]["status"], "completed");
+    assert_eq!(completed["activity"]["subAgent"]["state"], "completed");
+
+    // 2. Codex collabAgentToolCall(wait) 空 agentsStates 不再吐 "{}"
+    let wait_ev = activity(&json!({
+        "method": "item/started",
+        "params": {
+            "item": {
+                "type": "collabAgentToolCall",
+                "id": "call-wait",
+                "tool": "wait",
+                "status": "inProgress",
+                "receiverThreadIds": [],
+                "agentsStates": {}
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(wait_ev["activity"]["toolName"], "wait");
+    assert_eq!(wait_ev["activity"]["detail"], "");
+    assert_eq!(wait_ev["activity"]["background"], true);
+
+    // 3. Codex sleep
+    let sleep_ev = activity(&json!({
+        "method": "item/started",
+        "params": {
+            "item": {
+                "type": "sleep",
+                "id": "sleep-1",
+                "durationMs": 4000
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(sleep_ev["activity"]["kind"], "sleep");
+    assert_eq!(sleep_ev["activity"]["duration"], 4000);
+    assert_eq!(sleep_ev["activity"]["background"], true);
+
+    // 4. Agy invoke_subagent: completed 映射为 dispatched，提取 Role/TypeName/Prompt
+    let agy_sub = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-sub",
+                "name": "invoke_subagent",
+                "kind": "other",
+                "title": "Run invoke_subagent",
+                "status": "completed",
+                "rawInput": {
+                    "Role": "Echo Helper",
+                    "TypeName": "research",
+                    "Prompt": "Reply SUB-OK"
+                }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(agy_sub["activity"]["kind"], "subAgent");
+    assert_eq!(agy_sub["activity"]["status"], "dispatched");
+    assert_eq!(agy_sub["activity"]["label"], "Echo Helper");
+    assert_eq!(agy_sub["activity"]["detail"], "Reply SUB-OK");
+    assert_eq!(agy_sub["activity"]["subAgent"]["typeName"], "research");
+
+    // 5. Agy run_command: 提取 toolSummary / CommandLine / exit_code / background
+    let agy_cmd = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-cmd",
+                "name": "run_command",
+                "kind": "execute",
+                "title": "Start-Sleep -Seconds 5; Write-Output 'BG-OK'",
+                "status": "completed",
+                "rawInput": {
+                    "CommandLine": "Start-Sleep -Seconds 5; Write-Output 'BG-OK'",
+                    "WaitMsBeforeAsync": 500,
+                    "NotificationTimeoutSeconds": 15,
+                    "toolSummary": "Background sleep and output"
+                },
+                "rawOutput": {
+                    "output": "BG-OK\r\n",
+                    "exit_code": 0
+                }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(agy_cmd["activity"]["label"], "Background sleep and output");
+    assert_eq!(agy_cmd["activity"]["exit"], 0);
+    assert!(agy_cmd["activity"].get("background").is_none());
+    assert_eq!(
+        agy_cmd["activity"]["command"],
+        "Start-Sleep -Seconds 5; Write-Output 'BG-OK'"
+    );
+
+    // 5b. Agy invoke_subagent 增量 update 缺 rawInput 时不覆盖首帧角色名
+    let agy_sub_update = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-sub",
+                "name": "invoke_subagent",
+                "kind": "other",
+                "title": "Run invoke_subagent",
+                "status": "completed"
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(agy_sub_update["activity"]["status"], "dispatched");
+    assert!(agy_sub_update["activity"]["label"].is_null());
+
+    // 6. Codex 历史回放合并同一 sub:{threadId} 的 started/completed
+    let thread = history::parse_codex_thread(&json!({
+        "thread": {
+            "turns": [{
+                "status": "completed",
+                "items": [
+                    {"type": "userMessage", "content": [{"type": "text", "text": "run"}]},
+                    {"type": "subAgentActivity", "id": "s1", "kind": "started", "agentThreadId": "t-sub", "agentPath": "/root/worker", "model": "gpt-6.3-astra"},
+                    {"type": "subAgentActivity", "id": "s2", "kind": "completed", "agentThreadId": "t-sub", "agentPath": "/root/worker"}
+                ]
+            }]
+        }
+    }));
+    let blocks = thread["turns"][0]["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["status"], "completed");
+    assert_eq!(blocks[0]["subAgent"]["model"], "gpt-6.3-astra");
+
+    // 7. AgyReplay 结束时将 dispatched 收口为 completed
+    let mut replay = history::AgyReplay::new();
+    replay.push(&json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "spawn"}
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tc-sub-replay",
+        "name": "invoke_subagent",
+        "kind": "other",
+        "status": "completed",
+        "rawInput": {"Role": "Helper", "Prompt": "Hi"}
+    }));
+    let loaded = replay.finish(&json!({}));
+    assert_eq!(loaded["turns"][0]["blocks"][0]["status"], "completed");
+    assert_eq!(loaded["turns"][0]["blocks"][0]["subAgent"]["state"], "completed");
+}
+
+#[tokio::test]
+async fn codex_subagent_stream_routes_without_completing_parent_turn() {
+    let (mut outgoing, server_read) = tokio::io::duplex(16384);
+    let (server_write, incoming) = tokio::io::duplex(16384);
+    let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let seen = events.clone();
+
+    let server = tokio::spawn(async move {
+        let mut lines = BufReader::new(incoming).lines();
+        let _init = lines.next_line().await.unwrap().unwrap();
+        write(&mut outgoing, json!({"id": 1, "result": {}})).await.unwrap();
+        let _initialized = lines.next_line().await.unwrap().unwrap();
+        let _start = lines.next_line().await.unwrap().unwrap();
+        write(&mut outgoing, json!({"id": 2, "result": {"thread": {"id": "main-t"}}})).await.unwrap();
+        let _turn = lines.next_line().await.unwrap().unwrap();
+        write(&mut outgoing, json!({"id": 3, "result": {"turn": {"id": "turn-main"}}})).await.unwrap();
+        write(&mut outgoing, json!({"method": "turn/started", "params": {"threadId": "main-t", "turn": {"id": "turn-main"}}})).await.unwrap();
+        write(&mut outgoing, json!({
+            "method": "item/started",
+            "params": {
+                "threadId": "main-t",
+                "turnId": "turn-main",
+                "item": {
+                    "type": "subAgentActivity",
+                    "id": "call-sub",
+                    "kind": "started",
+                    "agentThreadId": "child-t",
+                    "agentPath": "/root/reply",
+                    "model": "gpt-6.3-astra"
+                }
+            }
+        })).await.unwrap();
+        // 子线程的消息与 turn/completed 不得结束主轮次或混入主回复
+        write(&mut outgoing, json!({
+            "method": "item/completed",
+            "params": {
+                "threadId": "child-t",
+                "turnId": "turn-child",
+                "item": {
+                    "type": "agentMessage",
+                    "id": "msg-child",
+                    "text": "SUB-OK"
+                }
+            }
+        })).await.unwrap();
+        write(&mut outgoing, json!({
+            "method": "turn/completed",
+            "params": {
+                "threadId": "child-t",
+                "turn": {"id": "turn-child", "status": "completed"}
+            }
+        })).await.unwrap();
+        // 主线程继续输出并真正完成
+        write(&mut outgoing, json!({"method": "item/agentMessage/delta", "params": {"threadId": "main-t", "turnId": "turn-main", "itemId": "msg-main", "delta": "PARENT-OK"}})).await.unwrap();
+        write(&mut outgoing, json!({
+            "method": "turn/completed",
+            "params": {
+                "threadId": "main-t",
+                "turn": {"id": "turn-main", "status": "completed"}
+            }
+        })).await.unwrap();
+    });
+
+    let mut native = None;
+    let (_stop_tx, stop_rx) = oneshot::channel();
+    let (_app_tx, app_rx) = mpsc::channel(4);
+    let choice = json!({"mode": "read-only"});
+    let res = exchange(
+        "codex",
+        Path::new("."),
+        &mut native,
+        ("spawn", &choice),
+        stop_rx,
+        app_rx,
+        |ev| {
+            seen.lock().unwrap().push(ev);
+            Ok(())
+        },
+        (server_write, server_read),
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+
+    assert_eq!(res, RunOutcome::Completed);
+    let list = events.lock().unwrap();
+    assert!(list.iter().any(|e| e["delta"] == "PARENT-OK"));
+    assert!(!list.iter().any(|e| e["delta"] == "SUB-OK"));
+    assert!(list.iter().any(|e| {
+        e["activity"]["id"] == "sub:child-t"
+            && e["activity"]["subAgent"]["lastMessage"] == "SUB-OK"
+    }));
+
+    // 子线程工具进度与二次唤醒（turn/started 清空上一轮 lastMessage、failed 正确映射）
+    let mut last_msgs = HashMap::new();
+    last_msgs.insert("child-t".to_owned(), "STALE-MSG".to_owned());
+    let restarted = subagent_stream_event(
+        &json!({"method": "turn/started", "params": {"threadId": "child-t", "turn": {"id": "t2"}}}),
+        "child-t",
+        "/root/reply",
+        &mut last_msgs,
+    )
+    .unwrap();
+    assert_eq!(restarted["activity"]["status"], "in_progress");
+    assert!(!last_msgs.contains_key("child-t"));
+
+    let cmd_ev = subagent_stream_event(
+        &json!({
+            "method": "item/started",
+            "params": {
+                "threadId": "child-t",
+                "item": {"type": "commandExecution", "command": "cargo test"}
+            }
+        }),
+        "child-t",
+        "/root/reply",
+        &mut last_msgs,
+    )
+    .unwrap();
+    assert_eq!(cmd_ev["activity"]["subAgent"]["lastActivity"], "cargo test");
+
+    let failed_ev = subagent_stream_event(
+        &json!({"method": "turn/completed", "params": {"threadId": "child-t", "turn": {"status": "failed"}}}),
+        "child-t",
+        "/root/reply",
+        &mut last_msgs,
+    )
+    .unwrap();
+    assert_eq!(failed_ev["activity"]["status"], "failed");
+    assert_eq!(failed_ev["activity"]["subAgent"]["state"], "errored");
+    assert!(failed_ev["activity"]["subAgent"].get("lastMessage").is_none());
+}

@@ -132,17 +132,7 @@ pub(super) fn parse_codex_list(result: &Value) -> Vec<Value> {
 }
 
 fn compact_snippet(raw: &str) -> String {
-    let line = raw
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut chars = line.chars();
-    let short: String = chars.by_ref().take(160).collect();
-    if chars.next().is_some() {
-        format!("{short}…")
-    } else {
-        short
-    }
+    super::activity::truncate_single_line(raw, 160)
 }
 
 pub(super) fn parse_codex_search(result: &Value) -> Vec<Value> {
@@ -365,6 +355,15 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                 _ => {
                     if let Some(act) = activity(&json!({"method":"item/completed","params":{"item":item}})) {
                         if let Some(a) = act.get("activity") {
+                            if let Some(id) = a["id"].as_str() {
+                                if let Some(existing) = blocks
+                                    .iter_mut()
+                                    .find(|b| b.is_object() && b["id"].as_str() == Some(id))
+                                {
+                                    merge_activity_object(existing, a);
+                                    continue;
+                                }
+                            }
                             blocks.push(a.clone());
                         }
                     }
@@ -404,6 +403,38 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
     })
 }
 
+fn merge_activity_object(existing: &mut Value, item: &Value) {
+    if let (Some(dst), Some(src)) = (existing.as_object_mut(), item.as_object()) {
+        for (k, v) in src {
+            if k == "files" {
+                if let Some(src_files) = v.as_array() {
+                    let dst_files = dst.entry("files").or_insert_with(|| json!([]));
+                    if let Some(arr) = dst_files.as_array_mut() {
+                        diff::merge_file_arrays(arr, src_files);
+                    }
+                }
+                continue;
+            }
+            if k == "subAgent" {
+                if let Some(src_sub) = v.as_object() {
+                    let dst_sub = dst.entry("subAgent").or_insert_with(|| json!({}));
+                    if let Some(sub_map) = dst_sub.as_object_mut() {
+                        for (sk, sv) in src_sub {
+                            if !sv.is_null() && sv.as_str() != Some("") {
+                                sub_map.insert(sk.clone(), sv.clone());
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if !v.is_null() && v.as_str() != Some("") {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+    }
+}
+
 pub(super) struct AgyReplay {
     turns: Vec<Value>,
     current_question: String,
@@ -432,6 +463,14 @@ impl AgyReplay {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
+        for block in &mut self.current_blocks {
+            if block.is_object() && block["status"].as_str() == Some("dispatched") {
+                block["status"] = json!("completed");
+                if block["subAgent"].is_object() {
+                    block["subAgent"]["state"] = json!("completed");
+                }
+            }
+        }
         self.turns.push(json!({
             "question": std::mem::take(&mut self.current_question),
             "reply": reply,
@@ -475,24 +514,7 @@ impl AgyReplay {
                                 .iter_mut()
                                 .find(|b| b.is_object() && b["id"].as_str() == Some(id))
                             {
-                                if let (Some(dst), Some(src)) = (existing.as_object_mut(), item.as_object()) {
-                                    for (k, v) in src {
-                                        if k == "files" {
-                                            if let Some(src_files) = v.as_array() {
-                                                let dst_files = dst
-                                                    .entry("files")
-                                                    .or_insert_with(|| json!([]));
-                                                if let Some(arr) = dst_files.as_array_mut() {
-                                                    diff::merge_file_arrays(arr, src_files);
-                                                }
-                                            }
-                                            continue;
-                                        }
-                                        if !v.is_null() && v.as_str() != Some("") {
-                                            dst.insert(k.clone(), v.clone());
-                                        }
-                                    }
-                                }
+                                merge_activity_object(existing, item);
                                 return;
                             }
                         }

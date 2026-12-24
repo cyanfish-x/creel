@@ -75,4 +75,13 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **Codex `localImage`**：`turn/start` 支持 `{ "type": "localImage", "path": "<absPath>" }`（也接受 `detail` 可选字段与 `image` URL/fileId 变体）。默认 `read-only` 沙箱下可直接读取 `cwd` 外部路径，普通 Windows 路径与 `\\?\` verbatim 路径均成功识别颜色；**支持纯图片（无 `text` 项）**。删掉原图后 `thread/read(includeTurns: true)` 仍原样返回原始 `localImage.path`，说明 Codex 不保存图片副本，因此持久化附件不能放可清理缓存目录，应存 `app_data_dir/attachments/`。
 - **Agy `image`**：`session/prompt` 仅传 `uri` 或空 `data` + `uri` 均报 `-32602: Invalid prompt: prompt[0]: image: data is required`，必须传标准 `{ "type": "image", "mimeType": "image/png", "data": "<base64>" }`；**支持纯图片（无 `text` 项）**。Agy 收到后会内部写入 `.user_uploaded/`，但 `session/load` 回放 `user_message_chunk` 时**不吐回 Base64，也完全省略图片块**，仅回放文本。因此 Creel 需维护本地轻量索引（`app_data_dir/attachments/index.json`）以支持跨重启历史气泡回显。
 
+### 子 Agent 与后台命令等待实测
+
+2026-12-24，Windows x64，Codex CLI 0.180.0、Antigravity CLI 1.6.4，一次性临时目录最小任务，并在主轮次终态后继续监听 15 秒观察异步推送。4 组场景 `postDoneEvents` 均为 0。
+
+- **Codex 子 Agent**：主线程先发 `subAgentActivity`（`kind: "started"`、`agentThreadId`、`agentPath`、`model`、`reasoningEffort`），**同一条 stdio 管道随后混入子线程的完整通知流**（含子线程自己的 `agentMessage` 和 `turn/completed`）；主线程等待时发 `collabAgentToolCall`（`tool: "wait"`，实测 `receiverThreadIds: []`、`agentsStates: {}`）；最后发 `subAgentActivity`（`kind: "completed"`）和主线程 `turn/completed`。适配器须按 `threadId` 将子线程事件分流到对应子 Agent 卡片，严禁让子线程 `turn/completed` 提前结束主轮次或混入主回复。
+- **Codex 后台命令**：实测模型以 `commandExecution`（`source: "unifiedExecStartup"`、`processId`）执行并等待 5.2 秒，正常推送 `item/commandExecution/outputDelta` 与退出码。未覆盖显式调用 `clock.sleep` 或 `terminalInteraction` 轮询的场景（协议适配器已按 Schema 预留解析）。
+- **Agy 子 Agent**：发 `tool_call`（`name: "invoke_subagent"`、`kind: "other"`、`rawInput: { Role, TypeName, Prompt }`），**58 ms 后即发 `tool_call_update`（`status: "completed"`）**，此后至主回复一次性吐出结果（约 18 秒）无任何子 Agent 内部进度事件。适配器把 `invoke_subagent` 的 `completed` 映射为 `dispatched`（已派发、等待回报），在主轮次结束或历史回放时收口为终态。
+- **Agy 后台命令**：发 `tool_call`（`name: "run_command"`、`kind: "execute"`、`args: { CommandLine, WaitMsBeforeAsync, NotificationTimeoutSeconds, toolSummary }`），审批通过后保持 `in_progress` 直至退出（约 7.6 秒，期间无中间流式输出），完成后在 `rawOutput` 返回 `{ output, exit_code }`。
+
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。

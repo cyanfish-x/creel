@@ -220,6 +220,7 @@ fn session(agy: bool, cwd: &Path, old: &Option<String>, mode: Option<&str>) -> V
     json!({"id":2,"method":method,"params":params})
 }
 
+mod activity;
 mod approval;
 mod diff;
 pub mod env;
@@ -227,6 +228,7 @@ mod history;
 mod history_cache;
 mod models;
 pub mod usage;
+use activity::{parse_activity as activity, subagent_stream_event};
 use approval::deny;
 pub use history::{cache_agy_texts, list, load, search_agy_cache, search_codex};
 pub use history_cache::HistoryCache;
@@ -438,6 +440,8 @@ async fn exchange_with_images(
     let mut interrupted = false;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let mut pending: HashMap<String, approval::PendingApproval> = HashMap::new();
+    let mut subagents: HashMap<String, String> = HashMap::new();
+    let mut subagent_msgs: HashMap<String, String> = HashMap::new();
     let mut approvals_closed = false;
     let mut next_approval = 0u64;
     let outcome = loop {
@@ -574,9 +578,24 @@ async fn exchange_with_images(
                     }
                     _ if sent => {
                         let p = &msg["params"];
-                        if p["threadId"]
+                        if let Some(incoming_thread) = p["threadId"].as_str() {
+                            if Some(incoming_thread) != native.as_deref() {
+                                if !agy {
+                                    if let Some(path) = subagents.get(incoming_thread).cloned() {
+                                        if let Some(ev) = subagent_stream_event(
+                                            &msg,
+                                            incoming_thread,
+                                            &path,
+                                            &mut subagent_msgs,
+                                        ) {
+                                            emit(ev)?;
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                        } else if p["sessionId"]
                             .as_str()
-                            .or(p["sessionId"].as_str())
                             .is_some_and(|id| Some(id) != native.as_deref())
                         {
                             continue;
@@ -600,6 +619,18 @@ async fn exchange_with_images(
                         ) {
                             if active != incoming {
                                 continue;
+                            }
+                        }
+                        if !agy
+                            && matches!(method, "item/started" | "item/completed")
+                            && p["item"]["type"].as_str() == Some("subAgentActivity")
+                        {
+                            if let Some(tid) = p["item"]["agentThreadId"].as_str().filter(|s| !s.is_empty()) {
+                                let path = p["item"]["agentPath"].as_str().unwrap_or_default().to_owned();
+                                subagents.entry(tid.to_owned()).or_insert(path);
+                                if p["item"]["kind"].as_str() == Some("started") {
+                                    subagent_msgs.remove(tid);
+                                }
                             }
                         }
                         if let Some(event) = activity(&msg) {
@@ -670,157 +701,6 @@ async fn exchange_with_images(
         let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"Expired"}}));
     }
     outcome
-}
-
-fn activity(msg: &Value) -> Option<Value> {
-    let p = &msg["params"];
-    let item = &p["item"];
-    let u = &p["update"];
-    let method = msg["method"].as_str()?;
-    match method {
-        "error" => Some(
-            json!({"phase":if p["willRetry"]==true {"retrying"}else{"error"},"notice":p["error"]["message"]}),
-        ),
-        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
-            Some(json!({"phase":"thinking"}))
-        }
-        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
-            Some(json!({"activity":{"id":p["itemId"],"append":p["delta"]}}))
-        }
-        "item/mcpToolCall/progress" => Some(
-            json!({"activity":{"id":p["itemId"],"append":format!("{}\n",p["message"].as_str()?)}}),
-        ),
-        "item/started" | "item/completed" => {
-            let start = method == "item/started";
-            let kind = item["type"].as_str()?;
-            let status =
-                item["status"]
-                    .as_str()
-                    .unwrap_or(if start { "in_progress" } else { "completed" });
-            let norm_status = if status == "inProgress" {
-                "in_progress"
-            } else {
-                status
-            };
-            let mut files: Vec<Value> = Vec::new();
-            let (label, detail) = match kind {
-                "agentMessage" if start => return Some(json!({"boundary":true})),
-                "agentMessage" => {
-                    return Some(json!({"messageId":item["id"],"snapshot":item["text"].as_str()?}))
-                }
-                "reasoning" => return Some(json!({"phase":if start {"thinking"}else{"generating"}})),
-                "commandExecution" => (
-                    "Command",
-                    item["aggregatedOutput"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                ),
-                "fileChange" => {
-                    files = diff::extract_codex_file_changes(&item["changes"]);
-                    let err_detail = if files.is_empty()
-                        || matches!(norm_status, "failed" | "declined")
-                    {
-                        item["error"]
-                            .as_str()
-                            .map(diff::truncate_detail)
-                            .or_else(|| {
-                                if files.is_empty() && !item["changes"].is_null() {
-                                    Some(diff::truncate_detail(&item["changes"].to_string()))
-                                } else {
-                                    None
-                                }
-                            })
-                            .unwrap_or_default()
-                    } else {
-                        String::new()
-                    };
-                    ("File changes", err_detail)
-                }
-                "webSearch" => (
-                    "Web search",
-                    item["query"].as_str().unwrap_or_default().to_owned(),
-                ),
-                "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => (
-                    item["tool"].as_str().unwrap_or(""),
-                    [
-                        "arguments",
-                        "result",
-                        "error",
-                        "contentItems",
-                        "agentsStates",
-                    ]
-                    .iter()
-                    .filter_map(|k| item.get(*k).filter(|v| !v.is_null()).map(Value::to_string))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                ),
-                _ => return None,
-            };
-            let mut a = json!({"id":item["id"],"kind":kind,"label":label,"detail":detail,"command":item["command"],"exit":item["exitCode"],"duration":item["durationMs"],"status":norm_status});
-            if !files.is_empty() {
-                a["files"] = json!(files);
-            }
-            Some(json!({"activity":a}))
-        }
-        "session/update" if u["sessionUpdate"] == "agent_thought_chunk" => {
-            Some(json!({"phase":"thinking"}))
-        }
-        "session/update"
-            if matches!(
-                u["sessionUpdate"].as_str(),
-                Some("tool_call" | "tool_call_update")
-            ) =>
-        {
-            let files = diff::extract_acp_files(u);
-            let kind_str = u["kind"].as_str().unwrap_or_default();
-            let status_str = u["status"].as_str().unwrap_or_default();
-            let is_file_op =
-                matches!(kind_str, "read" | "edit" | "delete" | "move") || !files.is_empty();
-            let detail = if is_file_op {
-                if matches!(status_str, "failed" | "declined") {
-                    let err_text = u["content"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|c| c["content"]["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    if !err_text.is_empty() {
-                        diff::truncate_detail(&err_text)
-                    } else if !u["rawOutput"].is_null() {
-                        diff::truncate_detail(&u["rawOutput"].to_string())
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                }
-            } else {
-                let raw = u["content"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|c| c["content"]["text"].as_str().or(c["newText"].as_str()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                if raw.is_empty() && !u["rawOutput"].is_null() {
-                    u["rawOutput"].to_string()
-                } else {
-                    raw
-                }
-            };
-            let mut a = json!({"id":u["toolCallId"],"kind":u["kind"],"label":u["title"],"status":u["status"],"detail":detail});
-            if !files.is_empty() {
-                a["files"] = json!(files);
-            }
-            if u["sessionUpdate"] == "tool_call" && a["status"].is_null() {
-                a["status"] = json!("pending");
-            }
-            Some(json!({"activity":a}))
-        }
-        _ => None,
-    }
 }
 
 #[cfg(test)]

@@ -37,9 +37,23 @@ export type ActivityFile = {
   diff?: string;
   truncated?: boolean;
 };
+export type SubAgentInfo = {
+  threadId?: string;
+  path?: string;
+  role?: string;
+  typeName?: string;
+  model?: string;
+  effort?: string;
+  state?: string;
+  lastActivity?: string;
+  lastMessage?: string;
+};
 export type Activity = {
   id?: string;
   kind?: string;
+  toolName?: string;
+  processId?: string;
+  background?: boolean;
   command?: string;
   append?: string;
   exit?: number;
@@ -51,6 +65,7 @@ export type Activity = {
   status?: string;
   approval?: Approval;
   files?: ActivityFile[];
+  subAgent?: SubAgentInfo;
 };
 export type TurnNoticeCode = "approval_denied";
 export type Turn = {
@@ -212,7 +227,27 @@ export function mergeRemoteSessions(
 }
 
 export function running(b: Activity) {
-  return b.status === "in_progress" || b.status === "pending";
+  return (
+    b.status === "in_progress" ||
+    b.status === "pending" ||
+    b.status === "pendingInit" ||
+    b.status === "running" ||
+    b.status === "dispatched"
+  );
+}
+
+function mergeSubAgent(
+  prev?: SubAgentInfo,
+  incoming?: SubAgentInfo,
+): SubAgentInfo | undefined {
+  if (!incoming) return prev;
+  const out: SubAgentInfo = prev ? { ...prev } : {};
+  for (const [k, v] of Object.entries(incoming)) {
+    if (v != null && v !== "") {
+      Object.assign(out, { [k]: v });
+    }
+  }
+  return out;
 }
 
 function mergeActivityFiles(
@@ -288,22 +323,48 @@ export function receive(
       error = event.error;
     }
     for (const [i, b] of blocks.entries())
-      if (typeof b !== "string" && running(b))
-        blocks[i] =
-          b.kind === "approval" && b.approval
-            ? {
-                ...b,
-                status: outcome === "stopped" ? "cancelled" : "expired",
-                approval: {
-                  ...b.approval,
-                  outcome: outcome === "stopped" ? "cancelled" : "expired",
-                  selectedKind: undefined,
-                },
-              }
-            : {
-                ...b,
-                status: outcome === "stopped" ? "stopped" : "unknown",
-              };
+      if (typeof b !== "string" && running(b)) {
+        if (b.kind === "approval" && b.approval) {
+          blocks[i] = {
+            ...b,
+            status: outcome === "stopped" ? "cancelled" : "expired",
+            approval: {
+              ...b.approval,
+              outcome: outcome === "stopped" ? "cancelled" : "expired",
+              selectedKind: undefined,
+            },
+          };
+        } else if (b.kind === "subAgent" && b.status === "dispatched") {
+          const finalStatus =
+            outcome === "completed"
+              ? "completed"
+              : outcome === "stopped"
+                ? "stopped"
+                : "unknown";
+          blocks[i] = {
+            ...b,
+            status: finalStatus,
+            ...(b.start != null && b.duration == null
+              ? { duration: Math.max(0, now - b.start) }
+              : {}),
+            subAgent: b.subAgent
+              ? { ...b.subAgent, state: finalStatus }
+              : undefined,
+          };
+        } else {
+          const finalStatus = outcome === "stopped" ? "stopped" : "unknown";
+          blocks[i] = {
+            ...b,
+            status: finalStatus,
+            ...(b.start != null && b.duration == null
+              ? { duration: Math.max(0, now - b.start) }
+              : {}),
+            ...(b.subAgent
+              ? { subAgent: { ...b.subAgent, state: finalStatus } }
+              : {}),
+          };
+        }
+      }
   } else if (event.approval) {
     const a = event.approval;
     blocks.push({
@@ -350,10 +411,12 @@ export function receive(
     const prev = i < 0 ? {} : (blocks[i] as Activity);
     const next: Activity = { ...prev };
     for (const [k, v] of Object.entries(item))
-      if (v != null && v !== "" && k !== "append" && k !== "files")
+      if (v != null && v !== "" && k !== "append" && k !== "files" && k !== "subAgent")
         Object.assign(next, { [k]: v });
     const mergedFiles = mergeActivityFiles(prev.files, item.files);
     if (mergedFiles) next.files = mergedFiles;
+    const mergedSubAgent = mergeSubAgent(prev.subAgent, item.subAgent);
+    if (mergedSubAgent) next.subAgent = mergedSubAgent;
     const detail = item.append
       ? (prev.detail ?? "") + item.append
       : next.detail;

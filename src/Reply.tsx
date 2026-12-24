@@ -383,6 +383,8 @@ function resolveActivityFiles(
 function activityIcon(kind?: string): string {
   if (kind && FILE_OP_KINDS.has(kind)) return "file";
   if (kind === "search" || kind === "webSearch") return "search";
+  if (kind === "subAgent" || kind === "collabAgentToolCall") return "subagent";
+  if (kind === "sleep") return "clock";
   return "term";
 }
 
@@ -531,23 +533,61 @@ const Operation = memo(function Operation({
     );
   }
   const knownKind = item.kind as ActivityKindKey | undefined;
-  const label =
+  const subState = item.subAgent?.state || item.status;
+  let label = item.label || s.activityKinds.toolCall;
+  if (
     knownKind &&
     (knownKind === "commandExecution" ||
       knownKind === "fileChange" ||
       knownKind === "webSearch" ||
-      knownKind === "approval_denied")
-      ? s.activityKinds[knownKind]
-      : item.label || s.activityKinds.toolCall;
-  const statusText = item.status
-    ? (s.activityStatuses[item.status as ActivityStatusKey] ?? item.status)
-    : "";
-  const detailText = item.truncated
-    ? [s.chat.truncatedTail, item.detail].filter(Boolean).join("\n")
-    : item.detail;
+      knownKind === "approval_denied" ||
+      knownKind === "sleep")
+  ) {
+    label = s.activityKinds[knownKind];
+  } else if (knownKind === "collabAgentToolCall") {
+    const toolKey = item.toolName || item.label || "";
+    label =
+      (s.subAgentTools as Record<string, string>)[toolKey] ??
+      s.activityKinds.collabAgentToolCall;
+  } else if (knownKind === "subAgent") {
+    const rawName = item.subAgent?.role || item.label || item.subAgent?.path || "";
+    label = rawName
+      ? `${s.activityKinds.subAgent} · ${rawName}`
+      : s.activityKinds.subAgent;
+  } else if (knownKind === "execute" && item.label) {
+    label = item.label;
+  }
+  const statusText = subState
+    ? (s.activityStatuses[subState as ActivityStatusKey] ?? subState)
+    : item.status
+      ? (s.activityStatuses[item.status as ActivityStatusKey] ?? item.status)
+      : "";
+  const subMetaParts = [
+    item.subAgent?.typeName && item.subAgent.role ? item.subAgent.typeName : "",
+    item.subAgent?.model ?? "",
+    item.subAgent?.effort ?? "",
+    item.subAgent?.path && item.subAgent.path !== item.label
+      ? item.subAgent.path
+      : "",
+    item.subAgent?.lastActivity ?? "",
+  ].filter(Boolean);
+  const bodyParts = [
+    subMetaParts.length ? subMetaParts.join(" · ") : "",
+    item.command ?? "",
+    item.subAgent?.lastMessage
+      ? `${s.reply.subAgentResult}: ${item.subAgent.lastMessage}`
+      : "",
+    item.truncated
+      ? [s.chat.truncatedTail, item.detail].filter(Boolean).join("\n")
+      : (item.detail ?? ""),
+  ].filter(Boolean);
+  const isError =
+    item.status === "failed" ||
+    item.status === "declined" ||
+    subState === "errored";
   return (
-    <details>
-      <summary className={item.status === "failed" ? "error" : ""}>
+    <details data-activity-id={item.id ?? fallbackKey}>
+      <summary className={isError ? "error" : ""}>
         <Icon name={activityIcon(item.kind)} />
         <span className="clip" title={label}>
           {label}

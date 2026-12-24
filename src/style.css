@@ -283,7 +283,8 @@ dialog::backdrop {
       stroke 0.24s ease !important;
   }
 }
-/* 全局统一滚动条：不要在局部规则写 scrollbar-width，否则 WebView2 会禁用 ::-webkit-scrollbar。 */
+/* 全局统一滚动条：不要在局部规则写 scrollbar-width，否则 WebView2 会禁用 ::-webkit-scrollbar。
+   默认隐藏滑块，仅在 hover 的最近可滚动容器或滚动期间短暂显示，避免嵌套/浮层滚动条叠加。 */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -293,10 +294,15 @@ dialog::backdrop {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--scroll-thumb, #9aa7b259);
+  background: transparent;
   border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover {
+[data-scroll-hover="1"]::-webkit-scrollbar-thumb,
+[data-scroll-active="1"]::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb, #9aa7b259);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
   background: var(--scroll-thumb-hover, #68747e99);
 }
 ::-webkit-scrollbar-button {

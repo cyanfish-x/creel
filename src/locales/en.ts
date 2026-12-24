@@ -34,15 +34,26 @@ export type ActivityKindKey =
   | "fileChange"
   | "webSearch"
   | "approval_denied"
-  | "toolCall";
+  | "toolCall"
+  | "subAgent"
+  | "collabAgentToolCall"
+  | "sleep"
+  | "execute";
 
 export type ActivityStatusKey =
   | "pending"
+  | "pendingInit"
   | "in_progress"
+  | "running"
+  | "dispatched"
   | "completed"
   | "failed"
+  | "errored"
   | "declined"
   | "stopped"
+  | "interrupted"
+  | "shutdown"
+  | "notFound"
   | "unknown"
   | "allowed"
   | "denied"
@@ -303,20 +314,62 @@ export const en = {
     webSearch: "Web search",
     approval_denied: "Permission denied",
     toolCall: "Tool call",
+    subAgent: "Sub-agent",
+    collabAgentToolCall: "Agent coordination",
+    sleep: "Waiting",
+    execute: "Command",
   } satisfies Record<ActivityKindKey, string>,
+  subAgentTools: {
+    spawnAgent: "Spawn sub-agent",
+    sendInput: "Send input to sub-agent",
+    resumeAgent: "Resume sub-agent",
+    wait: "Waiting for sub-agent",
+    closeAgent: "Close sub-agent",
+    sendMessage: "Message sub-agent",
+    followupTask: "Follow-up sub-agent task",
+    interruptAgent: "Interrupt sub-agent",
+    listAgents: "List sub-agents",
+  },
   activityStatuses: {
     pending: "Pending",
+    pendingInit: "Initializing",
     in_progress: "Running",
+    running: "Running",
+    dispatched: "Dispatched (awaiting reply)",
     completed: "Completed",
     failed: "Failed",
+    errored: "Error",
     declined: "Declined",
     stopped: "Stopped",
+    interrupted: "Interrupted",
+    shutdown: "Shut down",
+    notFound: "Not found",
     unknown: "Unconfirmed",
     allowed: "Allowed",
     denied: "Denied",
     cancelled: "Cancelled",
     expired: "Expired",
   } satisfies Record<ActivityStatusKey, string>,
+  overview: {
+    title: "Overview",
+    triggerActiveAria: (count: number) => `Overview (${count} active)`,
+    moreActions: "More actions",
+    review: "Review",
+    files: "Files",
+    gitChanges: (count: number) => `${count} changed`,
+    gitConflicts: "Conflicts",
+    tasks: "Background tasks",
+    activeOnlyBadge: "Active",
+    onlyActiveTasks: "Show active only",
+    showAllTasks: "Show all tasks",
+    clearFinished: "Clear finished",
+    restoreHidden: "Restore hidden",
+    emptyTasks: "No sub-agents or background commands in this session",
+    noActiveTasks: "No active tasks right now",
+    locateInChat: "Locate in chat",
+    copyOutput: "Copy output",
+    stopTurn: "Stop turn",
+  },
   approvalOptions: {
     allow_once: "Allow once",
     allow_session: "Allow for session",
@@ -701,6 +754,7 @@ export const en = {
     lineCountsAria: "Line changes",
     viewErrorDetails: "View error details",
     exitCode: (code: number) => `Exit ${code}`,
+    subAgentResult: "Result",
     groupCount: (count: number, noun: string) => `${count} ${noun}`,
     groupNouns: {
       commandExecution: "commands",

@@ -1,6 +1,8 @@
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
-import { initialDockState, openDiffTab, openFileTab } from "./dock";
+import { OverviewPopover } from "./OverviewPopover";
+import { installHoverScroll } from "./hoverScroll";
+import { initialDockState, openDiffTab, openFileTab, openGitTab, showNewTab } from "./dock";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import {
   MAX_IMAGES_PER_TURN,
@@ -968,6 +970,19 @@ function App({
       if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(targetAgent);
     }
   }
+  const locateFlashRef = useRef<{
+    el: HTMLElement | null;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({ el: null, timer: null });
+  useEffect(() => {
+    return () => {
+      if (locateFlashRef.current.timer != null) {
+        clearTimeout(locateFlashRef.current.timer);
+      }
+      locateFlashRef.current.el?.classList.remove("locateFlash");
+    };
+  }, []);
+  useEffect(() => installHoverScroll(), []);
   useEffect(() => {
     if (!native || noProj) return;
     let alive = true;
@@ -1729,6 +1744,73 @@ function App({
           >
             <Icon name={dark ? "sun" : "moon"} />
           </button>
+          <OverviewPopover
+            chat={current}
+            gitStatus={gitStatus[project.id]}
+            noProject={noProj}
+            canStopTurn={Boolean(status) && status !== "stopping"}
+            onStopTurn={() => {
+              if (status && status !== "stopping") void submit();
+            }}
+            onOpenGit={() => {
+              if (noProj) return;
+              setDockState((prev) =>
+                openGitTab(prev, { projectId: project.id, chatId: active }),
+              );
+              setDock(true);
+            }}
+            onOpenFiles={() => {
+              if (noProj) return;
+              setDockState((prev) => {
+                const ctx = { projectId: project.id, chatId: active };
+                const firstFile = prev.tabs.find(
+                  (t) => t.kind === "file" && t.scopeKey === active,
+                );
+                if (firstFile) {
+                  return {
+                    ...prev,
+                    activeByCtx: {
+                      ...prev.activeByCtx,
+                      [`${project.id}:${active}`]: firstFile.id,
+                    },
+                  };
+                }
+                return showNewTab(prev, ctx);
+              });
+              setDock(true);
+            }}
+            onLocateActivity={(activityId) => {
+              const escaped =
+                typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                  ? CSS.escape(activityId)
+                  : activityId.replace(/"/g, '\\"');
+              const el = document.querySelector<HTMLElement>(
+                `[data-activity-id="${escaped}"]`,
+              );
+              if (!el) return;
+              let cur: HTMLElement | null = el;
+              while (cur) {
+                if (cur.tagName === "DETAILS") {
+                  (cur as HTMLDetailsElement).open = true;
+                }
+                cur = cur.parentElement;
+              }
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+              if (locateFlashRef.current.timer != null) {
+                clearTimeout(locateFlashRef.current.timer);
+              }
+              locateFlashRef.current.el?.classList.remove("locateFlash");
+              void el.offsetWidth;
+              el.classList.add("locateFlash");
+              locateFlashRef.current = {
+                el,
+                timer: setTimeout(() => {
+                  el.classList.remove("locateFlash");
+                  locateFlashRef.current = { el: null, timer: null };
+                }, 1400),
+              };
+            }}
+          />
           {dock && (
             <button
               className="tbIcon"
