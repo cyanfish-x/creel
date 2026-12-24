@@ -8,6 +8,7 @@
     "build": "bun run check && bun build ./index.html --minify --outdir=dist --production",
     "check": "tsc --noEmit",
     "verify": "bun run check && bun test && cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "release": "bun scripts/release.ts",
     "tauri": "bun scripts/tauri.ts"
   },
   "dependencies": {

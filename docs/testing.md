@@ -6,6 +6,7 @@
 
 | 改动或现象 | 最短入口 | 观察点 |
 | --- | --- | --- |
+| 更新与发版 | `bun test tests/desktopUpdate.test.ts tests/updater.test.tsx tests/release.test.ts` | 验证轮询、手动检查、安装互斥和版本清单，桌面与签名按[发版流程](release.md)隔离验证 |
 | React 调用方与事件类型 | `bun run check` | 检查 src 中的类型，JSON 实际字段还需协议测试 |
 | 串流、停止状态回退、拒绝提示消失 | `bun test tests/chat.test.js` | [交错事件](../tests/chat.test.js)驱动[会话更新](../src/chat.ts)，核对目标轮、其他会话和草稿 |
 | 表格、代码、工具分段、切换模型 | `bun test tests/render.test.tsx` | [渲染用例](../tests/render.test.tsx)覆盖分块 Markdown、HTML 隔离与档位变化，实际样式在桌面复核 |

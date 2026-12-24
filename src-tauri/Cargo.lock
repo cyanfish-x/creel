@@ -588,6 +588,8 @@ dependencies = [
 name = "creel"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "base64 0.23.1",
+ "minisign-verify",
  "rfd",
  "serde",
  "serde_json",
