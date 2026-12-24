@@ -125,6 +125,7 @@ export const en = {
       general: "General",
       agents: "Agents & Permissions",
       data: "Data & Storage",
+      about: "About",
     },
     nav: {
       general: "General",
@@ -132,6 +133,7 @@ export const en = {
       cli: "CLI Environment",
       storage: "Storage",
       tokenStats: "Token Usage",
+      about: "Version & Updates",
     },
     headers: {
       general: {
@@ -159,6 +161,11 @@ export const en = {
         description:
           "Aggregates local token consumption across Codex, Antigravity CLI, and Antigravity Desktop with incremental log caching.",
       },
+      about: {
+        title: "Version & Updates",
+        description:
+          "View your Creel version and check for signed updates.",
+      },
     },
     general: {
       appearanceTitle: "Appearance & Language",
@@ -167,6 +174,25 @@ export const en = {
         "Switch display language immediately without restarting or clearing drafts.",
       languageAuto: (resolvedNativeName: string) =>
         `Auto (System — ${resolvedNativeName})`,
+      updateIdle: "Check for newer signed releases.",
+      updateDesktopOnly: "Automatic updates are only available in the desktop app.",
+      updateCheck: "Check for updates",
+      updateChecking: "Checking…",
+      updateUpToDate: "You are up to date.",
+      updateAvailable: (version: string) => `New version v${version} is available.`,
+      updateInstall: "Update & restart",
+      updateDownloading: (percent?: number) =>
+        percent !== undefined ? `Downloading… ${percent}%` : "Downloading…",
+      updateInstalling: "Installing & restarting…",
+      updateError: (detail: string) => `Update check failed: ${detail}`,
+      updateNotConfigured: "Auto-update signing key is not configured in this build.",
+    },
+    about: {
+      linksTitle: "Links",
+      releaseNotesLabel: "Release notes",
+      releaseNotesDesc: "GitHub Releases and changelogs",
+      repoLabel: "Repository",
+      repoDesc: "Source code and issue tracker",
     },
     tokenStats: {
       desktopOnly: "Token statistics require the Creel desktop app to read local CLI logs.",

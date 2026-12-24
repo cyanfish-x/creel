@@ -1041,6 +1041,8 @@ fn main() {
         folder.pop();
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let cache_dir = app.path().app_cache_dir().ok();
             let app_data_root = app.path().app_data_dir().ok();

@@ -24,6 +24,7 @@ export const zhCN: Strings = {
       general: "通用",
       agents: "助手与权限",
       data: "数据与存储",
+      about: "关于",
     },
     nav: {
       general: "通用",
@@ -31,6 +32,7 @@ export const zhCN: Strings = {
       cli: "CLI 环境",
       storage: "存储管理",
       tokenStats: "Token 统计",
+      about: "版本与更新",
     },
     headers: {
       general: {
@@ -57,6 +59,10 @@ export const zhCN: Strings = {
         description:
           "扫描本机 Codex、Antigravity CLI 与 Antigravity 桌面端历史日志，按增量缓存聚合 Token 消耗与参考费用。",
       },
+      about: {
+        title: "版本与更新",
+        description: "查看 Creel 版本信息，检查并安装新版本。",
+      },
     },
     general: {
       appearanceTitle: "界面与语言",
@@ -64,6 +70,25 @@ export const zhCN: Strings = {
       languageDesc: "即时切换显示语言，无需重启，不会清空草稿。",
       languageAuto: (resolvedNativeName: string) =>
         `跟随系统（${resolvedNativeName}）`,
+      updateIdle: "点击右侧按钮检查是否有新版本。",
+      updateDesktopOnly: "自动更新仅在桌面端可用。",
+      updateCheck: "检查更新",
+      updateChecking: "检查中…",
+      updateUpToDate: "已是最新版本。",
+      updateAvailable: (version: string) => `发现新版本 v${version}。`,
+      updateInstall: "更新并重启",
+      updateDownloading: (percent?: number) =>
+        percent !== undefined ? `下载中… ${percent}%` : "下载中…",
+      updateInstalling: "正在安装并重启…",
+      updateError: (detail: string) => `检查更新失败：${detail}`,
+      updateNotConfigured: "当前构建尚未配置自动更新签名公钥。",
+    },
+    about: {
+      linksTitle: "相关链接",
+      releaseNotesLabel: "发布说明",
+      releaseNotesDesc: "发行页面与历史版本",
+      repoLabel: "项目仓库",
+      repoDesc: "源码与问题反馈",
     },
     tokenStats: {
       desktopOnly: "Token 统计需要在 Creel 桌面端运行以读取本机 CLI 日志。",
