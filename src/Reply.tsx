@@ -601,9 +601,7 @@ const Operation = memo(function Operation({
         {item.exit != null && <span>{s.reply.exitCode(item.exit)}</span>}
         <Icon name="right" />
       </summary>
-      {(item.command || detailText) && (
-        <pre>{[item.command, detailText].filter(Boolean).join("\n")}</pre>
-      )}
+      {bodyParts.length > 0 && <pre>{bodyParts.join("\n")}</pre>}
     </details>
   );
 });
