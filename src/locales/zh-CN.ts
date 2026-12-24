@@ -70,6 +70,8 @@ export const zhCN: Strings = {
       languageDesc: "即时切换显示语言，无需重启，不会清空草稿。",
       languageAuto: (resolvedNativeName: string) =>
         `跟随系统（${resolvedNativeName}）`,
+    },
+    about: {
       updateIdle: "点击右侧按钮检查是否有新版本。",
       updateDesktopOnly: "自动更新仅在桌面端可用。",
       updateCheck: "检查更新",
@@ -82,8 +84,6 @@ export const zhCN: Strings = {
       updateInstalling: "正在安装并重启…",
       updateError: (detail: string) => `检查更新失败：${detail}`,
       updateNotConfigured: "当前构建尚未配置自动更新签名公钥。",
-    },
-    about: {
       linksTitle: "相关链接",
       releaseNotesLabel: "发布说明",
       releaseNotesDesc: "发行页面与历史版本",
@@ -252,12 +252,20 @@ export const zhCN: Strings = {
     manual_path_missing: "手动指定的可执行文件不存在",
     script_unsupported: "不支持直接执行脚本文件，请选择真实的 .exe 可执行文件",
     cli_not_found: "未在 PATH 中检测到 CLI 可执行文件",
+    login_unsupported: "当前版本不支持一键登录，请更新 CLI",
   },
   cliLoginMessages: {
     login_cancelled: "已取消登录",
     login_timeout: "登录超时，请重试或复制命令手动登录",
     login_exited: "登录进程未完成即退出",
     login_failed: "登录失败，请重试或复制命令手动登录",
+    login_unsupported: "当前版本不支持一键登录，请更新 CLI",
+  },
+  cliUpdateMessages: {
+    update_cancelled: "已取消更新",
+    update_timeout: "更新超时，请重试或复制命令手动更新",
+    update_exited: "更新进程未完成即退出",
+    update_failed: "更新失败，请重试或复制命令手动更新",
   },
   permissionModes: {
     "read-only": {
@@ -342,6 +350,9 @@ export const zhCN: Strings = {
     waitingBrowser: "等待浏览器确认…",
     signIn: "登录",
     retrySignIn: "重试登录",
+    update: "更新",
+    updating: "更新中…",
+    retryUpdate: "重试更新",
     locateFile: "定位文件…",
     locateExe: "定位可执行文件…",
     changePath: "更换路径…",

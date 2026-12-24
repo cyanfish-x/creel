@@ -19,12 +19,18 @@ if (!existsSync(NSIS_DIR)) {
 }
 
 const files = readdirSync(NSIS_DIR);
-const sigFile = files.find((f) => f.endsWith(".exe.sig"));
-if (!sigFile) {
-  console.error(`在 ${NSIS_DIR} 中未找到 .exe.sig 签名文件。`);
+const matches = files.filter((f) => f.endsWith(".exe.sig") && f.includes(version));
+if (matches.length === 0) {
+  console.error(`在 ${NSIS_DIR} 中未找到匹配版本 ${version} 的 .exe.sig 签名文件。`);
   console.error("请确认 tauri.conf.json 已填入 pubkey，且构建时已设置 TAURI_SIGNING_PRIVATE_KEY。");
   process.exit(1);
 }
+if (matches.length > 1) {
+  console.error(`在 ${NSIS_DIR} 中找到多个匹配版本 ${version} 的签名文件：${matches.join(", ")}`);
+  console.error("请清理旧的构建产物后重试。");
+  process.exit(1);
+}
+const sigFile = matches[0];
 
 const installerFile = sigFile.slice(0, -4);
 if (!files.includes(installerFile)) {

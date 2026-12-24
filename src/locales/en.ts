@@ -75,13 +75,21 @@ export type CliDetailCode =
   | "auth_check_failed"
   | "manual_path_missing"
   | "script_unsupported"
-  | "cli_not_found";
+  | "cli_not_found"
+  | "login_unsupported";
 
 export type CliLoginMessageCode =
   | "login_cancelled"
   | "login_timeout"
   | "login_exited"
-  | "login_failed";
+  | "login_failed"
+  | "login_unsupported";
+
+export type CliUpdateMessageCode =
+  | "update_cancelled"
+  | "update_timeout"
+  | "update_exited"
+  | "update_failed";
 
 export type PermissionModeKey =
   | "read-only"
@@ -174,6 +182,8 @@ export const en = {
         "Switch display language immediately without restarting or clearing drafts.",
       languageAuto: (resolvedNativeName: string) =>
         `Auto (System — ${resolvedNativeName})`,
+    },
+    about: {
       updateIdle: "Check for newer signed releases.",
       updateDesktopOnly: "Automatic updates are only available in the desktop app.",
       updateCheck: "Check for updates",
@@ -186,8 +196,6 @@ export const en = {
       updateInstalling: "Installing & restarting…",
       updateError: (detail: string) => `Update check failed: ${detail}`,
       updateNotConfigured: "Auto-update signing key is not configured in this build.",
-    },
-    about: {
       linksTitle: "Links",
       releaseNotesLabel: "Release notes",
       releaseNotesDesc: "GitHub Releases and changelogs",
@@ -357,6 +365,8 @@ export const en = {
     script_unsupported:
       "Script files cannot be launched directly; choose a real .exe executable",
     cli_not_found: "CLI executable not found in PATH",
+    login_unsupported:
+      "This CLI version does not support one-click sign-in; please update",
   } satisfies Record<CliDetailCode, string>,
   cliLoginMessages: {
     login_cancelled: "Sign-in cancelled",
@@ -364,7 +374,16 @@ export const en = {
     login_exited: "Sign-in process exited before completion",
     login_failed:
       "Sign-in failed. Retry or copy the command to sign in manually.",
+    login_unsupported:
+      "This CLI version does not support one-click sign-in; please update",
   } satisfies Record<CliLoginMessageCode, string>,
+  cliUpdateMessages: {
+    update_cancelled: "Update cancelled",
+    update_timeout: "Update timed out. Retry or run the command manually.",
+    update_exited: "Update process exited before completion",
+    update_failed:
+      "Update failed. Retry or copy the command to update manually.",
+  } satisfies Record<CliUpdateMessageCode, string>,
   permissionModes: {
     "read-only": {
       name: "Read-only",
@@ -450,6 +469,9 @@ export const en = {
     waitingBrowser: "Waiting for browser…",
     signIn: "Sign in",
     retrySignIn: "Retry sign-in",
+    update: "Update",
+    updating: "Updating…",
+    retryUpdate: "Retry update",
     locateFile: "Locate file…",
     locateExe: "Locate executable…",
     changePath: "Change path…",

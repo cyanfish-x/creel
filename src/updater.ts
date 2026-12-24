@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import type { Strings } from "./locales/en";
 
 export type UpdateStatus =
   | "idle"
@@ -16,7 +17,6 @@ export type UpdateState = {
   status: UpdateStatus;
   currentVersion: string;
   version?: string;
-  notes?: string;
   progress?: number;
   error?: string;
 };
@@ -30,7 +30,6 @@ export function isUpdaterConfigError(message: string): boolean {
   return (
     lower.includes("pubkey") ||
     lower.includes("public key") ||
-    lower.includes("invalid signature") ||
     lower.includes("updater is not configured") ||
     lower.includes("failed to parse public key")
   );
@@ -39,6 +38,35 @@ export function isUpdaterConfigError(message: string): boolean {
 export function computeDownloadPercent(downloaded: number, total?: number): number | undefined {
   if (!total || total <= 0 || !Number.isFinite(downloaded)) return undefined;
   return Math.max(0, Math.min(100, Math.round((downloaded / total) * 100)));
+}
+
+export function formatUpdateDescription(
+  state: UpdateState,
+  isDesktop: boolean,
+  aboutStrings: Strings["settings"]["about"],
+): string {
+  if (!isDesktop) return aboutStrings.updateDesktopOnly;
+  switch (state.status) {
+    case "available":
+      return state.version
+        ? aboutStrings.updateAvailable(state.version)
+        : aboutStrings.updateIdle;
+    case "up_to_date":
+      return aboutStrings.updateUpToDate;
+    case "downloading":
+      return aboutStrings.updateDownloading(state.progress);
+    case "installing":
+      return aboutStrings.updateInstalling;
+    case "error":
+      return state.error
+        ? aboutStrings.updateError(state.error)
+        : aboutStrings.updateIdle;
+    case "checking":
+      return aboutStrings.updateChecking;
+    case "idle":
+    default:
+      return aboutStrings.updateIdle;
+  }
 }
 
 export async function readCurrentVersion(): Promise<string> {

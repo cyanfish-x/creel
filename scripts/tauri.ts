@@ -20,16 +20,8 @@ function canBind(port: number, host: string): Promise<number | null> {
 
 async function pickAvailablePort(): Promise<number> {
   for (const port of CANDIDATE_PORTS) {
-    const v4 = await canBind(port, "127.0.0.1");
-    if (v4 === null) continue;
-    if (port === 0) {
-      const v6 = await canBind(v4, "::1");
-      if (v6 === null) continue;
-      return v4;
-    }
-    const v6 = await canBind(port, "::1");
-    if (v6 !== null) return port;
-    if (v4 === port) return port;
+    const bound = await canBind(port, "127.0.0.1");
+    if (bound !== null) return bound;
   }
   throw new Error("未找到可用的本地开发端口。");
 }

@@ -14,8 +14,8 @@ import {
   type CliEnvMap,
   type CliLoginState,
 } from "./cliEnv";
+import { AboutSection } from "./AboutSection";
 import { Icon } from "./Icon";
-import logo from "./logo.svg";
 import {
   LOCALE_LIST,
   localeNativeName,
@@ -40,16 +40,6 @@ import {
   type StorageStats,
 } from "./storage";
 import { TokenStatsPanel } from "./TokenStatsPanel";
-import { isTauri } from "@tauri-apps/api/core";
-import type { Update } from "@tauri-apps/plugin-updater";
-import {
-  checkForUpdate,
-  initialUpdateState,
-  installUpdateAndRelaunch,
-  isUpdaterConfigError,
-  readCurrentVersion,
-  type UpdateState,
-} from "./updater";
 import "./settings.css";
 
 export type SectionId =
@@ -465,19 +455,10 @@ export function SettingsDialog({
   }
 
   const headerInfo =
-    activeSection === "general"
-      ? strings.settings.headers.general
-      : activeSection === "permissions"
-        ? strings.settings.headers.permissions
-        : activeSection === "cli"
-          ? strings.settings.headers.cli
-          : activeSection === "storage"
-            ? strings.settings.headers.storage
-            : activeSection === "tokenStats"
-              ? strings.settings.headers.tokenStats
-              : activeSection === "about"
-                ? strings.settings.headers.about
-                : { title: strings.settings.title, description: "" };
+    strings.settings.headers[activeSection] ?? {
+      title: strings.settings.title,
+      description: "",
+    };
   const headerTitle = headerInfo.title;
   const headerDesc = headerInfo.description;
 
@@ -496,100 +477,6 @@ export function SettingsDialog({
     ],
     [strings, systemLocale],
   );
-
-  const [updateState, setUpdateState] = useState<UpdateState>(() =>
-    initialUpdateState(),
-  );
-  const pendingUpdateRef = useRef<Update | null>(null);
-
-  useEffect(() => {
-    if (!open || !isTauri()) return;
-    let alive = true;
-    void readCurrentVersion().then((v) => {
-      if (alive && v) {
-        setUpdateState((prev) => ({ ...prev, currentVersion: v }));
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [open]);
-
-  const handleCheckUpdate = async () => {
-    if (!isTauri()) return;
-    pendingUpdateRef.current = null;
-    setUpdateState((prev) => ({
-      ...prev,
-      status: "checking",
-      progress: undefined,
-      error: undefined,
-    }));
-    try {
-      const update = await checkForUpdate();
-      if (!update) {
-        setUpdateState((prev) => ({ ...prev, status: "up_to_date" }));
-        return;
-      }
-      pendingUpdateRef.current = update;
-      setUpdateState((prev) => ({
-        ...prev,
-        status: "available",
-        version: update.version,
-        notes: update.body ?? undefined,
-      }));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setUpdateState((prev) => ({
-        ...prev,
-        status: "error",
-        error: isUpdaterConfigError(msg)
-          ? strings.settings.general.updateNotConfigured
-          : msg,
-      }));
-    }
-  };
-
-  const handleInstallUpdate = async () => {
-    const update = pendingUpdateRef.current;
-    if (!update) return;
-    setUpdateState((prev) => ({
-      ...prev,
-      status: "downloading",
-      progress: 0,
-      error: undefined,
-    }));
-    try {
-      await installUpdateAndRelaunch(update, (progress, phase) => {
-        setUpdateState((prev) => ({ ...prev, status: phase, progress }));
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setUpdateState((prev) => ({
-        ...prev,
-        status: "error",
-        error: msg,
-      }));
-    }
-  };
-
-  const updateDesc = !isTauri()
-    ? strings.settings.general.updateDesktopOnly
-    : updateState.status === "available" && updateState.version
-      ? strings.settings.general.updateAvailable(updateState.version)
-      : updateState.status === "up_to_date"
-        ? strings.settings.general.updateUpToDate
-        : updateState.status === "downloading"
-          ? strings.settings.general.updateDownloading(updateState.progress)
-          : updateState.status === "installing"
-            ? strings.settings.general.updateInstalling
-            : updateState.status === "error" && updateState.error
-              ? strings.settings.general.updateError(updateState.error)
-              : strings.settings.general.updateIdle;
-
-  const busyUpdate =
-    updateState.status === "checking" ||
-    updateState.status === "downloading" ||
-    updateState.status === "installing";
 
   return (
     <dialog
@@ -1269,124 +1156,7 @@ export function SettingsDialog({
                 />
               </div>
             ) : activeSection === "about" ? (
-              <>
-                <div className="settings-section">
-                  <div className="settings-card">
-                    <div className="settings-row">
-                      <div className="about-brand">
-                        <img
-                          className="about-logo"
-                          src={logo}
-                          alt="Creel"
-                          width={36}
-                          height={36}
-                        />
-                        <div className="settings-row-info">
-                          <div className="about-title-row">
-                            <strong>Creel</strong>
-                            {updateState.currentVersion && (
-                              <span className="about-version-badge">
-                                v{updateState.currentVersion}
-                              </span>
-                            )}
-                          </div>
-                          <span>{updateDesc}</span>
-                        </div>
-                      </div>
-                      <div className="settings-row-control">
-                        {updateState.status === "available" ? (
-                          <button
-                            type="button"
-                            className="cli-btn cli-btn-primary"
-                            disabled={busyUpdate}
-                            onClick={handleInstallUpdate}
-                          >
-                            {strings.settings.general.updateInstall}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="cli-btn"
-                            disabled={!isTauri() || busyUpdate}
-                            onClick={handleCheckUpdate}
-                          >
-                            {updateState.status === "checking"
-                              ? strings.settings.general.updateChecking
-                              : strings.settings.general.updateCheck}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {(updateState.status === "downloading" ||
-                      updateState.status === "installing") && (
-                      <div className="about-progress-wrap">
-                        <div
-                          className="about-progress-track"
-                          role="progressbar"
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={
-                            updateState.status === "installing"
-                              ? 100
-                              : updateState.progress
-                          }
-                        >
-                          <div
-                            className={
-                              updateState.status === "downloading" &&
-                              updateState.progress === undefined
-                                ? "about-progress-fill indeterminate"
-                                : "about-progress-fill"
-                            }
-                            style={
-                              updateState.status === "downloading" &&
-                              updateState.progress === undefined
-                                ? undefined
-                                : {
-                                    width: `${
-                                      updateState.status === "installing"
-                                        ? 100
-                                        : updateState.progress ?? 0
-                                    }%`,
-                                  }
-                            }
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="settings-section">
-                  <h3>{strings.settings.about.linksTitle}</h3>
-                  <div className="settings-card">
-                    <a
-                      className="settings-row-link"
-                      href="https://github.com/cyanfish-x/creel/releases"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <div className="settings-row-info">
-                        <strong>{strings.settings.about.releaseNotesLabel}</strong>
-                        <span>{strings.settings.about.releaseNotesDesc}</span>
-                      </div>
-                      <Icon name="external" />
-                    </a>
-                    <a
-                      className="settings-row-link"
-                      href="https://github.com/cyanfish-x/creel"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <div className="settings-row-info">
-                        <strong>{strings.settings.about.repoLabel}</strong>
-                        <span>{strings.settings.about.repoDesc}</span>
-                      </div>
-                      <Icon name="external" />
-                    </a>
-                  </div>
-                </div>
-              </>
+              <AboutSection active={open && activeSection === "about"} />
             ) : (
               <div className="settings-empty-pane">
                 {strings.settings.emptyBody}
