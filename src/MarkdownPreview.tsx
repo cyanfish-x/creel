@@ -3,6 +3,7 @@ import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import { useStrings } from "./i18n";
 import {
   isImageFile,
   isSvgFile,
@@ -138,6 +139,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   filePath,
   onOpenFile,
 }: Props) {
+  const s = useStrings();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const components = useMemo<Components>(
@@ -184,7 +186,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
               <button
                 type="button"
                 className="fileRefLink"
-                title={title || `${resolved}（点击预览）`}
+                title={title || s.markdown.clickToPreview(resolved)}
                 onClick={() => onOpenFile(resolved)}
               >
                 {children}
@@ -200,7 +202,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
         </div>
       ),
     }),
-    [projectId, filePath, onOpenFile],
+    [projectId, filePath, onOpenFile, s],
   );
 
   return (

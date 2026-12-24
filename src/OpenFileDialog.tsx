@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { formatError } from "./errors";
+import { useStrings } from "./i18n";
 import { baseName, searchFiles } from "./fs";
 
 type Props = {
@@ -33,6 +35,7 @@ export function OpenFileDialog({
   onPick,
   onClose,
 }: Props) {
+  const s = useStrings();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -78,7 +81,7 @@ export function OpenFileDialog({
         })
         .catch((err) => {
           if (seqRef.current !== id) return;
-          setError(String(err));
+          setError(formatError(err, s.errors));
           setResults([]);
         })
         .finally(() => {
@@ -100,7 +103,7 @@ export function OpenFileDialog({
     <dialog
       ref={dialogRef}
       className="searchDialog openFileDialog"
-      aria-label="打开文件"
+      aria-label={s.openFile.label}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -112,12 +115,12 @@ export function OpenFileDialog({
       <div className="searchHead">
         <span className="openFileBadge">
           <Icon name="file" />
-          文件
+          {s.openFile.badge}
         </span>
         <input
           ref={inputRef}
           type="search"
-          placeholder="搜索项目中的文件…"
+          placeholder={s.openFile.placeholder}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -138,12 +141,12 @@ export function OpenFileDialog({
             }
           }}
         />
-        {loading && <small className="searchStatus">搜索中…</small>}
+        {loading && <small className="searchStatus">{s.openFile.searching}</small>}
         <kbd>Esc</kbd>
       </div>
       <div className="searchResults">
         {!trimmed && list.length > 0 && (
-          <div className="openFileGroup">最近打开</div>
+          <div className="openFileGroup">{s.openFile.recentGroup}</div>
         )}
         {error ? (
           <div className="searchEmpty">{error}</div>
@@ -178,9 +181,9 @@ export function OpenFileDialog({
           <div className="searchEmpty">
             {trimmed
               ? loading
-                ? "正在搜索文件…"
-                : "未找到匹配的文件"
-              : "暂无最近打开的文件，输入关键词搜索项目文件"}
+                ? s.openFile.searchingFiles
+                : s.openFile.noMatches
+              : s.openFile.emptyRecent}
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS } from "../src/settings";
+import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
 import {
   formatBytes,
@@ -30,10 +31,10 @@ describe("storage helpers", () => {
     expect(formatBytes(128 * 1024 * 1024)).toBe("128 MB");
     expect(formatBytes(1.5 * 1024 * 1024 * 1024)).toBe("1.5 GB");
 
-    expect(formatStorageSummary(sampleStats)).toContain("128 MB · 214 张图片");
-    expect(formatStorageSummary(sampleStats)).toContain("3 个可清理");
+    expect(formatStorageSummary(sampleStats)).toContain("128 MB · 214 images");
+    expect(formatStorageSummary(sampleStats)).toContain("3 cleanable");
     expect(formatStorageSummary({ ...sampleStats, orphanCount: 0 })).toBe(
-      "128 MB · 214 张图片",
+      "128 MB · 214 images",
     );
   });
 
@@ -51,19 +52,19 @@ describe("storage helpers", () => {
         { removedFiles: 0, freedBytes: 0, stats: sampleStats },
         "expired",
       ),
-    ).toBe("没有发现可清理的过期或临时图片");
+    ).toBe(en.storageUi.cleanupEmptyExpired);
     expect(
       formatCleanupFeedback(
         { removedFiles: 4, freedBytes: 3 * 1024 * 1024, stats: sampleStats },
         "expired",
       ),
-    ).toBe("已清理 4 个文件，释放 3.0 MB");
+    ).toBe(en.storageUi.cleanupDone("expired", 4, "3.0 MB"));
     expect(
       formatCleanupFeedback(
         { removedFiles: 10, freedBytes: 12 * 1024 * 1024, stats: sampleStats },
         "all",
       ),
-    ).toBe("已清空 10 个文件，释放 12.0 MB");
+    ).toBe(en.storageUi.cleanupDone("all", 10, "12.0 MB"));
   });
 });
 
@@ -86,21 +87,21 @@ describe("SettingsDialog storage section", () => {
       />,
     );
 
-    expect(html).toContain("数据与存储");
-    expect(html).toContain("存储管理");
-    expect(html).toContain("占用概览");
-    expect(html).toContain("128 MB · 214 张图片");
+    expect(html).toContain(en.settings.groups.data.replace(/&/g, "&amp;"));
+    expect(html).toContain(en.settings.nav.storage);
+    expect(html).toContain(en.storageUi.overviewTitle);
+    expect(html).toContain("128 MB · 214 images");
     expect(html).toContain("D:\\creel-attachments");
-    expect(html).toContain("自定义");
-    expect(html).toContain("更改位置…");
-    expect(html).toContain("打开文件夹");
-    expect(html).toContain("恢复默认");
-    expect(html).toContain("自动清理策略");
-    expect(html).toContain("空间上限");
-    expect(html).toContain("保留时长");
-    expect(html).toContain("手动释放空间");
-    expect(html).toContain("清理过期与临时图片");
-    expect(html).toContain("清空全部图片附件");
+    expect(html).toContain(en.storageUi.tagCustom);
+    expect(html).toContain(en.storageUi.changeLocation);
+    expect(html).toContain(en.storageUi.openFolder);
+    expect(html).toContain(en.storageUi.restoreDefault);
+    expect(html).toContain(en.storageUi.policyTitle);
+    expect(html).toContain(en.storageUi.quotaLabel);
+    expect(html).toContain(en.storageUi.retentionLabel);
+    expect(html).toContain(en.storageUi.manualTitle);
+    expect(html).toContain(en.storageUi.cleanupExpiredTitle.replace(/&/g, "&amp;"));
+    expect(html).toContain(en.storageUi.clearAllTitle);
     expect(html).toContain("已清理 3 个文件，释放 2.0 MB");
   });
 
@@ -117,8 +118,8 @@ describe("SettingsDialog storage section", () => {
       />,
     );
 
-    expect(html).toContain("默认");
-    expect(html).not.toContain("恢复默认");
+    expect(html).toContain(en.storageUi.tagDefault);
+    expect(html).not.toContain(en.storageUi.restoreDefault);
     expect(html).toContain("不能直接选择磁盘根目录");
   });
 });

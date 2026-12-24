@@ -1,4 +1,5 @@
 import { Icon } from "./Icon";
+import { useStrings } from "./i18n";
 import {
   contextPercent,
   formatResetIn,
@@ -9,6 +10,22 @@ import {
   type MeterTone,
   type UsageSnapshot,
 } from "./usage";
+
+function formatWindowLabel(
+  win: string,
+  fallback: string,
+  s: ReturnType<typeof useStrings>,
+): string {
+  if (win === "5h") return s.usage.window5h;
+  if (win === "weekly") return s.usage.windowWeekly;
+  const dm = /^(\d+)d$/.exec(win);
+  if (dm) return s.usage.windowDays(Number(dm[1]));
+  const hm = /^(\d+)h$/.exec(win);
+  if (hm) return s.usage.windowHours(Number(hm[1]));
+  const mm = /^(\d+)m$/.exec(win);
+  if (mm) return s.usage.windowMinutes(Number(mm[1]));
+  return fallback;
+}
 
 type RingProps = {
   percent: number;
@@ -77,6 +94,7 @@ export function UsagePopover({
   now,
   onRefresh,
 }: Props) {
+  const s = useStrings();
   const ctxPct = contextPercent(contextUsage);
   const triggerPct = ctxPct ?? 0;
   const triggerTone: MeterTone | "idle" =
@@ -87,8 +105,8 @@ export function UsagePopover({
         : toneForUsed(ctxPct);
   const triggerTitle =
     ctxPct != null
-      ? `上下文已用 ${ctxPct}%（点击查看用量）`
-      : "查看上下文与用量";
+      ? s.usagePopover.triggerTitlePct(ctxPct)
+      : s.usagePopover.triggerTitle;
 
   const freeTokens =
     contextUsage?.windowTokens != null
@@ -102,7 +120,7 @@ export function UsagePopover({
         type="button"
         className="usageTrigger"
         title={triggerTitle}
-        aria-label="上下文与用量"
+        aria-label={s.usagePopover.title}
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
@@ -113,19 +131,21 @@ export function UsagePopover({
       </button>
 
       {open && (
-        <div className="usagePopover" role="dialog" aria-label="上下文与用量">
+        <div className="usagePopover" role="dialog" aria-label={s.usagePopover.title}>
           <section className="usageSection">
             <div className="usageHead">
-              <span className="usageTitle">上下文窗口</span>
+              <span className="usageTitle">{s.usagePopover.contextTitle}</span>
               {contextUsage?.compacted && (
-                <span className="usageBadge">已压缩</span>
+                <span className="usageBadge">{s.usagePopover.compacted}</span>
               )}
             </div>
             {contextUsage ? (
               <>
                 <div className="usageStatRow">
                   <span className="usagePct">
-                    {ctxPct != null ? `已用 ${ctxPct}%` : "已用"}
+                    {ctxPct != null
+                      ? s.usagePopover.usedPct(ctxPct)
+                      : s.usagePopover.usedLabel}
                   </span>
                   <span className="usageSub">
                     {contextUsage.windowTokens
@@ -146,7 +166,7 @@ export function UsagePopover({
                     <div className="usageDetailRow">
                       <span className="usageDetailLabel">
                         <span className="usageDot" />
-                        输入
+                        {s.usagePopover.input}
                       </span>
                       <span className="usageDetailValue">
                         {formatTokens(bd.input)}
@@ -157,7 +177,7 @@ export function UsagePopover({
                     <div className="usageDetailRow">
                       <span className="usageDetailLabel">
                         <span className="usageDot muted" />
-                        缓存命中
+                        {s.usagePopover.cached}
                       </span>
                       <span className="usageDetailValue">
                         {formatTokens(bd.cachedInput)}
@@ -168,7 +188,7 @@ export function UsagePopover({
                     <div className="usageDetailRow">
                       <span className="usageDetailLabel">
                         <span className="usageDot muted" />
-                        输出
+                        {s.usagePopover.output}
                       </span>
                       <span className="usageDetailValue">
                         {formatTokens(bd.output)}
@@ -179,7 +199,7 @@ export function UsagePopover({
                     <div className="usageDetailRow">
                       <span className="usageDetailLabel">
                         <span className="usageDot muted" />
-                        推理
+                        {s.usagePopover.reasoning}
                       </span>
                       <span className="usageDetailValue">
                         {formatTokens(bd.reasoning)}
@@ -190,7 +210,7 @@ export function UsagePopover({
                     <div className="usageDetailRow">
                       <span className="usageDetailLabel">
                         <span className="usageDot hollow" />
-                        剩余
+                        {s.usagePopover.remaining}
                       </span>
                       <span className="usageDetailValue">
                         {formatTokens(freeTokens)}
@@ -202,20 +222,20 @@ export function UsagePopover({
             ) : (
               <p className="usageEmpty">
                 {hasHistory
-                  ? "暂无历史记录，续聊后更新"
-                  : "发送消息后显示"}
+                  ? s.usagePopover.emptyHistory
+                  : s.usagePopover.emptyNew}
               </p>
             )}
           </section>
 
           <section className="usageSection">
             <div className="usageHead">
-              <span className="usageTitle">用量</span>
+              <span className="usageTitle">{s.usagePopover.usageTitle}</span>
               <button
                 type="button"
                 className={`usageRefresh${loading ? " spinning" : ""}`}
-                title="刷新用量"
-                aria-label="刷新用量"
+                title={s.usagePopover.refreshTitle}
+                aria-label={s.usagePopover.refreshTitle}
                 disabled={loading}
                 onClick={onRefresh}
               >
@@ -227,7 +247,7 @@ export function UsagePopover({
                 className={usage ? "usageError usageErrorInline" : "usageError"}
                 role="alert"
               >
-                {usage ? `刷新失败：${error}` : error}
+                {usage ? s.usagePopover.refreshFailed(error) : error}
               </p>
             )}
             {usage && usage.groups.length > 0 ? (
@@ -235,18 +255,20 @@ export function UsagePopover({
                 <div className="usageGroup" key={group.name}>
                   <div className="usageGroupName">{group.name}</div>
                   {group.buckets.map((b) => {
-                    const resetText = formatResetIn(b.resetsAt, now);
+                    const resetText = formatResetIn(b.resetsAt, now, s);
                     const tone = toneForRemaining(b.remainingPercent);
                     return (
                       <div className="usageBucket" key={b.id}>
                         <div className="usageBucketMeta">
-                          <span className="usageBucketLabel">{b.label}</span>
+                          <span className="usageBucketLabel">
+                            {formatWindowLabel(b.window, b.label, s)}
+                          </span>
                           {resetText && (
                             <span className="usageBucketReset">{resetText}</span>
                           )}
                         </div>
                         <div className="usageBucketRight">
-                          <span>剩余 {b.remainingPercent}%</span>
+                          <span>{s.usagePopover.remainingPct(b.remainingPercent)}</span>
                           <Ring
                             percent={b.remainingPercent}
                             size={14}
@@ -260,9 +282,9 @@ export function UsagePopover({
                 </div>
               ))
             ) : error ? null : loading ? (
-              <p className="usageEmpty">正在读取用量…</p>
+              <p className="usageEmpty">{s.usagePopover.loading}</p>
             ) : (
-              <p className="usageEmpty">暂无可用用量数据</p>
+              <p className="usageEmpty">{s.usagePopover.noData}</p>
             )}
           </section>
         </div>

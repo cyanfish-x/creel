@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import parser from "gitdiff-parser";
 import { Icon } from "./Icon";
+import { useStrings } from "./i18n";
 import { normalizeAbsoluteFilePath } from "./fileRef";
 import { pathSegments } from "./fs";
 import type { DiffPayload } from "./dock";
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
+  const s = useStrings();
   const [copied, setCopied] = useState(false);
 
   const parsed = useMemo(() => {
@@ -79,7 +81,7 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
         </div>
         <div className="fvActions dvActions">
           {(payload.additions != null || payload.deletions != null) && (
-            <span className="dvStats" aria-label="增删行数统计">
+            <span className="dvStats" aria-label={s.diffTab.statsLabel}>
               {payload.additions != null && (
                 <span className="dvAdd">+{payload.additions}</span>
               )}
@@ -92,19 +94,19 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
             <button
               type="button"
               className="dvOpenBtn"
-              title="打开最新文件"
+              title={s.diffTab.openLatest}
               onClick={() => onOpenFile?.(payload.path, firstNewLine, isExternal)}
             >
               <Icon name="file" />
-              <span>打开文件</span>
+              <span>{s.diffTab.openFileBtn}</span>
             </button>
           )}
           {payload.diff && (
             <button
               type="button"
               className="fvIconBtn"
-              title={copied ? "已复制差异" : "复制差异"}
-              aria-label="复制差异"
+              title={copied ? s.diffTab.copiedDiff : s.diffTab.copyDiff}
+              aria-label={s.diffTab.copyDiff}
               onClick={() => void copyDiff()}
             >
               <Icon name={copied ? "check" : "copy"} />
@@ -116,32 +118,32 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
       <div className="dvBody">
         {parsed.empty ? (
           <div className="fvState">
-            <span>没有可展示的文本差异</span>
+            <span>{s.diffTab.emptyDiff}</span>
             {canOpenFile && (
               <button
                 type="button"
                 onClick={() => onOpenFile?.(payload.path, firstNewLine, isExternal)}
               >
-                打开最新文件
+                {s.diffTab.openLatest}
               </button>
             )}
           </div>
         ) : parsed.binary ? (
           <div className="fvState">
-            <span>二进制文件变更，无法按文本对比</span>
+            <span>{s.diffTab.binaryDiff}</span>
             {canOpenFile && (
               <button
                 type="button"
                 onClick={() => onOpenFile?.(payload.path, undefined, isExternal)}
               >
-                预览文件
+                {s.diffTab.previewFile}
               </button>
             )}
           </div>
         ) : parsed.hunks.length === 0 ? (
           <pre className="dvRaw">{payload.diff}</pre>
         ) : (
-          <div className="dvPatch" role="region" aria-label="文件差异内容">
+          <div className="dvPatch" role="region" aria-label={s.diffTab.regionLabel}>
             {parsed.hunks.map((hunk, hi) => (
               <div className="dvHunk" key={hi}>
                 <div className="dvHunkHead">{hunk.content}</div>
@@ -173,7 +175,7 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
                         <button
                           type="button"
                           className="dvGutter dvGutterBtn"
-                          title={`在最新文件中跳转到第 ${newNo} 行`}
+                          title={s.diffTab.jumpLine(newNo)}
                           onClick={() => onOpenFile?.(payload.path, newNo, isExternal)}
                         >
                           {newNo}
@@ -196,13 +198,13 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
         )}
         {payload.truncated && (
           <div className="dvTruncated" role="status">
-            <span>差异过长，仅展示前段变更</span>
+            <span>{s.diffTab.truncatedHint}</span>
             {canOpenFile && (
               <button
                 type="button"
                 onClick={() => onOpenFile?.(payload.path, firstNewLine, isExternal)}
               >
-                打开文件查看完整内容
+                {s.diffTab.openFull}
               </button>
             )}
           </div>

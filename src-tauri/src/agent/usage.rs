@@ -9,7 +9,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 const FRESH_TTL_MS: i64 = 60_000;
 const CACHE_FILE: &str = "usage-cache.json";
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 const MAX_CONTEXT_ENTRIES: usize = 200;
 
 pub fn now_ms() -> i64 {
@@ -239,17 +239,17 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 
 fn window_meta(mins: Option<i64>, fallback_id: &str) -> (String, String) {
     match mins {
-        Some(300) => ("5h".into(), "5h 限额".into()),
-        Some(10080) => ("weekly".into(), "周限额".into()),
+        Some(300) => ("5h".into(), "5h limit".into()),
+        Some(10080) => ("weekly".into(), "Weekly limit".into()),
         Some(m) if m > 0 && m % 1440 == 0 => {
             let d = m / 1440;
-            (format!("{d}d"), format!("{d}d 限额"))
+            (format!("{d}d"), format!("{d}d limit"))
         }
         Some(m) if m > 0 && m % 60 == 0 => {
             let h = m / 60;
-            (format!("{h}h"), format!("{h}h 限额"))
+            (format!("{h}h"), format!("{h}h limit"))
         }
-        Some(m) if m > 0 => (format!("{m}m"), format!("{m}m 限额")),
+        Some(m) if m > 0 => (format!("{m}m"), format!("{m}m limit")),
         _ => (fallback_id.into(), fallback_id.into()),
     }
 }
@@ -326,7 +326,7 @@ pub fn parse_codex_rate_limits(raw: &Value, fetched_at: i64) -> Value {
 pub fn parse_agy_usage(raw: &Value, fetched_at: i64) -> Result<Value> {
     let groups_raw = raw["command"]["data"]["groups"]
         .as_array()
-        .ok_or("Antigravity 用量返回缺少分组数据")?;
+        .ok_or("Antigravity usage response missing groups data")?;
     let mut groups = Vec::new();
     for g in groups_raw {
         let Some(name) = g["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
@@ -341,8 +341,8 @@ pub fn parse_agy_usage(raw: &Value, fetched_at: i64) -> Result<Value> {
             let window = b["window"].as_str().unwrap_or_default();
             let id = b["id"].as_str().unwrap_or(window);
             let label = match window {
-                "weekly" => "周限额".to_owned(),
-                "5h" => "5h 限额".to_owned(),
+                "weekly" => "Weekly limit".to_owned(),
+                "5h" => "5h limit".to_owned(),
                 _ => b["name"].as_str().unwrap_or(window).to_owned(),
             };
             let mut bucket = json!({
@@ -447,7 +447,7 @@ pub async fn fetch(agent: &str, cwd: &Path, manual_path: Option<&str>) -> Result
     match agent {
         "codex" => fetch_codex(cwd, manual_path).await,
         "agy" => fetch_agy(manual_path).await,
-        _ => Err("未知助手".into()),
+        _ => Err("Unknown agent".into()),
     }
 }
 
@@ -465,13 +465,13 @@ async fn fetch_agy(manual_path: Option<&str>) -> Result<Value> {
             .output(),
     )
     .await
-    .map_err(|_| "读取 Antigravity 用量超时")?
-    .map_err(|e| format!("启动 agy usage 失败：{e}"))?;
+    .map_err(|_| "Timed out reading Antigravity usage")?
+    .map_err(|e| format!("Failed to start agy usage: {e}"))?;
     if !output.status.success() {
-        return Err("读取 Antigravity 用量失败，请检查登录状态".into());
+        return Err("Failed to read Antigravity usage. Check your sign-in status.".into());
     }
     let raw: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|_| "Antigravity 用量返回无效 JSON")?;
+        .map_err(|_| "Antigravity usage returned invalid JSON")?;
     parse_agy_usage(&raw, now_ms())
 }
 
@@ -483,9 +483,9 @@ async fn fetch_codex(cwd: &Path, manual_path: Option<&str>) -> Result<Value> {
         write(&mut input, initialize(false)).await?;
         loop {
             let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? else {
-                break Err("读取 Codex 用量时 CLI 已断开".into());
+                break Err("CLI disconnected while reading Codex usage".into());
             };
-            let msg: Value = serde_json::from_str(&line).map_err(|_| "Codex 返回无效 JSON")?;
+            let msg: Value = serde_json::from_str(&line).map_err(|_| "Codex returned invalid JSON")?;
             if let Some(e) = msg["error"]["message"].as_str() {
                 break Err(e.to_owned());
             }

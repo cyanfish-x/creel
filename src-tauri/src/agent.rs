@@ -78,13 +78,22 @@ fn is_windows_script_ext(ext: &str) -> bool {
     matches!(ext.to_ascii_lowercase().as_str(), "cmd" | "bat" | "ps1")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunOutcome {
+    Completed,
+    Stopped,
+}
+
 /// 校验用户手动选择的可执行文件；在 Windows 上尝试将 npm `codex.cmd` 映射为真实 vendor `codex.exe`。
 pub fn resolve_manual_selection(name: &str, selected: &Path) -> Result<PathBuf> {
     if !matches!(name, "codex" | "agy") {
-        return Err("未知助手".into());
+        return Err("Unknown agent".into());
     }
     if !selected.is_file() {
-        return Err(format!("所选文件不存在或不可用：{}", selected.display()));
+        return Err(format!(
+            "[CREEL_ERR:CLI_MANUAL_PATH_INVALID] Selected file does not exist or is unavailable: {}",
+            selected.display()
+        ));
     }
     if let Some(ext) = selected.extension().and_then(OsStr::to_str) {
         if is_windows_script_ext(ext) {
@@ -97,7 +106,7 @@ pub fn resolve_manual_selection(name: &str, selected: &Path) -> Result<PathBuf> 
                 }
             }
             return Err(format!(
-                "不支持直接执行脚本文件（.{ext}），请选择真实的 .exe 可执行文件"
+                "[CREEL_ERR:CLI_SCRIPT_UNSUPPORTED:{ext}] Cannot execute script file (.{ext}) directly. Please select a real .exe executable."
             ));
         }
     }
@@ -151,7 +160,9 @@ pub fn resolve_executable_with(
         }
     }
     Err(ResolveError::NotFound {
-        message: format!("找不到 {name}，请检查 CLI 安装路径"),
+        message: format!(
+            "[CREEL_ERR:CLI_NOT_FOUND:{name}] {name} CLI not found. Check your CLI installation path."
+        ),
     })
 }
 
@@ -265,7 +276,7 @@ fn spawn(
     let agy = match name {
         "agy" => true,
         "codex" => false,
-        _ => return Err("未知助手".into()),
+        _ => return Err("Unknown agent".into()),
     };
     let mut cmd = Command::new(executable(name, manual_path)?);
     #[cfg(windows)]
@@ -311,7 +322,7 @@ pub async fn run(
     approvals: mpsc::Receiver<(String, String)>,
     on_sent: impl FnOnce(&str),
     emit: impl Fn(Value) -> Result<()>,
-) -> Result<()> {
+) -> Result<RunOutcome> {
     let skip_permissions = name == "agy" && approval::agy_skip_permissions(prompt.1["mode"].as_str());
     let mut child = spawn(name, cwd, app_data_dir, skip_permissions, manual_path)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
@@ -377,7 +388,7 @@ async fn encode_images_for_agy(images: &[PreparedImage]) -> Result<Vec<PreparedI
         for mut img in owned {
             if img.base64.is_none() {
                 let bytes = std::fs::read(&img.path)
-                    .map_err(|e| format!("读取图片附件失败：{e}"))?;
+                    .map_err(|e| format!("Failed to read image attachment: {e}"))?;
                 img.base64 = Some(crate::fs::encode_base64(&bytes));
             }
             out.push(img);
@@ -385,7 +396,7 @@ async fn encode_images_for_agy(images: &[PreparedImage]) -> Result<Vec<PreparedI
         Ok(out)
     })
     .await
-    .map_err(|e| format!("图片编码任务异常：{e}"))?
+    .map_err(|e| format!("Image encoding task failed: {e}"))?
 }
 
 #[cfg(test)]
@@ -398,7 +409,7 @@ async fn exchange(
     approvals: mpsc::Receiver<(String, String)>,
     emit: impl Fn(Value) -> Result<()>,
     pipes: (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
-) -> Result<()> {
+) -> Result<RunOutcome> {
     exchange_with_images(name, cwd, native, prompt, &[], stop, approvals, |_| {}, emit, pipes)
         .await
 }
@@ -414,7 +425,7 @@ async fn exchange_with_images(
     on_sent: impl FnOnce(&str),
     emit: impl Fn(Value) -> Result<()>,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
-) -> Result<()> {
+) -> Result<RunOutcome> {
     let mut on_sent = Some(on_sent);
     let (text, choice) = prompt;
     let agy = name == "agy";
@@ -438,16 +449,20 @@ async fn exchange_with_images(
         let tick = tokio::select! {
             _=&mut stop,if !stopping=>{
                 stopping=true;
-                if !sent{break Err("已停止".into())}
+                if !sent{break Ok(RunOutcome::Stopped)}
                 for (aid, entry) in pending.drain() {
                     let _ = write(&mut input, entry.build_cancel()).await;
-                    let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"已取消"}}));
+                    let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"Cancelled"}}));
                 }
                 deadline=tokio::time::Instant::now()+Duration::from_secs(12);
                 Tick::None
             }
             _=tokio::time::sleep_until(deadline),if !sent||stopping=>{
-                break Err(if stopping{"未确认停止，请检查原生会话"}else{"连接超时，请检查 CLI 登录状态"}.into())
+                break Err(if stopping{
+                    "[CREEL_ERR:CLI_STOP_UNCONFIRMED] Stop was not confirmed. Check the native CLI session."
+                }else{
+                    "[CREEL_ERR:CLI_TIMEOUT] Connection timed out. Check your CLI sign-in status."
+                }.into())
             }
             reply = approvals.recv(), if !pending.is_empty() && !approvals_closed => Tick::Approval(reply),
             line=lines.next_line()=>Tick::Line(line),
@@ -455,9 +470,9 @@ async fn exchange_with_images(
         match tick {
             Tick::Approval(Some((aid, option_id))) => {
                 if let Some(entry) = pending.remove(&aid) {
-                    if let Some((reply, outcome, label)) = entry.build_reply(&option_id) {
+                    if let Some((reply, outcome, selected_kind, label)) = entry.build_reply(&option_id) {
                         write(&mut input, reply).await?;
-                        emit(json!({"approvalResolved":{"id":aid,"outcome":outcome,"label":label}}))?;
+                        emit(json!({"approvalResolved":{"id":aid,"outcome":outcome,"selectedKind":selected_kind,"label":label}}))?;
                     } else {
                         pending.insert(aid, entry);
                     }
@@ -468,9 +483,11 @@ async fn exchange_with_images(
             }
             Tick::Line(line) => {
                 let Some(line) = line.map_err(|e| e.to_string())? else {
-                    break Err(format!("{name} 已断开，请检查 CLI 版本和登录状态"));
+                    break Err(format!(
+                        "[CREEL_ERR:CLI_DISCONNECTED:{name}] {name} disconnected. Check your CLI version and sign-in status."
+                    ));
                 };
-                let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI 返回无效 JSON")?;
+                let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI returned invalid JSON")?;
                 let method = msg["method"].as_str().unwrap_or_default();
                 if !method.is_empty() && msg.get("id").is_some() {
                     if sent && !stopping {
@@ -486,13 +503,13 @@ async fn exchange_with_images(
                     }
                     write(&mut input, deny(&msg)).await?;
                     if sent {
-                        emit(json!({"activity":{"label":"权限请求已拒绝","detail":method}}))?;
+                        emit(json!({"activity":{"kind":"approval_denied","label":"Permission request denied","detail":method}}))?;
                     }
                     continue;
                 }
                 if let Some(e) = msg["error"]["message"].as_str() {
                     if e.contains("already has an active writer") {
-                        break Err("该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续".into());
+                        break Err("[CREEL_ERR:SESSION_IN_USE] This session is active in another window or process (read-only here). Start a new chat to continue.".into());
                     }
                     break Err(e.to_owned());
                 }
@@ -510,18 +527,18 @@ async fn exchange_with_images(
                         } else {
                             &result["thread"]["id"]
                         };
-                        let id = id.as_str().ok_or("缺少原生会话 ID")?;
+                        let id = id.as_str().ok_or("Missing native session ID")?;
                         *native = Some(id.to_owned());
                         if agy {
                             tokio::select! {
-                                _=&mut stop=>break Err("已停止".into()),
-                                res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"配置超时")??,
+                                _=&mut stop=>break Ok(RunOutcome::Stopped),
+                                res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"Configuration timed out")??,
                             }
                         }
                         let encoded_images;
                         let effective_images: &[PreparedImage] = if agy && !images.is_empty() {
                             encoded_images = tokio::select! {
-                                _ = &mut stop => break Err("已停止".into()),
+                                _ = &mut stop => break Ok(RunOutcome::Stopped),
                                 res = encode_images_for_agy(images) => res?,
                             };
                             &encoded_images
@@ -546,13 +563,13 @@ async fn exchange_with_images(
                         if let Some(cb) = on_sent.take() {
                             cb(id);
                         }
-                        emit(json!({"notice":"生成中"}))?;
+                        emit(json!({"phase":"generating"}))?;
                     }
                     Some(3) if agy => {
                         break match result["stopReason"].as_str() {
-                            Some("end_turn") => Ok(()),
-                            Some("cancelled") => Err("已停止".into()),
-                            _ => Err(format!("生成结束 · {}", result["stopReason"])),
+                            Some("end_turn") => Ok(RunOutcome::Completed),
+                            Some("cancelled") => Ok(RunOutcome::Stopped),
+                            _ => Err(format!("Generation ended · {}", result["stopReason"])),
                         }
                     }
                     _ if sent => {
@@ -573,7 +590,7 @@ async fn exchange_with_images(
                                 .collect();
                             for aid in expired {
                                 pending.remove(&aid);
-                                emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"已失效"}}))?;
+                                emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"Expired"}}))?;
                             }
                             continue;
                         }
@@ -622,11 +639,11 @@ async fn exchange_with_images(
                             "turn/completed" => {
                                 let t = &msg["params"]["turn"];
                                 break match t["status"].as_str() {
-                                    Some("completed") => Ok(()),
-                                    Some("interrupted") => Err("已停止".into()),
+                                    Some("completed") => Ok(RunOutcome::Completed),
+                                    Some("interrupted") => Ok(RunOutcome::Stopped),
                                     _ => Err(t["error"]["message"]
                                         .as_str()
-                                        .unwrap_or("生成失败")
+                                        .unwrap_or("Generation failed")
                                         .to_owned()),
                                 };
                             }
@@ -650,7 +667,7 @@ async fn exchange_with_images(
         }
     };
     for (aid, _) in pending.drain() {
-        let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"已结束"}}));
+        let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"Expired"}}));
     }
     outcome
 }
@@ -662,10 +679,10 @@ fn activity(msg: &Value) -> Option<Value> {
     let method = msg["method"].as_str()?;
     match method {
         "error" => Some(
-            json!({"phase":if p["willRetry"]==true {"重试中"}else{"发生错误"},"notice":p["error"]["message"]}),
+            json!({"phase":if p["willRetry"]==true {"retrying"}else{"error"},"notice":p["error"]["message"]}),
         ),
         "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
-            Some(json!({"phase":"思考中"}))
+            Some(json!({"phase":"thinking"}))
         }
         "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
             Some(json!({"activity":{"id":p["itemId"],"append":p["delta"]}}))
@@ -691,9 +708,9 @@ fn activity(msg: &Value) -> Option<Value> {
                 "agentMessage" => {
                     return Some(json!({"messageId":item["id"],"snapshot":item["text"].as_str()?}))
                 }
-                "reasoning" => return Some(json!({"phase":if start {"思考中"}else{"生成中"}})),
+                "reasoning" => return Some(json!({"phase":if start {"thinking"}else{"generating"}})),
                 "commandExecution" => (
-                    "命令",
+                    "Command",
                     item["aggregatedOutput"]
                         .as_str()
                         .unwrap_or_default()
@@ -718,14 +735,14 @@ fn activity(msg: &Value) -> Option<Value> {
                     } else {
                         String::new()
                     };
-                    ("文件变更", err_detail)
+                    ("File changes", err_detail)
                 }
                 "webSearch" => (
-                    "网络搜索",
+                    "Web search",
                     item["query"].as_str().unwrap_or_default().to_owned(),
                 ),
                 "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => (
-                    item["tool"].as_str().unwrap_or("工具调用"),
+                    item["tool"].as_str().unwrap_or(""),
                     [
                         "arguments",
                         "result",
@@ -747,7 +764,7 @@ fn activity(msg: &Value) -> Option<Value> {
             Some(json!({"activity":a}))
         }
         "session/update" if u["sessionUpdate"] == "agent_thought_chunk" => {
-            Some(json!({"phase":"思考中"}))
+            Some(json!({"phase":"thinking"}))
         }
         "session/update"
             if matches!(

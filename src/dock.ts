@@ -55,9 +55,7 @@ export type DockTab =
     };
 
 export type TabRegistration = {
-  kind: TabKind;
-  label: string;
-  description: string;
+  kind: Exclude<TabKind, "diff">;
   icon: string;
   scope: TabScope;
   singleton: boolean;
@@ -70,16 +68,12 @@ export type TabRegistration = {
 export const TAB_REGISTRY: readonly TabRegistration[] = [
   {
     kind: "git",
-    label: "Git",
-    description: "查看更改、分支与提交历史",
     icon: "git",
     scope: "project",
     singleton: true,
   },
   {
     kind: "file",
-    label: "打开文件",
-    description: "搜索并只读预览项目文件",
     icon: "file",
     scope: "chat",
     singleton: false,

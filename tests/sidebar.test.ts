@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Chat } from "../src/chat";
+import { en } from "../src/locales/en";
 import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
@@ -172,7 +173,7 @@ test("会话列表时间：1小时内显示相对时间，超过1小时回退到
   const now = new Date("2026-12-22T22:30:00+08:00").getTime();
   const min = 60_000;
 
-  expect(formatSessionTime(now - 20_000, now)).toBe("刚刚");
+  expect(formatSessionTime(now - 20_000, now)).toBe(en.sidebar.justNow);
   expect(formatSessionTime(now - 1 * min, now)).toBe("1m");
   expect(formatSessionTime(now - 59 * min - 59_000, now)).toBe("59m");
   expect(formatSessionTime(now - 60 * min, now)).toBe(

@@ -20,9 +20,9 @@ fn list_dir_sorts_dirs_before_files() {
 fn reject_parent_dir_escape() {
     let dir = tempdir().unwrap();
     let err = read_file(dir.path(), "../secret.txt").unwrap_err();
-    assert!(err.contains("不允许访问项目目录之外的路径"));
+    assert!(err.contains("outside project folder"));
     let err = list_dir(dir.path(), "..").unwrap_err();
-    assert!(err.contains("不允许访问项目目录之外的路径"));
+    assert!(err.contains("outside project folder"));
 }
 
 #[test]
@@ -93,10 +93,10 @@ fn read_image_handles_supported_unsupported_escape_and_size_limit() {
 
     stdfs::write(dir.path().join("note.txt"), "hello").unwrap();
     let err = read_image(dir.path(), "note.txt").unwrap_err();
-    assert!(err.contains("不支持的图片格式"));
+    assert!(err.starts_with("[CREEL_ERR:FS_UNSUPPORTED_IMAGE]"));
 
     let err = read_image(dir.path(), "../outside.png").unwrap_err();
-    assert!(err.contains("不允许访问项目目录之外的路径"));
+    assert!(err.contains("outside project folder"));
 
     stdfs::write(
         dir.path().join("huge.png"),
@@ -116,7 +116,7 @@ fn read_external_handles_absolute_and_rejects_relative() {
 
     // 未在会话工具调用中登记过的外部文件必须被拒绝
     let deny_err = read_file_external(txt_path.to_str().unwrap()).unwrap_err();
-    assert!(deny_err.contains("外部路径"));
+    assert!(deny_err.contains("external paths"));
 
     allow_external_file(txt_path.to_str().unwrap());
     let ok = read_file_external(txt_path.to_str().unwrap()).unwrap();
@@ -132,5 +132,5 @@ fn read_external_handles_absolute_and_rejects_relative() {
     assert_eq!(img["truncated"], false);
 
     let rel_err = read_file_external("relative/path.ts").unwrap_err();
-    assert!(rel_err.contains("绝对路径"));
+    assert!(rel_err.contains("absolute"));
 }

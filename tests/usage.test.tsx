@@ -8,6 +8,7 @@ import {
   toneForRemaining,
   toneForUsed,
 } from "../src/usage";
+import { en } from "../src/locales/en";
 import { UsagePopover } from "../src/UsagePopover";
 
 describe("usage helpers", () => {
@@ -34,14 +35,16 @@ describe("usage helpers", () => {
   test("formats reset countdowns and handles missing timestamps", () => {
     const now = 1_700_000_000_000;
     expect(formatResetIn(undefined, now)).toBeUndefined();
-    expect(formatResetIn(1_700_000_000 - 10, now)).toBe("即将重置");
-    expect(formatResetIn(1_700_000_000 + 12 * 60, now)).toBe("12 分钟后重置");
+    expect(formatResetIn(1_700_000_000 - 10, now)).toBe(en.usage.resetsSoon);
+    expect(formatResetIn(1_700_000_000 + 12 * 60, now)).toBe(
+      en.usage.resetsInMins(12),
+    );
     expect(
       formatResetIn(1_700_000_000 + 3 * 3600 + 38 * 60, now),
-    ).toBe("3 小时 38 分钟后重置");
+    ).toBe(en.usage.resetsInHours(3, 38));
     expect(
       formatResetIn(1_700_000_000 + 5 * 86400 + 13 * 3600, now),
-    ).toBe("5 天 13 小时后重置");
+    ).toBe(en.usage.resetsInDays(5, 13));
   });
 
   test("maps tones for used and remaining percentages", () => {
@@ -128,9 +131,9 @@ describe("UsagePopover rendering", () => {
         onRefresh={() => {}}
       />,
     );
-    expect(html).toContain("上下文窗口");
-    expect(html).toContain("发送消息后显示");
-    expect(html).toContain("暂无可用用量数据");
+    expect(html).toContain(en.usagePopover.contextTitle);
+    expect(html).toContain(en.usagePopover.emptyNew);
+    expect(html).toContain(en.usagePopover.noData);
   });
 
   test("renders history empty hint when session has turns", () => {
@@ -142,7 +145,7 @@ describe("UsagePopover rendering", () => {
         onRefresh={() => {}}
       />,
     );
-    expect(html).toContain("暂无历史记录，续聊后更新");
+    expect(html).toContain(en.usagePopover.emptyHistory);
   });
 
   test("renders context usage and usage groups cleanly", () => {
@@ -177,13 +180,13 @@ describe("UsagePopover rendering", () => {
         onRefresh={() => {}}
       />,
     );
-    expect(html).toContain("已压缩");
+    expect(html).toContain(en.usagePopover.compacted);
     expect(html).toContain("16.7K / 1M tokens");
-    expect(html).toContain("输入");
-    expect(html).toContain("推理");
+    expect(html).toContain(en.usagePopover.input);
+    expect(html).toContain(en.usagePopover.reasoning);
     expect(html).toContain("Gemini Models");
-    expect(html).toContain("5h 限额");
-    expect(html).toContain("剩余 75%");
+    expect(html).toContain("5h limit");
+    expect(html).toContain(en.usagePopover.remainingPct(75));
   });
 
   test("renders error state", () => {
@@ -226,8 +229,8 @@ describe("UsagePopover rendering", () => {
         onRefresh={() => {}}
       />,
     );
-    expect(html).toContain("刷新失败：网络超时");
-    expect(html).toContain("剩余 80%");
-    expect(html).toContain("1 小时后重置");
+    expect(html).toContain(en.usagePopover.refreshFailed("网络超时"));
+    expect(html).toContain(en.usagePopover.remainingPct(80));
+    expect(html).toContain(en.usage.resetsInHours(1, 0));
   });
 });

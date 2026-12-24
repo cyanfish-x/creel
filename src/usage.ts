@@ -1,4 +1,5 @@
 import type { Agent } from "./chat";
+import { en, type Strings } from "./locales/en";
 
 export type UsageBucket = {
   id: string;
@@ -55,20 +56,24 @@ export function contextPercent(usage?: ContextUsage): number | undefined {
   return Math.max(0, Math.min(100, Math.round((usage.usedTokens / usage.windowTokens) * 100)));
 }
 
-export function formatResetIn(resetsAtSecs?: number, nowMs = Date.now()): string | undefined {
+export function formatResetIn(
+  resetsAtSecs?: number,
+  nowMs = Date.now(),
+  strings: Strings = en,
+): string | undefined {
   if (!resetsAtSecs || !Number.isFinite(resetsAtSecs)) return undefined;
   const diffSecs = Math.floor(resetsAtSecs - nowMs / 1000);
-  if (diffSecs <= 0) return "即将重置";
+  if (diffSecs <= 0) return strings.usage.resetsSoon;
   const mins = Math.ceil(diffSecs / 60);
-  if (mins < 60) return `${mins} 分钟后重置`;
+  if (mins < 60) return strings.usage.resetsInMins(mins);
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
   if (hours < 24) {
-    return remMins > 0 ? `${hours} 小时 ${remMins} 分钟后重置` : `${hours} 小时后重置`;
+    return strings.usage.resetsInHours(hours, remMins);
   }
   const days = Math.floor(hours / 24);
   const remHours = hours % 24;
-  return remHours > 0 ? `${days} 天 ${remHours} 小时后重置` : `${days} 天后重置`;
+  return strings.usage.resetsInDays(days, remHours);
 }
 
 export type MeterTone = "ok" | "warn" | "danger";

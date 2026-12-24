@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { useStrings } from "./i18n";
 import { GitPanel } from "./GitPanel";
 import { FileTab } from "./FileTab";
 import { DiffTab } from "./DiffTab";
@@ -61,6 +62,7 @@ export function DockPanel({
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState(false);
+  const s = useStrings();
   const [openFileOpen, setOpenFileOpen] = useState(false);
 
   const tabs = visibleTabs(state, ctx);
@@ -95,7 +97,7 @@ export function DockPanel({
         className={resizing ? "gGrip active" : "gGrip"}
         role="separator"
         aria-orientation="vertical"
-        aria-label="调整右侧栏宽度"
+        aria-label={s.dock.resizeAria}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.preventDefault();
@@ -126,8 +128,8 @@ export function DockPanel({
             <button
               type="button"
               className="dockChatTab"
-              title={`${chatTitle}（返回对话）`}
-              aria-label={`返回对话：${chatTitle}`}
+              title={s.dock.returnToChat(chatTitle)}
+              aria-label={s.dock.returnToChatAria(chatTitle)}
               onClick={onShowChat}
             >
               <Icon name="chat" />
@@ -136,7 +138,7 @@ export function DockPanel({
             <span className="dockTabDivider" aria-hidden="true" />
           </>
         )}
-        <div className="dockTabs" role="tablist" aria-label="右侧栏标签页">
+        <div className="dockTabs" role="tablist" aria-label={s.dock.tabsAria}>
           {tabs.map((tab) => {
             const isActive = tab.id === currentId;
             return (
@@ -149,7 +151,7 @@ export function DockPanel({
                   tab.kind === "file"
                     ? tab.payload.path
                     : tab.kind === "diff"
-                      ? `${tab.payload.path}（差异）`
+                      ? s.dock.diffTitleSuffix(tab.payload.path)
                       : tab.title
                 }
                 onClick={() => setState((prev) => focusTab(prev, ctx, tab.id))}
@@ -174,13 +176,13 @@ export function DockPanel({
                   <span className="dockTabBadge">{gitChangeCount}</span>
                 )}
                 {tab.kind === "diff" && (
-                  <span className="dockTabBadge">差异</span>
+                  <span className="dockTabBadge">{s.dock.diffBadge}</span>
                 )}
                 <button
                   type="button"
                   className="dockTabClose"
-                  title={`关闭 ${tab.title}`}
-                  aria-label={`关闭 ${tab.title}`}
+                  title={s.dock.closeTab(tab.title)}
+                  aria-label={s.dock.closeTab(tab.title)}
                   onClick={(e) => {
                     e.stopPropagation();
                     setState((prev) => closeTab(prev, ctx, tab.id));
@@ -195,8 +197,8 @@ export function DockPanel({
         <button
           type="button"
           className={currentId === null ? "dockAddBtn active" : "dockAddBtn"}
-          title="新建标签页"
-          aria-label="新建标签页"
+          title={s.dock.newTab}
+          aria-label={s.dock.newTab}
           aria-pressed={currentId === null}
           onClick={() => setState((prev) => showNewTab(prev, ctx))}
         >
@@ -248,21 +250,24 @@ export function DockPanel({
 
         {currentId === null && (
           <div className="dockLauncher">
-            <p className="dockLauncherTitle">打开标签页</p>
-            {TAB_REGISTRY.map((entry) => (
-              <button
-                key={entry.kind}
-                type="button"
-                className="dockLauncherItem"
-                onClick={() => launch(entry.kind)}
-              >
-                <Icon name={entry.icon} />
-                <span className="dockLauncherText">
-                  <strong>{entry.label}</strong>
-                  <small>{entry.description}</small>
-                </span>
-              </button>
-            ))}
+            <p className="dockLauncherTitle">{s.dock.openTabTitle}</p>
+            {TAB_REGISTRY.map((entry) => {
+              const meta = s.dock.tabs[entry.kind];
+              return (
+                <button
+                  key={entry.kind}
+                  type="button"
+                  className="dockLauncherItem"
+                  onClick={() => launch(entry.kind)}
+                >
+                  <Icon name={entry.icon} />
+                  <span className="dockLauncherText">
+                    <strong>{meta.label}</strong>
+                    <small>{meta.description}</small>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

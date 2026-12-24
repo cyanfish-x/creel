@@ -77,7 +77,7 @@ fn to_slash(path: &Path) -> String {
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, String> {
-    stdfs::canonicalize(root).map_err(|e| format!("项目目录不可用：{e}"))
+    stdfs::canonicalize(root).map_err(|e| format!("Project folder unavailable: {e}"))
 }
 
 fn resolve_inside(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -85,7 +85,7 @@ fn resolve_inside(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), String> 
     let trimmed = rel.trim().replace('\\', "/");
     let rel_path = Path::new(&trimmed);
     if rel_path.is_absolute() {
-        return Err("路径必须是相对路径".into());
+        return Err("Path must be relative.".into());
     }
     let mut joined = base.clone();
     for comp in rel_path.components() {
@@ -93,11 +93,11 @@ fn resolve_inside(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), String> 
             Component::Normal(part) => joined.push(part),
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err("不允许访问项目目录之外的路径".into());
+                return Err("Access outside project folder is not allowed.".into());
             }
         }
     }
-    let resolved = stdfs::canonicalize(&joined).map_err(|e| format!("路径不存在或无法访问：{e}"))?;
+    let resolved = stdfs::canonicalize(&joined).map_err(|e| format!("Path does not exist or is inaccessible: {e}"))?;
     if !resolved.starts_with(&base) {
         return Err("不允许访问项目目录之外的路径".into());
     }
@@ -107,10 +107,10 @@ fn resolve_inside(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), String> 
 pub fn list_dir(root: &Path, rel: &str) -> Result<Value, String> {
     let (base, target) = resolve_inside(root, rel)?;
     if !target.is_dir() {
-        return Err("目标不是目录".into());
+        return Err("Target is not a directory.".into());
     }
     let mut entries = Vec::new();
-    let reader = stdfs::read_dir(&target).map_err(|e| format!("读取目录失败：{e}"))?;
+    let reader = stdfs::read_dir(&target).map_err(|e| format!("Failed to read directory: {e}"))?;
     for item in reader {
         let Ok(entry) = item else { continue };
         let Ok(meta) = entry.metadata() else { continue };
@@ -165,9 +165,9 @@ fn resolve_absolute(raw: &str) -> Result<PathBuf, String> {
     let normalized = normalize_external_path(raw);
     let path = Path::new(&normalized);
     if !path.is_absolute() {
-        return Err("路径必须是绝对路径".into());
+        return Err("Path must be absolute.".into());
     }
-    stdfs::canonicalize(path).map_err(|e| format!("路径不存在或无法访问：{e}"))
+    stdfs::canonicalize(path).map_err(|e| format!("Path does not exist or is inaccessible: {e}"))
 }
 
 /// 登记会话工具调用中实际出现过的外部文件，收紧项目外只读预览与定位边界。
@@ -187,14 +187,14 @@ pub(crate) fn allow_external_file(raw: &str) {
 fn resolve_allowed_external(raw: &str) -> Result<PathBuf, String> {
     let target = resolve_absolute(raw)?;
     if !external_allowlist().lock().unwrap().contains(&target) {
-        return Err("不允许访问未在会话工具调用中出现的外部路径".into());
+        return Err("Access to external paths not seen in session tool calls is not allowed.".into());
     }
     Ok(target)
 }
 
 pub fn read_file_external(raw: &str) -> Result<Value, String> {
     if raw.trim().is_empty() {
-        return Err("文件路径不能为空".into());
+        return Err("File path cannot be empty.".into());
     }
     let target = resolve_allowed_external(raw)?;
     let display = clean_display_path(&target);
@@ -203,7 +203,7 @@ pub fn read_file_external(raw: &str) -> Result<Value, String> {
 
 pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
     if rel.trim().is_empty() {
-        return Err("文件路径不能为空".into());
+        return Err("File path cannot be empty.".into());
     }
     let (base, target) = resolve_inside(root, rel)?;
     let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
@@ -211,9 +211,9 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
 }
 
 fn read_file_at(target: &Path, rel_out: &str) -> Result<Value, String> {
-    let meta = stdfs::metadata(target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    let meta = stdfs::metadata(target).map_err(|e| format!("Failed to read file metadata: {e}"))?;
     if !meta.is_file() {
-        return Err("目标不是文件".into());
+        return Err("Target is not a file.".into());
     }
     let size = meta.len();
     let abs_out = clean_display_path(target);
@@ -227,7 +227,7 @@ fn read_file_at(target: &Path, rel_out: &str) -> Result<Value, String> {
             "truncated": true,
         }));
     }
-    let bytes = stdfs::read(target).map_err(|e| format!("读取文件失败：{e}"))?;
+    let bytes = stdfs::read(target).map_err(|e| format!("Failed to read file: {e}"))?;
     let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
     if bytes[..sniff_len].contains(&0) {
         return Ok(json!({
@@ -299,7 +299,7 @@ pub(crate) fn encode_base64(input: &[u8]) -> String {
 
 pub fn read_image_external(raw: &str) -> Result<Value, String> {
     if raw.trim().is_empty() {
-        return Err("文件路径不能为空".into());
+        return Err("File path cannot be empty.".into());
     }
     let target = resolve_allowed_external(raw)?;
     let display = clean_display_path(&target);
@@ -308,7 +308,7 @@ pub fn read_image_external(raw: &str) -> Result<Value, String> {
 
 pub fn read_image(root: &Path, rel: &str) -> Result<Value, String> {
     if rel.trim().is_empty() {
-        return Err("文件路径不能为空".into());
+        return Err("File path cannot be empty.".into());
     }
     let (base, target) = resolve_inside(root, rel)?;
     let rel_out = target.strip_prefix(&base).map(to_slash).unwrap_or_default();
@@ -316,11 +316,11 @@ pub fn read_image(root: &Path, rel: &str) -> Result<Value, String> {
 }
 
 fn read_image_at(target: &Path, rel_out: &str) -> Result<Value, String> {
-    let meta = stdfs::metadata(target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    let meta = stdfs::metadata(target).map_err(|e| format!("Failed to read file metadata: {e}"))?;
     if !meta.is_file() {
-        return Err("目标不是文件".into());
+        return Err("Target is not a file.".into());
     }
-    let mime = image_mime(target).ok_or("不支持的图片格式")?;
+    let mime = image_mime(target).ok_or("[CREEL_ERR:FS_UNSUPPORTED_IMAGE] Unsupported image format.")?;
     let size = meta.len();
     let abs_out = clean_display_path(target);
     if size > MAX_IMAGE_BYTES {
@@ -333,7 +333,7 @@ fn read_image_at(target: &Path, rel_out: &str) -> Result<Value, String> {
             "truncated": true,
         }));
     }
-    let bytes = stdfs::read(target).map_err(|e| format!("读取图片失败：{e}"))?;
+    let bytes = stdfs::read(target).map_err(|e| format!("Failed to read image: {e}"))?;
     let encoded = encode_base64(&bytes);
     Ok(json!({
         "path": rel_out,
@@ -434,14 +434,14 @@ fn reveal_at(target: &Path) -> Result<Value, String> {
         std::process::Command::new("explorer")
             .arg(format!("/select,{display}"))
             .spawn()
-            .map_err(|e| format!("打开资源管理器失败：{e}"))?;
+            .map_err(|e| format!("Failed to open File Explorer: {e}"))?;
     }
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
             .args(["-R", &display])
             .spawn()
-            .map_err(|e| format!("打开访达失败：{e}"))?;
+            .map_err(|e| format!("Failed to open Finder: {e}"))?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -449,7 +449,7 @@ fn reveal_at(target: &Path) -> Result<Value, String> {
         std::process::Command::new("xdg-open")
             .arg(parent)
             .spawn()
-            .map_err(|e| format!("打开文件管理器失败：{e}"))?;
+            .map_err(|e| format!("Failed to open file manager: {e}"))?;
     }
     Ok(json!({ "ok": true }))
 }
@@ -471,7 +471,7 @@ pub async fn fs(state: State<'_, Shared>, project: usize, request: Request) -> R
         .unwrap()
         .folders
         .get(project)
-        .ok_or("项目不存在")?
+        .ok_or("Project not found")?
         .clone();
     tokio::task::spawn_blocking(move || match request {
         Request::ListDir { path } => list_dir(&root, &path),
@@ -501,7 +501,7 @@ pub async fn fs(state: State<'_, Shared>, project: usize, request: Request) -> R
         }
     })
     .await
-    .map_err(|e| format!("文件操作失败：{e}"))?
+    .map_err(|e| format!("File operation failed: {e}"))?
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ import {
   isSvgFile,
   resolveRelativePath,
 } from "../src/fs";
+import { en } from "../src/locales/en";
 import { MarkdownPreview } from "../src/MarkdownPreview";
 
 test("文件类型判定准确区分 Markdown、SVG 和位图图片", () => {
@@ -89,12 +90,12 @@ test("MarkdownPreview 渲染 GFM 语法与安全 HTML（如居中标题/logo/锚
   expect(html).toContain('<h1 align="center">Creel</h1>');
   expect(html).toContain('<p align="center">');
   expect(html).toContain("Creel");
-  expect(html).toContain("README.en.md（点击预览）");
+  expect(html).toContain(en.markdown.clickToPreview("README.en.md"));
   expect(html).toContain("#快速开始");
   expect(html).toContain("<table>");
   expect(html).toContain("text-align:right");
   expect(html).toContain('class="fileRefLink"');
-  expect(html).toContain("guide.md（点击预览）");
+  expect(html).toContain(en.markdown.clickToPreview("guide.md"));
   expect(html).toContain("本地图");
   expect(html).toContain("外链图");
   expect(html).not.toMatch(/<script|onerror|<img|<a /);

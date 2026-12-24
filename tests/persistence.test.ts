@@ -136,12 +136,14 @@ describe("persistence helpers", () => {
       JSON.stringify({ defaultPermissions: { codex: "on-request", agy: "turbo" } }),
     );
     expect(loadSettings(storage)).toEqual({
+      locale: "auto",
       defaultPermissions: { codex: "on-request", agy: "turbo" },
       defaultModels: {},
     });
 
     saveSettings(
       {
+        locale: "en",
         defaultPermissions: { codex: "read-only", agy: "ask" },
         defaultModels: {
           codex: { model: "gpt-6.2-sol", effort: "medium" },
@@ -151,6 +153,7 @@ describe("persistence helpers", () => {
       storage,
     );
     expect(loadSettings(storage)).toEqual({
+      locale: "en",
       defaultPermissions: { codex: "read-only", agy: "ask" },
       defaultModels: {
         codex: { model: "gpt-6.2-sol", effort: "medium" },

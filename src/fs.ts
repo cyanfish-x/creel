@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { makeCodedError } from "./errors";
 
 export type DirEntry = {
   name: string;
@@ -43,7 +44,12 @@ export type FsOp =
   | { op: "reveal"; path: string; external?: boolean };
 
 async function callFs<T>(project: number, request: FsOp): Promise<T> {
-  if (!isTauri()) throw new Error("请在 Creel 桌面端浏览文件");
+  if (!isTauri()) {
+    throw makeCodedError(
+      "DESKTOP_ONLY",
+      "This action is only available in the desktop app.",
+    );
+  }
   return invoke<T>("fs", { project, request });
 }
 

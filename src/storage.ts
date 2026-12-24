@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { en, type Strings } from "./locales/en";
 
 export type StorageStats = {
   dir: string;
@@ -21,40 +22,40 @@ export type CleanupResult = {
 
 export const UNLIMITED_VALUE = "unlimited";
 
-export const MAX_TOTAL_BYTES_OPTIONS: {
+export function getMaxTotalBytesOptions(strings: Strings = en): {
   value: string;
   label: string;
   bytes: number | null;
-}[] = [
-  { value: String(200 * 1024 * 1024), label: "200 MB", bytes: 200 * 1024 * 1024 },
-  {
-    value: String(500 * 1024 * 1024),
-    label: "500 MB（默认）",
-    bytes: 500 * 1024 * 1024,
-  },
-  {
-    value: String(1024 * 1024 * 1024),
-    label: "1 GB",
-    bytes: 1024 * 1024 * 1024,
-  },
-  {
-    value: String(2 * 1024 * 1024 * 1024),
-    label: "2 GB",
-    bytes: 2 * 1024 * 1024 * 1024,
-  },
-  { value: UNLIMITED_VALUE, label: "不限制", bytes: null },
-];
+}[] {
+  return [
+    { value: String(200 * 1024 * 1024), label: "200 MB", bytes: 200 * 1024 * 1024 },
+    {
+      value: String(500 * 1024 * 1024),
+      label: strings.storageUi.mb500Default,
+      bytes: 500 * 1024 * 1024,
+    },
+    { value: String(1024 * 1024 * 1024), label: "1 GB", bytes: 1024 * 1024 * 1024 },
+    {
+      value: String(2 * 1024 * 1024 * 1024),
+      label: "2 GB",
+      bytes: 2 * 1024 * 1024 * 1024,
+    },
+    { value: UNLIMITED_VALUE, label: strings.storageUi.unlimited, bytes: null },
+  ];
+}
 
-export const MAX_AGE_DAYS_OPTIONS: {
+export function getMaxAgeDaysOptions(strings: Strings = en): {
   value: string;
   label: string;
   days: number | null;
-}[] = [
-  { value: "7", label: "7 天", days: 7 },
-  { value: "30", label: "30 天（默认）", days: 30 },
-  { value: "90", label: "90 天", days: 90 },
-  { value: UNLIMITED_VALUE, label: "不限制", days: null },
-];
+}[] {
+  return [
+    { value: "7", label: strings.storageUi.daysOption(7), days: 7 },
+    { value: "30", label: strings.storageUi.days30Default, days: 30 },
+    { value: "90", label: strings.storageUi.daysOption(90), days: 90 },
+    { value: UNLIMITED_VALUE, label: strings.storageUi.unlimited, days: null },
+  ];
+}
 
 export function limitToSelectValue(limit: number | null | undefined): string {
   return limit == null ? UNLIMITED_VALUE : String(limit);
@@ -77,25 +78,33 @@ export function formatBytes(bytes: number): string {
   return `${gb >= 10 ? Math.round(gb) : gb.toFixed(1)} GB`;
 }
 
-export function formatStorageSummary(stats: StorageStats): string {
-  const base = `${formatBytes(stats.totalBytes)} · ${stats.fileCount} 张图片`;
-  if (stats.orphanCount > 0) {
-    return `${base}（含 ${stats.orphanCount} 个可清理临时/过期文件，${formatBytes(stats.orphanBytes)}）`;
-  }
-  return base;
+export function formatStorageSummary(
+  stats: StorageStats,
+  strings: Strings = en,
+): string {
+  return strings.storageUi.summary(
+    formatBytes(stats.totalBytes),
+    stats.fileCount,
+    stats.orphanCount,
+    formatBytes(stats.orphanBytes),
+  );
 }
 
 export function formatCleanupFeedback(
   result: CleanupResult,
   mode: CleanupMode,
+  strings: Strings = en,
 ): string {
   if (result.removedFiles === 0) {
     return mode === "all"
-      ? "当前没有可清空的图片文件"
-      : "没有发现可清理的过期或临时图片";
+      ? strings.storageUi.cleanupEmptyAll
+      : strings.storageUi.cleanupEmptyExpired;
   }
-  const verb = mode === "all" ? "已清空" : "已清理";
-  return `${verb} ${result.removedFiles} 个文件，释放 ${formatBytes(result.freedBytes)}`;
+  return strings.storageUi.cleanupDone(
+    mode,
+    result.removedFiles,
+    formatBytes(result.freedBytes),
+  );
 }
 
 export async function getStorageStats(): Promise<StorageStats> {
@@ -112,8 +121,12 @@ export async function updateStoragePolicy(
   });
 }
 
-export async function pickAttachmentsDir(): Promise<StorageStats | null> {
-  return invoke<StorageStats | null>("pick_attachments_dir");
+export async function pickAttachmentsDir(
+  strings: Strings = en,
+): Promise<StorageStats | null> {
+  return invoke<StorageStats | null>("pick_attachments_dir", {
+    title: strings.dialogs.pickAttachmentsDir,
+  });
 }
 
 export async function resetAttachmentsDir(): Promise<StorageStats> {

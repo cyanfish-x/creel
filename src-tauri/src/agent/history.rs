@@ -11,7 +11,7 @@ async fn request_with_updates(
     let id = req["id"].clone();
     write(input, req).await?;
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-        let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI 返回无效 JSON")?;
+        let msg: Value = serde_json::from_str(&line).map_err(|_| "CLI returned invalid JSON")?;
         if let Some(method) = msg["method"].as_str() {
             if msg.get("id").is_some() {
                 write(input, deny(&msg)).await?;
@@ -26,11 +26,11 @@ async fn request_with_updates(
             }
             return Err(msg["error"]["message"]
                 .as_str()
-                .unwrap_or("读取原生会话失败")
+                .unwrap_or("Failed to load native session")
                 .into());
         }
     }
-    Err("读取会话时 CLI 已断开".into())
+    Err("CLI disconnected while loading session".into())
 }
 
 /// 将 RFC 3339 / ISO-8601 UTC 时间字符串解析为 Unix 毫秒。
@@ -87,7 +87,7 @@ fn non_empty(v: &Value) -> Option<&str> {
 fn single_line_title(raw: &str) -> String {
     let line = raw.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     if line.is_empty() {
-        return "未命名对话".into();
+        return String::new();
     }
     let mut chars = line.chars();
     let short: String = chars.by_ref().take(80).collect();
@@ -104,7 +104,7 @@ fn codex_summary(item: &Value) -> Option<Value> {
     let title = non_empty(&item["name"])
         .or_else(|| non_empty(&item["preview"]))
         .map(single_line_title)
-        .unwrap_or_else(|| "未命名对话".into());
+        .unwrap_or_default();
     let ts = item["recencyAt"]
         .as_i64()
         .or_else(|| item["updatedAt"].as_i64())
@@ -242,7 +242,7 @@ pub(super) fn parse_agy_list_with_source(result: &Value, app_data_dir: &str) -> 
         };
         let title = non_empty(&item["title"])
             .map(single_line_title)
-            .unwrap_or_else(|| "未命名对话".into());
+            .unwrap_or_default();
         let updated_at = non_empty(&item["updatedAt"]).and_then(parse_iso_ms).unwrap_or(0);
         out.push(json!({
             "agent": "agy",
@@ -375,10 +375,10 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
             continue;
         }
         let outcome = match t["status"].as_str() {
-            Some("completed") => "已完成",
-            Some("interrupted") => "已停止",
-            Some("failed") => "失败",
-            _ => "已完成",
+            Some("completed") => "completed",
+            Some("interrupted") => "stopped",
+            Some("failed") => "failed",
+            _ => "completed",
         };
         let notice = t["error"]["message"].as_str().unwrap_or_default();
         let started = t["startedAt"].as_i64().map(|s| s.saturating_mul(1000));
@@ -436,7 +436,7 @@ impl AgyReplay {
             "question": std::mem::take(&mut self.current_question),
             "reply": reply,
             "notice": "",
-            "outcome": "已完成",
+            "outcome": "completed",
             "blocks": std::mem::take(&mut self.current_blocks),
         }));
         self.current_has_output = false;
@@ -546,7 +546,7 @@ async fn list_agy_dir(
     };
     let outcome = timeout(Duration::from_secs(20), query)
         .await
-        .map_err(|_| "读取会话列表超时")?;
+        .map_err(|_| "Timed out loading session list")?;
     let _ = child.kill().await;
     outcome
 }
@@ -570,7 +570,7 @@ pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<V
             }
         }
         if batches.is_empty() {
-            return Err(first_err.unwrap_or_else(|| "读取会话列表失败".into()));
+            return Err(first_err.unwrap_or_else(|| "Failed to load session list".into()));
         }
         return Ok(merge_agy_lists(batches));
     }
@@ -591,7 +591,7 @@ pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<V
     };
     let outcome = timeout(Duration::from_secs(20), query)
         .await
-        .map_err(|_| "读取会话列表超时")?;
+        .map_err(|_| "Timed out loading session list")?;
     let _ = child.kill().await;
     outcome
 }

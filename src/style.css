@@ -53,6 +53,8 @@ dialog::backdrop {
   --muted: #68747e;
   --active: #dfeeea;
   --accent: #087969;
+  --btn-primary-bg: #087969;
+  --btn-primary-hover: #076453;
   --ink: #242a30;
   --scroll-thumb: #9aa7b259;
   --scroll-thumb-hover: #68747e99;
@@ -261,6 +263,8 @@ dialog::backdrop {
   --muted: #a0aab7;
   --active: #1c3937;
   --accent: #67d7bf;
+  --btn-primary-bg: #116d60;
+  --btn-primary-hover: #138171;
   --ink: #e0e5eb;
   --scroll-thumb: #a0aab740;
   --scroll-thumb-hover: #a0aab780;
@@ -683,12 +687,13 @@ strong {
   font-size: 12px;
 }
 .cliInlineActions button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--btn-primary-bg, #087969);
+  background: var(--btn-primary-bg, #087969);
   color: #fff;
 }
-.dark .cliInlineActions button.primary {
-  color: #10201d;
+.cliInlineActions button.primary:hover:not(:disabled) {
+  border-color: var(--btn-primary-hover, #076453);
+  background: var(--btn-primary-hover, #076453);
 }
 .cliInlineActions button:disabled {
   opacity: 0.65;

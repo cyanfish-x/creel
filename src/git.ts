@@ -1,4 +1,5 @@
 import {invoke,isTauri} from "@tauri-apps/api/core";
+import { makeCodedError } from "./errors";
 
 export type Change={path:string;original:string|null;index:string;work:string;conflict:boolean;submodule:boolean};
 export type Status={root:string;branch:string;oid:string;upstream:string;ahead:number;behind:number;version:string;files:Change[]};
@@ -9,7 +10,7 @@ export type RevisionFile={path:string;add:string;del:string};
 export type Operation="status"|"branches"|"history"|"files"|"diff"|"message"|"stage"|"unstage"|"previewDiscard"|"discard"|"commit"|"amend"|"undo"|"push"|"pull"|"publish"|"fetch"|"sync"|"create"|"switch"|"delete"|"checkout";
 export type Params={version?:string;path?:string;staged?:boolean;hash?:string;message?:string;name?:string;remote?:string;limit?:number;proof?:string};
 export async function git<T>(project:number,op:Operation,params:Params={}){
- if(!isTauri())throw new Error("请在 Creel 桌面端使用 Git");
+ if(!isTauri())throw makeCodedError("DESKTOP_ONLY","This action is only available in the desktop app.");
  return invoke<T>("git",{project,request:{op,...params}});
 }
 export function groups(s:Status){

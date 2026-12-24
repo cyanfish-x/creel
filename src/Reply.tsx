@@ -26,7 +26,18 @@ import {
   resolveInlineFileRef,
   splitMentions,
 } from "./fileRef";
+import { formatError } from "./errors";
 import { Icon } from "./Icon";
+import { useStrings } from "./i18n";
+import type {
+  ActivityKindKey,
+  ActivityStatusKey,
+  ApprovalOptionKind,
+  ApprovalOutcomeKey,
+  ApprovalTitleKey,
+  ChatPhaseKey,
+  TurnOutcomeKey,
+} from "./locales/en";
 
 type OpenFileFn = (path: string, line?: number) => void;
 export type OpenDiffFn = (input: {
@@ -45,6 +56,7 @@ function renderMentions(
   children: ReactNode,
   projectPath?: string,
   onOpenFile?: OpenFileFn,
+  clickToPreview?: (path: string) => string,
 ): ReactNode {
   if (!onOpenFile) return children;
   return Children.map(children, (child) => {
@@ -56,12 +68,13 @@ function renderMentions(
       const label = part.ref.line
         ? `${baseName(part.ref.path)}:${part.ref.line}`
         : baseName(part.ref.path);
+      const fullPath = `${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`;
       return (
         <button
           key={i}
           type="button"
           className="mentionPill"
-          title={`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}（点击预览）`}
+          title={clickToPreview ? clickToPreview(fullPath) : fullPath}
           onClick={() => onOpenFile(part.ref.path, part.ref.line)}
         >
           <Icon name="file" />
@@ -84,6 +97,7 @@ function InlineCode({
   onOpenFile?: OpenFileFn;
 }) {
   const inPre = useContext(InPreContext);
+  const s = useStrings();
   if (
     !inPre &&
     !className &&
@@ -93,11 +107,12 @@ function InlineCode({
   ) {
     const ref = resolveInlineFileRef(children, projectPath, { strict: true });
     if (ref) {
+      const fullPath = `${ref.path}${ref.line ? `:${ref.line}` : ""}`;
       return (
         <button
           type="button"
           className="inlineFileCode"
-          title={`${ref.path}${ref.line ? `:${ref.line}` : ""}（点击预览）`}
+          title={s.markdown.clickToPreview(fullPath)}
           onClick={() => onOpenFile(ref.path, ref.line)}
         >
           {children}
@@ -117,6 +132,7 @@ export const TextBlock = memo(function TextBlock({
   projectPath?: string;
   onOpenFile?: OpenFileFn;
 }) {
+  const s = useStrings();
   const components = useMemo<Components>(
     () => ({
       img: ({ alt }) => <span>{alt}</span>,
@@ -126,11 +142,12 @@ export const TextBlock = memo(function TextBlock({
             strict: false,
           });
           if (ref) {
+            const fullPath = `${ref.path}${ref.line ? `:${ref.line}` : ""}`;
             return (
               <button
                 type="button"
                 className="fileRefLink"
-                title={`${ref.path}${ref.line ? `:${ref.line}` : ""}（点击预览）`}
+                title={s.markdown.clickToPreview(fullPath)}
                 onClick={() => onOpenFile(ref.path, ref.line)}
               >
                 {children}
@@ -155,30 +172,73 @@ export const TextBlock = memo(function TextBlock({
         </InlineCode>
       ),
       p: ({ children }) => (
-        <p>{renderMentions(children, projectPath, onOpenFile)}</p>
+        <p>
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
+        </p>
       ),
       li: ({ children }) => (
-        <li>{renderMentions(children, projectPath, onOpenFile)}</li>
+        <li>
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
+        </li>
       ),
       td: ({ children, style }) => (
         <td style={style}>
-          {renderMentions(children, projectPath, onOpenFile)}
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
         </td>
       ),
       th: ({ children, style }) => (
         <th style={style}>
-          {renderMentions(children, projectPath, onOpenFile)}
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
         </th>
       ),
       strong: ({ children }) => (
-        <strong>{renderMentions(children, projectPath, onOpenFile)}</strong>
+        <strong>
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
+        </strong>
       ),
       em: ({ children }) => (
-        <em>{renderMentions(children, projectPath, onOpenFile)}</em>
+        <em>
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
+        </em>
       ),
       blockquote: ({ children }) => (
         <blockquote>
-          {renderMentions(children, projectPath, onOpenFile)}
+          {renderMentions(
+            children,
+            projectPath,
+            onOpenFile,
+            s.markdown.clickToPreview,
+          )}
         </blockquote>
       ),
       table: ({ children }) => (
@@ -187,7 +247,7 @@ export const TextBlock = memo(function TextBlock({
         </div>
       ),
     }),
-    [projectPath, onOpenFile],
+    [projectPath, onOpenFile, s],
   );
   return (
     <Markdown remarkPlugins={[gfm]} skipHtml components={components}>
@@ -242,30 +302,22 @@ export function pieces(text: string) {
   parts.push(tail);
   return parts;
 }
-const states: Record<string, string> = {
-  pending: "等待中",
-  in_progress: "执行中",
-  completed: "已完成",
-  failed: "失败",
-  declined: "已拒绝",
-  stopped: "已停止",
-  unknown: "未确认",
-};
-function elapsed(ms: number) {
-  if (ms < 1000) return "不足 1 秒";
+function elapsed(ms: number, s: ReturnType<typeof useStrings>) {
+  if (ms < 1000) return s.reply.underOneSec;
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return seconds >= 60
-    ? Math.floor(seconds / 60) + " 分 " + (seconds % 60) + " 秒"
-    : seconds + " 秒";
+    ? s.reply.durationMinSec(Math.floor(seconds / 60), seconds % 60)
+    : s.reply.durationSec(seconds);
 }
 function Clock({ start, end }: { start: number; end?: number }) {
+  const s = useStrings();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (end != null) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [end]);
-  return <span>{elapsed((end ?? now) - start)}</span>;
+  return <span>{elapsed((end ?? now) - start, s)}</span>;
 }
 const FILE_OP_KINDS = new Set(["read", "edit", "fileChange", "delete", "move"]);
 
@@ -273,19 +325,27 @@ function groupKind(kind?: string): string | undefined {
   return kind === "fileChange" ? "edit" : kind;
 }
 
-function fileOpVerb(kind?: string, active?: boolean): string {
+function fileOpVerb(
+  kind: string | undefined,
+  active: boolean,
+  s: ReturnType<typeof useStrings>,
+): string {
   switch (kind) {
     case "read":
-      return active ? "正在读取" : "已读取";
+      return active ? s.reply.fileVerbs.readActive : s.reply.fileVerbs.readDone;
     case "edit":
     case "fileChange":
-      return active ? "正在编辑" : "已编辑";
+      return active ? s.reply.fileVerbs.editActive : s.reply.fileVerbs.editDone;
     case "delete":
-      return active ? "正在删除" : "已删除";
+      return active
+        ? s.reply.fileVerbs.deleteActive
+        : s.reply.fileVerbs.deleteDone;
     case "move":
-      return active ? "正在移动" : "已移动";
+      return active ? s.reply.fileVerbs.moveActive : s.reply.fileVerbs.moveDone;
     default:
-      return active ? "正在处理" : "已编辑";
+      return active
+        ? s.reply.fileVerbs.otherActive
+        : s.reply.fileVerbs.otherDone;
   }
 }
 
@@ -341,12 +401,13 @@ const FileOperation = memo(function FileOperation({
   onOpenFile?: OpenFileFn;
   onOpenDiff?: OpenDiffFn;
 }) {
+  const s = useStrings();
   const isRunning = running(item);
   const isFailed = item.status === "failed" || item.status === "declined";
-  const verb = fileOpVerb(item.kind, isRunning);
+  const verb = fileOpVerb(item.kind, isRunning, s);
   const statusLabel =
     item.status && item.status !== "completed"
-      ? (states[item.status] ?? item.status)
+      ? (s.activityStatuses[item.status as ActivityStatusKey] ?? item.status)
       : "";
 
   return (
@@ -374,7 +435,9 @@ const FileOperation = memo(function FileOperation({
               <button
                 type="button"
                 className="fileOpFile"
-                title={`${displayPath}${file.line ? `:${file.line}` : ""}（点击打开最新文件）`}
+                title={s.reply.clickOpenLatest(
+                  `${displayPath}${file.line ? `:${file.line}` : ""}`,
+                )}
                 onClick={() => onOpenFile?.(targetPath, file.line)}
               >
                 <Icon name="file" />
@@ -390,8 +453,12 @@ const FileOperation = memo(function FileOperation({
               <button
                 type="button"
                 className="fileOpDiff"
-                title="查看差异"
-                aria-label={`查看 ${displayName} 差异（+${file.additions ?? 0} -${file.deletions ?? 0}）`}
+                title={s.reply.viewDiff}
+                aria-label={s.reply.viewDiffAria(
+                  displayName,
+                  file.additions ?? 0,
+                  file.deletions ?? 0,
+                )}
                 onClick={() =>
                   onOpenDiff?.({
                     key: `${item.id ?? fallbackKey}:${idx}:${file.path}`,
@@ -408,7 +475,7 @@ const FileOperation = memo(function FileOperation({
                 <span className="fileOpDel">-{file.deletions ?? 0}</span>
               </button>
             ) : hasCounts ? (
-              <span className="fileOpDiff static" aria-label="增删行数">
+              <span className="fileOpDiff static" aria-label={s.reply.lineCountsAria}>
                 <span className="fileOpAdd">+{file.additions ?? 0}</span>
                 <span className="fileOpDel">-{file.deletions ?? 0}</span>
               </span>
@@ -426,7 +493,7 @@ const FileOperation = memo(function FileOperation({
         <details className="fileOpErr">
           <summary className="error">
             <Icon name="alert" />
-            <span>查看错误详情</span>
+            <span>{s.reply.viewErrorDetails}</span>
             <Icon name="right" />
           </summary>
           <pre>{item.detail}</pre>
@@ -449,6 +516,7 @@ const Operation = memo(function Operation({
   onOpenFile?: OpenFileFn;
   onOpenDiff?: OpenDiffFn;
 }) {
+  const s = useStrings();
   const files = resolveActivityFiles(item, projectPath);
   if (files.length > 0) {
     return (
@@ -462,24 +530,39 @@ const Operation = memo(function Operation({
       />
     );
   }
+  const knownKind = item.kind as ActivityKindKey | undefined;
+  const label =
+    knownKind &&
+    (knownKind === "commandExecution" ||
+      knownKind === "fileChange" ||
+      knownKind === "webSearch" ||
+      knownKind === "approval_denied")
+      ? s.activityKinds[knownKind]
+      : item.label || s.activityKinds.toolCall;
+  const statusText = item.status
+    ? (s.activityStatuses[item.status as ActivityStatusKey] ?? item.status)
+    : "";
+  const detailText = item.truncated
+    ? [s.chat.truncatedTail, item.detail].filter(Boolean).join("\n")
+    : item.detail;
   return (
     <details>
       <summary className={item.status === "failed" ? "error" : ""}>
         <Icon name={activityIcon(item.kind)} />
-        <span className="clip" title={item.label}>
-          {item.label || "工具调用"}
+        <span className="clip" title={label}>
+          {label}
         </span>
-        <span>{states[item.status ?? ""] ?? item.status}</span>
+        <span>{statusText}</span>
         {item.duration != null ? (
-          <span>{elapsed(item.duration)}</span>
+          <span>{elapsed(item.duration, s)}</span>
         ) : running(item) && item.start != null ? (
           <Clock start={item.start} />
         ) : null}
-        {item.exit != null && <span>退出码 {item.exit}</span>}
+        {item.exit != null && <span>{s.reply.exitCode(item.exit)}</span>}
         <Icon name="right" />
       </summary>
-      {(item.command || item.detail) && (
-        <pre>{[item.command, item.detail].filter(Boolean).join("\n")}</pre>
+      {(item.command || detailText) && (
+        <pre>{[item.command, detailText].filter(Boolean).join("\n")}</pre>
       )}
     </details>
   );
@@ -491,48 +574,80 @@ const ApprovalCard = memo(function ApprovalCard({
   approval: Approval;
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
 }) {
+  const s = useStrings();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const resolved = !!approval.outcome;
   const disabled = resolved || submitting || !onApprove;
+  const titleKey = approval.titleKey as ApprovalTitleKey | undefined;
+  const displayTitle =
+    titleKey && Object.prototype.hasOwnProperty.call(s.approvalTitles, titleKey)
+      ? s.approvalTitles[titleKey]
+      : approval.title;
+  const selectedKind = approval.selectedKind as ApprovalOptionKind | undefined;
+  const outcomeKey = approval.outcome as ApprovalOutcomeKey | undefined;
+  const badgeText =
+    selectedKind &&
+    Object.prototype.hasOwnProperty.call(s.approvalOptions, selectedKind)
+      ? s.approvalOptions[selectedKind]
+      : outcomeKey &&
+          Object.prototype.hasOwnProperty.call(s.approvalOutcomes, outcomeKey)
+        ? s.approvalOutcomes[outcomeKey]
+        : (approval.selectedLabel ?? approval.outcome);
+  const detailLines = [
+    approval.detail,
+    approval.grantRoot ? s.approval.grantRoot(approval.grantRoot) : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   return (
     <div className={resolved ? "approval resolved" : "approval"}>
       <div className="approval-head">
-        <strong>{approval.title}</strong>
+        <strong>{displayTitle}</strong>
         {resolved && (
           <span className={`approval-badge ${approval.outcome}`}>
-            {approval.selectedLabel ?? approval.outcome}
+            {badgeText}
           </span>
         )}
       </div>
-      {approval.detail && (
+      {detailLines && (
         <pre className="approval-detail">
-          <code>{approval.detail}</code>
+          <code>{detailLines}</code>
         </pre>
       )}
       {error && <div className="error approval-error">{error}</div>}
       {!resolved && (
         <div className="approval-actions">
-          {approval.options.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={opt.tone === "allow" ? "yes" : ""}
-              disabled={disabled}
-              onClick={() => {
-                setError("");
-                setSubmitting(true);
-                Promise.resolve(onApprove?.(approval.id, opt.id)).catch(
-                  (err) => {
-                    setSubmitting(false);
-                    setError(`提交审批失败：${String(err)}`);
-                  },
-                );
-              }}
-            >
-              {opt.label}
-            </button>
-          ))}
+          {approval.options.map((opt) => {
+            const optKind = opt.kind as ApprovalOptionKind | undefined;
+            const optLabel =
+              optKind &&
+              Object.prototype.hasOwnProperty.call(s.approvalOptions, optKind)
+                ? s.approvalOptions[optKind]
+                : opt.label;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                className={opt.tone === "allow" ? "yes" : ""}
+                disabled={disabled}
+                onClick={() => {
+                  setError("");
+                  setSubmitting(true);
+                  Promise.resolve(onApprove?.(approval.id, opt.id)).catch(
+                    (err) => {
+                      setSubmitting(false);
+                      setError(
+                        s.approval.submitFailed(formatError(err, s.errors)),
+                      );
+                    },
+                  );
+                }}
+              >
+                {optLabel}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -645,14 +760,15 @@ export const Reply = memo(function Reply({
   onOpenFile?: OpenFileFn;
   onOpenDiff?: OpenDiffFn;
 }) {
+  const s = useStrings();
   const groups = timeline(turn.blocks ?? [turn.reply]);
   const [copied, setCopied] = useState("");
   async function copy() {
     try {
       await navigator.clipboard.writeText(turn.reply);
-      setCopied("已复制");
+      setCopied(s.common.copied);
     } catch {
-      setCopied("复制失败");
+      setCopied(s.common.copyFailed);
     }
     setTimeout(() => setCopied(""), 1600);
   }
@@ -696,20 +812,22 @@ export const Reply = memo(function Reply({
             <details key={i} className="group">
               <summary>
                 <Icon name={activityIcon(gk)} />
-                {g.length} 项
-                {(
-                  {
-                    commandExecution: "命令",
-                    read: "读取",
-                    search: "搜索",
-                    edit: "编辑",
-                  } as Record<string, string>
-                )[gk!] ??
-                  g[0].label ??
-                  "操作"}
-                {count > 0 && <span>{count} 项进行中</span>}
+                {s.reply.groupCount(
+                  g.length,
+                  (
+                    {
+                      commandExecution: s.reply.groupNouns.commandExecution,
+                      read: s.reply.groupNouns.read,
+                      search: s.reply.groupNouns.search,
+                      edit: s.reply.groupNouns.edit,
+                    } as Record<string, string>
+                  )[gk!] ??
+                    g[0].label ??
+                    s.reply.groupNouns.other,
+                )}
+                {count > 0 && <span>{s.reply.groupRunning(count)}</span>}
                 {failed > 0 && (
-                  <span className="error">{failed} 项失败或拒绝</span>
+                  <span className="error">{s.reply.groupFailed(failed)}</span>
                 )}
                 <Icon name="right" />
               </summary>
@@ -729,13 +847,29 @@ export const Reply = memo(function Reply({
       </div>
       {turn.started != null && (
         <small className={"progress " + (status ? "live" : "")}>
-          {status || turn.outcome} ·{" "}
-          <Clock start={turn.started} end={turn.ended} />
+          {(status
+            ? (s.phases[status as ChatPhaseKey] ?? status)
+            : turn.outcome
+              ? (s.outcomes[turn.outcome as TurnOutcomeKey] ?? turn.outcome)
+              : "")}{" "}
+          · <Clock start={turn.started} end={turn.ended} />
         </small>
       )}
-      {turn.notice && <div className="error">{turn.notice}</div>}
+      {(turn.noticeCode || turn.notice || turn.error) && (
+        <div className="error">
+          {[
+            turn.noticeCode === "approval_denied"
+              ? s.chat.approvalDeniedNotice
+              : "",
+            turn.notice,
+            turn.error ? formatError(turn.error, s.errors) : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </div>
+      )}
       {turn.reply && (
-        <button className="copy" title="复制回复" onClick={copy}>
+        <button className="copy" title={s.reply.copyReply} onClick={copy}>
           <Icon name="copy" />
           {copied}
         </button>

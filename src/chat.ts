@@ -1,7 +1,11 @@
+import type { ChatImage } from "./attachments";
+import { en, type ApprovalOptionKind, type ApprovalTitleKey, type Strings } from "./locales/en";
+
 export type Agent = "codex" | "agy";
 export type Project = { id: number; path: string; isNoProject?: boolean };
 export type ApprovalOption = {
   id: string;
+  kind?: ApprovalOptionKind | string;
   label: string;
   scope?: "once" | "session" | string;
   tone?: "allow" | "deny" | string;
@@ -9,16 +13,20 @@ export type ApprovalOption = {
 export type Approval = {
   id: string;
   kind?: string;
+  titleKey?: ApprovalTitleKey | string;
   title: string;
   detail?: string;
+  grantRoot?: string;
   cwd?: string;
   options: ApprovalOption[];
   outcome?: "allowed" | "denied" | "cancelled" | "expired" | string;
+  selectedKind?: ApprovalOptionKind | string;
   selectedLabel?: string;
 };
 export type ApprovalResolved = {
   id: string;
   outcome: string;
+  selectedKind?: ApprovalOptionKind | string;
   label: string;
 };
 export type ActivityFile = {
@@ -39,11 +47,12 @@ export type Activity = {
   start?: number;
   label?: string;
   detail?: string;
+  truncated?: boolean;
   status?: string;
   approval?: Approval;
   files?: ActivityFile[];
 };
-import type { ChatImage } from "./attachments";
+export type TurnNoticeCode = "approval_denied";
 export type Turn = {
   started?: number;
   ended?: number;
@@ -53,6 +62,8 @@ export type Turn = {
   images?: ChatImage[];
   reply: string;
   notice: string;
+  noticeCode?: TurnNoticeCode;
+  error?: string;
   time?: string;
   blocks?: (string | Activity)[];
 };
@@ -101,6 +112,7 @@ export type Event = {
   receivedAt?: number;
   phase?: string;
   finished?: boolean;
+  stopped?: boolean;
   error?: string;
   messageId?: string;
   snapshot?: string;
@@ -121,19 +133,20 @@ export function newChatDraft(chats: Chat[], project: Project) {
   );
 }
 
-export function chatTitle(c: Chat) {
+export function chatTitle(c: Chat, strings: Strings = en) {
   if (c.title) return c.title;
   const first = c.turns[0];
   if (first?.question) return first.question;
-  if (first?.images?.length) return "图片对话";
-  return "新建对话";
+  if (first?.images?.length) return strings.chat.imageChat;
+  if (c.nativeId) return strings.chat.untitled;
+  return strings.chat.newChat;
 }
 
-export function chatHistory(chats: Chat[], search: string) {
+export function chatHistory(chats: Chat[], search: string, strings: Strings = en) {
   const query = search.toLowerCase();
   return chats.filter((c) => {
     if (!c.turns.length && !c.nativeId) return false;
-    return chatTitle(c).toLowerCase().includes(query);
+    return chatTitle(c, strings).toLowerCase().includes(query);
   });
 }
 
@@ -258,29 +271,38 @@ export function receive(
   }
   const t = chat.turns[index],
     blocks = [...(t.blocks ?? [])];
-  let { messages, reply, notice, outcome } = t;
+  let { messages, reply, notice, noticeCode, error, outcome } = t;
   let phase = event.phase;
+  if (phase === "generating") {
+    if (
+      chat.status !== "connecting" &&
+      chat.status !== "thinking" &&
+      chat.status !== "retrying"
+    ) {
+      phase = undefined;
+    }
+  }
   if (event.finished) {
-    outcome =
-      event.error === "已停止" ? "已停止" : event.error ? "失败" : "已完成";
-    if (event.error && outcome === "失败" && notice !== event.error)
-      notice = [notice, event.error].filter(Boolean).join(" · ");
+    outcome = event.stopped ? "stopped" : event.error ? "failed" : "completed";
+    if (event.error && outcome === "failed") {
+      error = event.error;
+    }
     for (const [i, b] of blocks.entries())
       if (typeof b !== "string" && running(b))
         blocks[i] =
           b.kind === "approval" && b.approval
             ? {
                 ...b,
-                status: outcome === "已停止" ? "cancelled" : "expired",
+                status: outcome === "stopped" ? "cancelled" : "expired",
                 approval: {
                   ...b.approval,
-                  outcome: outcome === "已停止" ? "cancelled" : "expired",
-                  selectedLabel: outcome === "已停止" ? "已取消" : "已结束",
+                  outcome: outcome === "stopped" ? "cancelled" : "expired",
+                  selectedKind: undefined,
                 },
               }
             : {
                 ...b,
-                status: outcome === "已停止" ? "stopped" : "unknown",
+                status: outcome === "stopped" ? "stopped" : "unknown",
               };
   } else if (event.approval) {
     const a = event.approval;
@@ -292,7 +314,7 @@ export function receive(
       status: "pending",
       approval: a,
     });
-    phase = "等待审批";
+    phase = "waiting_approval";
   } else if (event.approvalResolved) {
     const r = event.approvalResolved;
     const key = `approval:${r.id}`;
@@ -303,18 +325,23 @@ export function receive(
         ...prev,
         status: r.outcome,
         approval: prev.approval
-          ? { ...prev.approval, outcome: r.outcome, selectedLabel: r.label }
+          ? {
+              ...prev.approval,
+              outcome: r.outcome,
+              ...(r.selectedKind ? { selectedKind: r.selectedKind } : {}),
+              selectedLabel: r.label,
+            }
           : undefined,
       };
     }
-    if (!notice && r.outcome === "denied") notice = "权限请求已拒绝";
+    if (!notice && !noticeCode && r.outcome === "denied") {
+      noticeCode = "approval_denied";
+    }
     phase = blocks.some(
       (b) => typeof b !== "string" && b.kind === "approval" && running(b),
     )
-      ? "等待审批"
-      : "生成中";
-  } else if (event.notice === "生成中") {
-    if (chat.status === "连接中") phase = "生成中";
+      ? "waiting_approval"
+      : "generating";
   } else if (event.activity) {
     const item = event.activity;
     const i = item.id
@@ -330,19 +357,22 @@ export function receive(
     const detail = item.append
       ? (prev.detail ?? "") + item.append
       : next.detail;
-    if (detail)
-      next.detail =
-        detail.length > 65536
-          ? "…（仅保留末尾）\n" + detail.slice(-64000)
-          : detail;
+    if (detail) {
+      if (detail.length > 65536) {
+        next.detail = detail.slice(-64000);
+        next.truncated = true;
+      } else {
+        next.detail = detail;
+      }
+    }
     if (running(next)) next.start ??= now;
     else if (prev.start != null && next.duration == null)
       next.duration = now - prev.start;
     blocks[i < 0 ? blocks.length : i] = next;
-    phase = "生成中";
+    phase = "generating";
   } else if (event.boundary) {
     if (typeof blocks.at(-1) === "string" && blocks.at(-1)) blocks.push("");
-    phase = "生成中";
+    phase = "generating";
   } else if (event.delta || event.snapshot != null) {
     const key = event.messageId && "m:" + event.messageId;
     let i = key ? messages?.[key] : undefined;
@@ -360,33 +390,35 @@ export function receive(
     if (i === blocks.length - 1 && value.startsWith(before))
       reply += (!before && reply ? "\n\n" : "") + value.slice(before.length);
     else reply = blocks.filter((b) => typeof b === "string" && b).join("\n\n");
-    phase = "回复中";
+    phase = "replying";
   }
-  if (event.notice && event.notice !== "生成中" && event.phase !== "重试中")
+  if (event.notice && event.phase !== "retrying")
     notice = event.notice;
   if (
-    phase === "生成中" &&
+    phase === "generating" &&
     blocks.some(
       (b) => typeof b !== "string" && b.kind === "approval" && running(b),
     )
   )
-    phase = "等待审批";
+    phase = "waiting_approval";
   else if (
-    phase === "生成中" &&
+    phase === "generating" &&
     blocks.some((b) => typeof b !== "string" && running(b))
   )
-    phase = "执行中";
+    phase = "running";
   const status = event.finished
     ? ""
-    : chat.status === "停止中"
+    : chat.status === "stopping"
       ? chat.status
       : (phase ?? chat.status);
-  const updated = {
+  const updated: Turn = {
     ...t,
     blocks,
     messages,
     reply,
     notice,
+    ...(noticeCode ? { noticeCode } : {}),
+    ...(error ? { error } : {}),
     outcome,
     ended: event.finished ? now : undefined,
   };
@@ -446,8 +478,9 @@ export function eventQueue(
         append: last.activity.append + e.activity.append,
       };
     else pending.push({ ...e, receivedAt: Date.now() });
-    if (e.finished) remaining = e.error ? 1 : 9;
-    if ((e.finished && immediate()) || e.error) {
+    const abort = Boolean(e.error || e.stopped);
+    if (e.finished) remaining = abort ? 1 : 9;
+    if ((e.finished && immediate()) || abort) {
       clearTimeout(timer);
       flush();
     } else timer ??= setTimeout(flush, 24);

@@ -12,7 +12,7 @@ use tokio::{
 
 const FRESH_TTL_MS: i64 = 5 * 60 * 1000;
 const CACHE_FILE: &str = "models-cache.json";
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -144,7 +144,7 @@ async fn set_with_id_notify(
     )
     .await?;
     if option(&result, key)["currentValue"] != value {
-        return Err(format!("CLI 未确认 {key} = {value}"));
+        return Err(format!("CLI did not confirm {key} = {value}"));
     }
     Ok(result)
 }
@@ -374,7 +374,7 @@ pub(super) async fn query_catalog(
             )
             .await?;
             page_id += 1;
-            for m in list["data"].as_array().ok_or("模型列表不可用")? {
+            for m in list["data"].as_array().ok_or("Model list unavailable")? {
                 let levels = m["supportedReasoningEfforts"]
                     .as_array()
                     .into_iter()
@@ -425,7 +425,7 @@ pub async fn catalog(
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     let outcome = timeout(Duration::from_secs(25), query_catalog(name, cwd, model, pipes))
         .await
-        .map_err(|_| "读取模型超时")?;
+        .map_err(|_| "Timed out loading models")?;
     let _ = child.kill().await;
     outcome
 }

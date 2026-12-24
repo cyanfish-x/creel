@@ -3,6 +3,9 @@ import type { Agent } from "./chat";
 import {
   CLI_AGENTS,
   agentDisplayName,
+  formatAuthSummary,
+  formatCliDetail,
+  formatLoginMessage,
   initialCliEnvMap,
   loginCommand,
   sourceLabel,
@@ -12,6 +15,14 @@ import {
   type CliLoginState,
 } from "./cliEnv";
 import { Icon } from "./Icon";
+import {
+  LOCALE_LIST,
+  localeNativeName,
+  useI18n,
+  useStrings,
+  type LocalePreference,
+} from "./i18n";
+import type { PermissionModeKey } from "./locales/en";
 import { Select } from "./Select";
 import {
   AGY_PERMISSION_MODES,
@@ -19,17 +30,23 @@ import {
   type Settings,
 } from "./settings";
 import {
-  MAX_AGE_DAYS_OPTIONS,
-  MAX_TOTAL_BYTES_OPTIONS,
+  getMaxAgeDaysOptions,
+  getMaxTotalBytesOptions,
   formatStorageSummary,
   limitToSelectValue,
   parseOptionalLimit,
   type CleanupMode,
   type StorageStats,
 } from "./storage";
+import { TokenStatsPanel } from "./TokenStatsPanel";
 import "./settings.css";
 
-export type SectionId = "permissions" | "cli" | "storage";
+export type SectionId =
+  | "general"
+  | "permissions"
+  | "cli"
+  | "storage"
+  | "tokenStats";
 
 type SettingNavItem = {
   id: SectionId;
@@ -39,69 +56,140 @@ type SettingNavItem = {
   keywords: string[];
 };
 
-const NAV_ITEMS: SettingNavItem[] = [
-  {
-    id: "permissions",
-    group: "助手与权限",
-    label: "权限",
-    icon: "shield",
-    keywords: [
-      "权限",
-      "默认权限",
-      "审批",
-      "只读",
-      "完全访问",
-      "codex",
-      "antigravity",
-      "agy",
-      "turbo",
-      "permission",
-    ],
-  },
-  {
-    id: "cli",
-    group: "助手与权限",
-    label: "CLI 环境",
-    icon: "term",
-    keywords: [
-      "cli",
-      "环境",
-      "路径",
-      "定位",
-      "可执行文件",
-      "检测",
-      "版本",
-      "登录",
-      "login",
-      "oauth",
-      "codex",
-      "antigravity",
-      "agy",
-      "exe",
-      "cmd",
-    ],
-  },
-  {
-    id: "storage",
-    group: "数据与存储",
-    label: "存储管理",
-    icon: "folder",
-    keywords: [
-      "存储",
-      "附件",
-      "图片",
-      "空间",
-      "清理",
-      "目录",
-      "位置",
-      "c盘",
-      "d盘",
-      "配额",
-      "过期",
-      "storage",
-    ],
-  },
-];
+function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem[] {
+  return [
+    {
+      id: "general",
+      group: s.settings.groups.general,
+      label: s.settings.nav.general,
+      icon: "sliders",
+      keywords: [
+        "general",
+        "language",
+        "locale",
+        "english",
+        "chinese",
+        "i18n",
+        "appearance",
+        "通用",
+        "语言",
+        "界面语言",
+        "中文",
+        "英语",
+        "英文",
+        "跟随系统",
+      ],
+    },
+    {
+      id: "permissions",
+      group: s.settings.groups.agents,
+      label: s.settings.nav.permissions,
+      icon: "shield",
+      keywords: [
+        "权限",
+        "默认权限",
+        "审批",
+        "只读",
+        "请求批准",
+        "帮我批准",
+        "完全访问",
+        "codex",
+        "antigravity",
+        "agy",
+        "turbo",
+        "permission",
+        "permissions",
+        "approval",
+        "read-only",
+        "readonly",
+        "auto-approve",
+        "full access",
+      ],
+    },
+    {
+      id: "cli",
+      group: s.settings.groups.agents,
+      label: s.settings.nav.cli,
+      icon: "term",
+      keywords: [
+        "cli",
+        "环境",
+        "路径",
+        "定位",
+        "可执行文件",
+        "检测",
+        "版本",
+        "登录",
+        "login",
+        "sign in",
+        "oauth",
+        "environment",
+        "path",
+        "executable",
+        "version",
+        "codex",
+        "antigravity",
+        "agy",
+        "exe",
+        "cmd",
+      ],
+    },
+    {
+      id: "storage",
+      group: s.settings.groups.data,
+      label: s.settings.nav.storage,
+      icon: "folder",
+      keywords: [
+        "存储",
+        "附件",
+        "图片",
+        "空间",
+        "清理",
+        "目录",
+        "位置",
+        "c盘",
+        "d盘",
+        "配额",
+        "过期",
+        "storage",
+        "attachment",
+        "attachments",
+        "image",
+        "cleanup",
+        "quota",
+        "retention",
+        "folder",
+      ],
+    },
+    {
+      id: "tokenStats",
+      group: s.settings.groups.data,
+      label: s.settings.nav.tokenStats,
+      icon: "chart",
+      keywords: [
+        "token",
+        "统计",
+        "用量",
+        "消耗",
+        "费用",
+        "成本",
+        "热力图",
+        "趋势",
+        "缓存",
+        "命中率",
+        "codex",
+        "antigravity",
+        "agy",
+        "usage",
+        "stats",
+        "cost",
+        "heatmap",
+        "trend",
+        "cache",
+      ],
+    },
+  ];
+}
 
 function copyText(text: string, onDone: () => void) {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -120,13 +208,14 @@ function PermissionHint({
   description?: string;
   risky: boolean;
 }) {
+  const s = useStrings();
   if (!description) return null;
   return (
     <span className={risky ? "settings-hint risky" : "settings-hint"}>
       <button
         type="button"
         className="settings-hint-trigger"
-        aria-label={`${label}说明`}
+        aria-label={s.cli.hintLabel(label)}
         aria-describedby={id}
       >
         <Icon name={risky ? "alert" : "info"} />
@@ -138,12 +227,51 @@ function PermissionHint({
   );
 }
 
+const CODEX_SPECIFIC_KEYWORDS = [
+  "codex",
+  "只读",
+  "read-only",
+  "readonly",
+  "帮我批准",
+  "auto-approve",
+];
+const AGY_SPECIFIC_KEYWORDS = ["antigravity", "agy", "turbo"];
+const ASCII_KEYWORD_RE = /^[a-z0-9-]+$/;
+
+function matchesPermissionKeyword(query: string, keyword: string): boolean {
+  if (ASCII_KEYWORD_RE.test(keyword)) {
+    if (query.length >= 3 && keyword.includes(query)) return true;
+    const tokens = query.split(/[^a-z0-9-]+/).filter(Boolean);
+    return tokens.includes(keyword);
+  }
+  return (query.length >= 2 && keyword.includes(query)) || query.includes(keyword);
+}
+
+export function matchPermissionVisibility(
+  query: string,
+  permissionsMatched: boolean,
+): { showCodex: boolean; showAgy: boolean } {
+  const q = query.trim().toLowerCase();
+  if (!q) return { showCodex: true, showAgy: true };
+  const codexSpecific = CODEX_SPECIFIC_KEYWORDS.some((k) =>
+    matchesPermissionKeyword(q, k),
+  );
+  const agySpecific = AGY_SPECIFIC_KEYWORDS.some((k) =>
+    matchesPermissionKeyword(q, k),
+  );
+  const permissionGeneral = permissionsMatched && !codexSpecific && !agySpecific;
+  return {
+    showCodex: permissionGeneral || codexSpecific,
+    showAgy: permissionGeneral || agySpecific,
+  };
+}
+
 export function SettingsDialog({
   open,
   onClose,
   settings,
   onChange,
-  initialSection = "permissions",
+  initialSection = "general",
   cliEnv,
   cliChecking = false,
   cliLogin = {},
@@ -154,6 +282,7 @@ export function SettingsDialog({
   onClearCli,
   onStartCliLogin,
   onCancelCliLogin,
+  onOpenOnboarding,
   storageStats,
   storageLoading = false,
   storageBusy = false,
@@ -181,6 +310,7 @@ export function SettingsDialog({
   onClearCli?: (agent: Agent) => void;
   onStartCliLogin?: (agent: Agent) => void;
   onCancelCliLogin?: (agent: Agent) => void;
+  onOpenOnboarding?: () => void;
   storageStats?: StorageStats | null;
   storageLoading?: boolean;
   storageBusy?: boolean;
@@ -196,6 +326,7 @@ export function SettingsDialog({
   ) => void;
   onCleanupStorage?: (mode: CleanupMode) => void;
 }) {
+  const { systemLocale, strings } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
@@ -204,6 +335,7 @@ export function SettingsDialog({
   const [copiedKey, setCopiedKey] = useState<string>("");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const envMap = cliEnv ?? initialCliEnvMap();
+  const navItems = useMemo(() => buildNavItems(strings), [strings]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -229,14 +361,14 @@ export function SettingsDialog({
 
   const filteredNav = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return NAV_ITEMS;
-    return NAV_ITEMS.filter(
+    if (!q) return navItems;
+    return navItems.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q) ||
         item.keywords.some((k) => k.toLowerCase().includes(q)),
     );
-  }, [query]);
+  }, [navItems, query]);
 
   const groups = useMemo(() => {
     const map = new Map<string, SettingNavItem[]>();
@@ -265,17 +397,10 @@ export function SettingsDialog({
     }, 1600);
   }
 
-  const q = query.trim().toLowerCase();
-  const showCodex =
-    !q ||
-    ["codex", "默认权限", "权限", "只读", "请求批准", "帮我批准", "完全访问"].some(
-      (k) => k.includes(q) || q.includes(k),
-    );
-  const showAgy =
-    !q ||
-    ["antigravity", "agy", "默认权限", "权限", "请求批准", "turbo", "完全访问"].some(
-      (k) => k.includes(q) || q.includes(k),
-    );
+  const { showCodex, showAgy } = matchPermissionVisibility(
+    query,
+    filteredNav.some((item) => item.id === "permissions"),
+  );
 
   const codexMode =
     CODEX_PERMISSION_MODES.find(
@@ -285,6 +410,10 @@ export function SettingsDialog({
     AGY_PERMISSION_MODES.find(
       (m) => m.value === settings.defaultPermissions.agy,
     ) ?? AGY_PERMISSION_MODES[0];
+  const codexModeLoc =
+    strings.permissionModes[codexMode.value as PermissionModeKey];
+  const agyModeLoc =
+    strings.permissionModes[agyMode.value as PermissionModeKey];
 
   function updatePermission(agent: Agent, value: string) {
     onChange({
@@ -296,25 +425,52 @@ export function SettingsDialog({
     });
   }
 
-  const headerTitle =
-    activeSection === "permissions"
-      ? "权限"
-      : activeSection === "cli"
-        ? "CLI 环境"
-        : activeSection === "storage"
-          ? "存储管理"
-          : "设置";
-  const headerDesc =
-    activeSection === "cli"
-      ? "查看 Codex 与 Antigravity 的安装路径、版本和登录状态。登录由官方 CLI 完成，Creel 不保存账号密码或 API Key。"
-      : activeSection === "storage"
-        ? "管理本地图片附件的存储位置、空间配额与自动清理策略。清理图片不会删除对话文字记录。"
-        : "配置新建对话和草稿的默认权限策略。修改仅影响之后新建的对话，重启后保留。";
+  function updateLocale(value: string) {
+    onChange({
+      ...settings,
+      locale: value as LocalePreference,
+    });
+  }
+
+  const headerInfo =
+    activeSection === "general"
+      ? strings.settings.headers.general
+      : activeSection === "permissions"
+        ? strings.settings.headers.permissions
+        : activeSection === "cli"
+          ? strings.settings.headers.cli
+          : activeSection === "storage"
+            ? strings.settings.headers.storage
+            : activeSection === "tokenStats"
+              ? strings.settings.headers.tokenStats
+              : { title: strings.settings.title, description: "" };
+  const headerTitle = headerInfo.title;
+  const headerDesc = headerInfo.description;
+
+  const languageOptions = useMemo(
+    () => [
+      {
+        value: "auto",
+        label: strings.settings.general.languageAuto(
+          localeNativeName(systemLocale),
+        ),
+      },
+      ...LOCALE_LIST.map((entry) => ({
+        value: entry.id,
+        label: entry.nativeName,
+      })),
+    ],
+    [strings, systemLocale],
+  );
 
   return (
     <dialog
       ref={dialogRef}
-      className="settings-dialog"
+      className={
+        activeSection === "tokenStats"
+          ? "settings-dialog wide"
+          : "settings-dialog"
+      }
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -332,8 +488,8 @@ export function SettingsDialog({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索设置…"
-              aria-label="搜索设置"
+              placeholder={strings.settings.searchPlaceholder}
+              aria-label={strings.settings.searchAria}
             />
           </div>
           <nav className="settings-nav-list">
@@ -359,7 +515,9 @@ export function SettingsDialog({
                 </div>
               ))
             ) : (
-              <div className="settings-empty-nav">未找到匹配设置</div>
+              <div className="settings-empty-nav">
+                {strings.settings.emptyNav}
+              </div>
             )}
           </nav>
         </aside>
@@ -373,8 +531,8 @@ export function SettingsDialog({
             <button
               type="button"
               className="settings-close"
-              title="关闭设置"
-              aria-label="关闭设置"
+              title={strings.settings.close}
+              aria-label={strings.settings.close}
               onClick={onClose}
             >
               <Icon name="x" />
@@ -382,31 +540,55 @@ export function SettingsDialog({
           </div>
 
           <div className="settings-body">
-            {activeSection === "permissions" && (showCodex || showAgy) ? (
+            {activeSection === "general" ? (
               <div className="settings-section">
-                <h3>默认权限</h3>
+                <h3>{strings.settings.general.appearanceTitle}</h3>
+                <div className="settings-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <strong>{strings.settings.general.languageLabel}</strong>
+                      <span>{strings.settings.general.languageDesc}</span>
+                    </div>
+                    <div className="settings-row-control">
+                      <Select
+                        label={strings.settings.general.languageLabel}
+                        value={settings.locale}
+                        options={languageOptions}
+                        onChange={updateLocale}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : activeSection === "permissions" && (showCodex || showAgy) ? (
+              <div className="settings-section">
+                <h3>{strings.permissionsUi.sectionTitle}</h3>
                 <div className="settings-card">
                   {showCodex && (
                     <div className="settings-row">
                       <div className="settings-row-info">
-                        <strong>Codex 默认权限</strong>
+                        <strong>{strings.permissionsUi.codexDefault}</strong>
                       </div>
                       <div className="settings-row-control">
                         <PermissionHint
                           id="settings-perm-tip-codex"
-                          label="Codex 默认权限"
-                          description={codexMode.description}
+                          label={strings.permissionsUi.codexDefault}
+                          description={codexModeLoc?.description ?? codexMode.description}
                           risky={codexMode.tone === "danger"}
                         />
                         <Select
-                          label="Codex 默认权限"
+                          label={strings.permissionsUi.codexDefault}
                           value={settings.defaultPermissions.codex}
-                          options={CODEX_PERMISSION_MODES.map((m) => ({
-                            value: m.value,
-                            label: m.name ?? m.value,
-                            description: m.description,
-                            tone: m.tone,
-                          }))}
+                          options={CODEX_PERMISSION_MODES.map((m) => {
+                            const loc =
+                              strings.permissionModes[m.value as PermissionModeKey];
+                            return {
+                              value: m.value,
+                              label: loc?.name ?? m.name ?? m.value,
+                              description: loc?.description ?? m.description,
+                              tone: m.tone,
+                            };
+                          })}
                           onChange={(v) => updatePermission("codex", v)}
                         />
                       </div>
@@ -416,24 +598,28 @@ export function SettingsDialog({
                   {showAgy && (
                     <div className="settings-row">
                       <div className="settings-row-info">
-                        <strong>Antigravity 默认权限</strong>
+                        <strong>{strings.permissionsUi.agyDefault}</strong>
                       </div>
                       <div className="settings-row-control">
                         <PermissionHint
                           id="settings-perm-tip-agy"
-                          label="Antigravity 默认权限"
-                          description={agyMode.description}
+                          label={strings.permissionsUi.agyDefault}
+                          description={agyModeLoc?.description ?? agyMode.description}
                           risky={agyMode.tone === "danger"}
                         />
                         <Select
-                          label="Antigravity 默认权限"
+                          label={strings.permissionsUi.agyDefault}
                           value={settings.defaultPermissions.agy}
-                          options={AGY_PERMISSION_MODES.map((m) => ({
-                            value: m.value,
-                            label: m.name ?? m.value,
-                            description: m.description,
-                            tone: m.tone,
-                          }))}
+                          options={AGY_PERMISSION_MODES.map((m) => {
+                            const loc =
+                              strings.permissionModes[m.value as PermissionModeKey];
+                            return {
+                              value: m.value,
+                              label: loc?.name ?? m.name ?? m.value,
+                              description: loc?.description ?? m.description,
+                              tone: m.tone,
+                            };
+                          })}
                           onChange={(v) => updatePermission("agy", v)}
                         />
                       </div>
@@ -444,16 +630,31 @@ export function SettingsDialog({
             ) : activeSection === "cli" ? (
               <div className="settings-section">
                 <div className="cli-section-bar">
-                  <h3>助手运行环境</h3>
-                  <button
-                    type="button"
-                    className="cli-btn"
-                    disabled={cliChecking || !onRecheckCli}
-                    onClick={() => onRecheckCli?.()}
-                  >
-                    <Icon name="refresh" />
-                    <span>{cliChecking ? "检测中…" : "全部重新检测"}</span>
-                  </button>
+                  <h3>{strings.cli.sectionTitle}</h3>
+                  <div className="cli-section-actions">
+                    {onOpenOnboarding && (
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        onClick={onOpenOnboarding}
+                      >
+                        <span>{strings.cli.onboardingBtn}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="cli-btn"
+                      disabled={cliChecking || !onRecheckCli}
+                      onClick={() => onRecheckCli?.()}
+                    >
+                      <Icon name="refresh" />
+                      <span>
+                        {cliChecking
+                          ? strings.cli.checking
+                          : strings.cli.recheckAll}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 {cliError && (
@@ -467,7 +668,7 @@ export function SettingsDialog({
                     const env = envMap[a];
                     const name = agentDisplayName(a);
                     const tone = statusTone(env.status);
-                    const label = statusLabel(env.status);
+                    const label = statusLabel(env.status, strings);
                     const isChecking = env.status === "checking";
                     const loginState = cliLogin[a];
                     const isLoggingIn = loginState?.phase === "running";
@@ -492,15 +693,15 @@ export function SettingsDialog({
 
                         <dl className="cli-meta">
                           <div className="cli-meta-row">
-                            <dt>版本</dt>
+                            <dt>{strings.cli.versionLabel}</dt>
                             <dd>
                               {isChecking
-                                ? "检测中…"
+                                ? strings.cli.checking
                                 : env.version || "—"}
                             </dd>
                           </div>
                           <div className="cli-meta-row">
-                            <dt>路径</dt>
+                            <dt>{strings.cli.locationLabel}</dt>
                             <dd className="cli-path-cell">
                               {!isChecking && env.source && (
                                 <span
@@ -510,7 +711,7 @@ export function SettingsDialog({
                                       : "cli-source-tag"
                                   }
                                 >
-                                  {sourceLabel(env.source)}
+                                  {sourceLabel(env.source, strings)}
                                 </span>
                               )}
                               <span
@@ -518,21 +719,23 @@ export function SettingsDialog({
                                 title={!isChecking ? env.path : undefined}
                               >
                                 {isChecking
-                                  ? "检测中…"
-                                  : env.path || "未检测到"}
+                                  ? strings.cli.checking
+                                  : env.path || strings.cli.notDetected}
                               </span>
                             </dd>
                           </div>
-                          {!isChecking && env.authSummary && (
+                          {!isChecking && formatAuthSummary(env, strings) && (
                             <div className="cli-meta-row">
-                              <dt>登录</dt>
-                              <dd>{env.authSummary}</dd>
+                              <dt>{strings.cli.authLabel}</dt>
+                              <dd>{formatAuthSummary(env, strings)}</dd>
                             </div>
                           )}
-                          {!isChecking && env.detail && (
+                          {!isChecking && formatCliDetail(env, strings) && (
                             <div className="cli-meta-row">
-                              <dt>说明</dt>
-                              <dd className="cli-detail-text">{env.detail}</dd>
+                              <dt>{strings.cli.detailLabel}</dt>
+                              <dd className="cli-detail-text">
+                                {formatCliDetail(env, strings)}
+                              </dd>
                             </div>
                           )}
                         </dl>
@@ -540,7 +743,7 @@ export function SettingsDialog({
                         {loginState?.phase === "running" && loginState.authUrl && (
                           <div className="cli-auth-fallback">
                             <span className="cli-auth-fallback-label">
-                              浏览器未自动打开？
+                              {strings.cli.browserFallback}
                             </span>
                             <span
                               className="cli-auth-url"
@@ -561,17 +764,20 @@ export function SettingsDialog({
                                 name={copiedKey === `url:${a}` ? "check" : "copy"}
                               />
                               <span>
-                                {copiedKey === `url:${a}` ? "已复制" : "复制链接"}
+                                {copiedKey === `url:${a}`
+                                  ? strings.common.copied
+                                  : strings.cli.copyLink}
                               </span>
                             </button>
                           </div>
                         )}
 
-                        {loginState?.phase === "failed" && loginState.message && (
-                          <div className="cli-login-error" role="alert">
-                            {loginState.message}
-                          </div>
-                        )}
+                        {loginState?.phase === "failed" &&
+                          formatLoginMessage(loginState, strings) && (
+                            <div className="cli-login-error" role="alert">
+                              {formatLoginMessage(loginState, strings)}
+                            </div>
+                          )}
 
                         <div className="cli-actions">
                           {isLoggingIn ? (
@@ -581,14 +787,14 @@ export function SettingsDialog({
                                 className="cli-btn cli-btn-primary"
                                 disabled
                               >
-                                等待浏览器确认…
+                                {strings.cli.waitingBrowser}
                               </button>
                               <button
                                 type="button"
                                 className="cli-btn"
                                 onClick={() => onCancelCliLogin?.(a)}
                               >
-                                取消
+                                {strings.common.cancel}
                               </button>
                             </>
                           ) : env.status === "not_logged_in" ? (
@@ -599,7 +805,9 @@ export function SettingsDialog({
                                 disabled={!onStartCliLogin}
                                 onClick={() => onStartCliLogin?.(a)}
                               >
-                                {loginState?.phase === "failed" ? "重试登录" : "登录"}
+                                {loginState?.phase === "failed"
+                                  ? strings.cli.retrySignIn
+                                  : strings.cli.signIn}
                               </button>
                               <button
                                 type="button"
@@ -607,7 +815,7 @@ export function SettingsDialog({
                                 disabled={!onPickCli}
                                 onClick={() => onPickCli?.(a)}
                               >
-                                定位文件…
+                                {strings.cli.locateFile}
                               </button>
                               {isManual && (
                                 <button
@@ -616,7 +824,7 @@ export function SettingsDialog({
                                   disabled={!onClearCli}
                                   onClick={() => onClearCli?.(a)}
                                 >
-                                  恢复自动检测
+                                  {strings.cli.restoreAuto}
                                 </button>
                               )}
                               <button
@@ -625,7 +833,7 @@ export function SettingsDialog({
                                 disabled={isChecking || !onRecheckCli}
                                 onClick={() => onRecheckCli?.(a)}
                               >
-                                重新检测
+                                {strings.cli.recheck}
                               </button>
                             </>
                           ) : env.status === "not_found" ||
@@ -637,7 +845,7 @@ export function SettingsDialog({
                                 disabled={!onPickCli}
                                 onClick={() => onPickCli?.(a)}
                               >
-                                定位可执行文件…
+                                {strings.cli.locateExe}
                               </button>
                               {isManual && (
                                 <button
@@ -646,7 +854,7 @@ export function SettingsDialog({
                                   disabled={!onClearCli}
                                   onClick={() => onClearCli?.(a)}
                                 >
-                                  恢复自动检测
+                                  {strings.cli.restoreAuto}
                                 </button>
                               )}
                               <button
@@ -655,7 +863,7 @@ export function SettingsDialog({
                                 disabled={isChecking || !onRecheckCli}
                                 onClick={() => onRecheckCli?.(a)}
                               >
-                                重新检测
+                                {strings.cli.recheck}
                               </button>
                             </>
                           ) : (
@@ -666,7 +874,7 @@ export function SettingsDialog({
                                 disabled={isChecking || !onRecheckCli}
                                 onClick={() => onRecheckCli?.(a)}
                               >
-                                重新检测
+                                {strings.cli.recheck}
                               </button>
                               <button
                                 type="button"
@@ -674,7 +882,7 @@ export function SettingsDialog({
                                 disabled={!onPickCli}
                                 onClick={() => onPickCli?.(a)}
                               >
-                                更换路径…
+                                {strings.cli.changePath}
                               </button>
                               {isManual && (
                                 <button
@@ -683,7 +891,7 @@ export function SettingsDialog({
                                   disabled={!onClearCli}
                                   onClick={() => onClearCli?.(a)}
                                 >
-                                  恢复自动检测
+                                  {strings.cli.restoreAuto}
                                 </button>
                               )}
                             </>
@@ -692,7 +900,7 @@ export function SettingsDialog({
 
                         {showFallbackDetails && (
                           <details className="cli-fallback-details">
-                            <summary>手动命令兜底</summary>
+                            <summary>{strings.cli.manualFallback}</summary>
                             <div className="cli-fallback-cmd">
                               <code>{cmd}</code>
                               <button
@@ -706,7 +914,9 @@ export function SettingsDialog({
                                   name={copiedKey === `cmd:${a}` ? "check" : "copy"}
                                 />
                                 <span>
-                                  {copiedKey === `cmd:${a}` ? "已复制" : "复制命令"}
+                                  {copiedKey === `cmd:${a}`
+                                    ? strings.common.copied
+                                    : strings.cli.copyCommand}
                                 </span>
                               </button>
                             </div>
@@ -732,7 +942,7 @@ export function SettingsDialog({
 
                 <div>
                   <div className="cli-section-bar">
-                    <h3>占用概览</h3>
+                    <h3>{strings.storageUi.overviewTitle}</h3>
                     {onRefreshStorage && (
                       <button
                         type="button"
@@ -741,7 +951,11 @@ export function SettingsDialog({
                         onClick={onRefreshStorage}
                       >
                         <Icon name="refresh" />
-                        <span>{storageLoading ? "统计中…" : "刷新统计"}</span>
+                        <span>
+                          {storageLoading
+                            ? strings.storageUi.counting
+                            : strings.storageUi.refreshStats}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -749,14 +963,14 @@ export function SettingsDialog({
                     <div className="storage-summary-line">
                       <strong>
                         {storageLoading && !storageStats
-                          ? "正在统计附件占用…"
+                          ? strings.storageUi.countingDetail
                           : storageStats
-                            ? formatStorageSummary(storageStats)
-                            : "暂无统计信息"}
+                            ? formatStorageSummary(storageStats, strings)
+                            : strings.storageUi.noStats}
                       </strong>
                     </div>
                     <div className="cli-meta-row storage-path-row">
-                      <dt>位置</dt>
+                      <dt>{strings.storageUi.locationLabel}</dt>
                       <dd className="cli-path-cell">
                         {storageStats && (
                           <span
@@ -766,7 +980,9 @@ export function SettingsDialog({
                                 : "cli-source-tag manual"
                             }
                           >
-                            {storageStats.isDefault ? "默认" : "自定义"}
+                            {storageStats.isDefault
+                              ? strings.storageUi.tagDefault
+                              : strings.storageUi.tagCustom}
                           </span>
                         )}
                         <span
@@ -784,7 +1000,7 @@ export function SettingsDialog({
                         disabled={storageBusy || !onPickStorageDir}
                         onClick={() => onPickStorageDir?.()}
                       >
-                        更改位置…
+                        {strings.storageUi.changeLocation}
                       </button>
                       <button
                         type="button"
@@ -792,7 +1008,7 @@ export function SettingsDialog({
                         disabled={!onOpenStorageDir}
                         onClick={() => onOpenStorageDir?.()}
                       >
-                        打开文件夹
+                        {strings.storageUi.openFolder}
                       </button>
                       {storageStats && !storageStats.isDefault && (
                         <button
@@ -801,7 +1017,7 @@ export function SettingsDialog({
                           disabled={storageBusy || !onResetStorageDir}
                           onClick={() => onResetStorageDir?.()}
                         >
-                          恢复默认
+                          {strings.storageUi.restoreDefault}
                         </button>
                       )}
                     </div>
@@ -809,19 +1025,17 @@ export function SettingsDialog({
                 </div>
 
                 <div>
-                  <h3>自动清理策略</h3>
+                  <h3>{strings.storageUi.policyTitle}</h3>
                   <div className="settings-card">
                     <div className="settings-row">
                       <div className="settings-row-info">
-                        <strong>空间上限</strong>
-                        <span>
-                          超出上限时优先清理未引用临时文件，再按最久未用淘汰旧图片，文字历史保留。
-                        </span>
+                        <strong>{strings.storageUi.quotaLabel}</strong>
+                        <span>{strings.storageUi.quotaDesc}</span>
                       </div>
                       <Select
-                        label="空间上限"
+                        label={strings.storageUi.quotaLabel}
                         value={limitToSelectValue(storageStats?.maxTotalBytes)}
-                        options={MAX_TOTAL_BYTES_OPTIONS.map((o) => ({
+                        options={getMaxTotalBytesOptions(strings).map((o) => ({
                           value: o.value,
                           label: o.label,
                         }))}
@@ -836,13 +1050,13 @@ export function SettingsDialog({
                     </div>
                     <div className="settings-row">
                       <div className="settings-row-info">
-                        <strong>保留时长</strong>
-                        <span>超过保留天数的本地图片文件会自动淘汰。</span>
+                        <strong>{strings.storageUi.retentionLabel}</strong>
+                        <span>{strings.storageUi.retentionDesc}</span>
                       </div>
                       <Select
-                        label="保留时长"
+                        label={strings.storageUi.retentionLabel}
                         value={limitToSelectValue(storageStats?.maxAgeDays)}
-                        options={MAX_AGE_DAYS_OPTIONS.map((o) => ({
+                        options={getMaxAgeDaysOptions(strings).map((o) => ({
                           value: o.value,
                           label: o.label,
                         }))}
@@ -861,14 +1075,12 @@ export function SettingsDialog({
                 </div>
 
                 <div>
-                  <h3>手动释放空间</h3>
+                  <h3>{strings.storageUi.manualTitle}</h3>
                   <div className="settings-card">
                     <div className="settings-row">
                       <div className="settings-row-info">
-                        <strong>清理过期与临时图片</strong>
-                        <span>
-                          删除残留临时文件、超过 24 小时的未发送孤儿图片，以及超出配额或保留天数的旧图片。
-                        </span>
+                        <strong>{strings.storageUi.cleanupExpiredTitle}</strong>
+                        <span>{strings.storageUi.cleanupExpiredDesc}</span>
                       </div>
                       <button
                         type="button"
@@ -876,14 +1088,14 @@ export function SettingsDialog({
                         disabled={storageBusy || !onCleanupStorage}
                         onClick={() => onCleanupStorage?.("expired")}
                       >
-                        清理过期与临时图片
+                        {strings.storageUi.cleanupExpiredTitle}
                       </button>
                     </div>
                     <div className="settings-row">
                       <div className="settings-row-info">
-                        <strong>清空全部图片附件</strong>
+                        <strong>{strings.storageUi.clearAllTitle}</strong>
                         <span className="settings-risky-note">
-                          仅删除本地图片缓存文件，不影响对话文字记录；历史图片将显示为“图片已缺失”。
+                          {strings.storageUi.clearAllDesc}
                         </span>
                       </div>
                       {confirmClearAll ? (
@@ -897,7 +1109,7 @@ export function SettingsDialog({
                               onCleanupStorage?.("all");
                             }}
                           >
-                            确认清空
+                            {strings.storageUi.confirmClear}
                           </button>
                           <button
                             type="button"
@@ -905,7 +1117,7 @@ export function SettingsDialog({
                             disabled={storageBusy}
                             onClick={() => setConfirmClearAll(false)}
                           >
-                            取消
+                            {strings.common.cancel}
                           </button>
                         </div>
                       ) : (
@@ -915,15 +1127,23 @@ export function SettingsDialog({
                           disabled={storageBusy || !onCleanupStorage}
                           onClick={() => setConfirmClearAll(true)}
                         >
-                          清空全部图片附件
+                          {strings.storageUi.clearAllTitle}
                         </button>
                       )}
                     </div>
                   </div>
                 </div>
               </div>
+            ) : activeSection === "tokenStats" ? (
+              <div className="settings-section">
+                <TokenStatsPanel
+                  active={open && activeSection === "tokenStats"}
+                />
+              </div>
             ) : (
-              <div className="settings-empty-pane">没有匹配的设置项</div>
+              <div className="settings-empty-pane">
+                {strings.settings.emptyBody}
+              </div>
             )}
           </div>
         </section>

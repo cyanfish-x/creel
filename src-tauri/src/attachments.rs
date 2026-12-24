@@ -141,13 +141,13 @@ impl AttachmentStore {
         policy: Option<&AttachmentsConfig>,
     ) -> Result<AttachmentMeta, String> {
         if bytes.is_empty() {
-            return Err("图片内容为空".into());
+            return Err("[CREEL_ERR:ATTACHMENT_EMPTY] Image content is empty.".into());
         }
         if bytes.len() > MAX_ATTACHMENT_BYTES {
-            return Err("单张图片超过 10 MB 上限".into());
+            return Err("[CREEL_ERR:ATTACHMENT_TOO_LARGE] Single image exceeds the 10 MB limit.".into());
         }
         let (ext, mime) = detect_image_format(bytes)
-            .ok_or_else(|| "仅支持 PNG、JPEG、WebP 或 GIF 图片".to_owned())?;
+            .ok_or_else(|| "[CREEL_ERR:ATTACHMENT_UNSUPPORTED_FORMAT] Only PNG, JPEG, WebP, or GIF images are supported.".to_owned())?;
 
         let clean_name = name
             .map(|n| n.trim().to_owned())
@@ -162,7 +162,7 @@ impl AttachmentStore {
 
         let mut guard = self.state.lock().unwrap();
         let inner = ready_inner_mut(&mut guard)?;
-        stdfs::create_dir_all(&inner.dir).map_err(|e| format!("附件目录不可用：{e}"))?;
+        stdfs::create_dir_all(&inner.dir).map_err(|e| format!("Attachment folder unavailable: {e}"))?;
 
         let id = generate_id(bytes);
         let file_name = format!("{id}.{ext}");
@@ -175,10 +175,10 @@ impl AttachmentStore {
             }
         } else {
             let tmp = inner.dir.join(format!("{file_name}.tmp"));
-            stdfs::write(&tmp, bytes).map_err(|e| format!("保存图片失败：{e}"))?;
+            stdfs::write(&tmp, bytes).map_err(|e| format!("Failed to save image: {e}"))?;
             if let Err(e) = stdfs::rename(&tmp, &dest) {
                 let _ = stdfs::remove_file(&tmp);
-                return Err(format!("写入图片失败：{e}"));
+                return Err(format!("Failed to write image: {e}"));
             }
         }
 
@@ -215,7 +215,7 @@ impl AttachmentStore {
                 if let Ok(canon) = stdfs::canonicalize(&candidate) {
                     if canon.starts_with(&inner.canonical_dir) {
                         stdfs::remove_file(&canon)
-                            .map_err(|e| format!("删除临时图片失败：{e}"))?;
+                            .map_err(|e| format!("Failed to delete temporary image: {e}"))?;
                         removed = true;
                     }
                 }
@@ -229,7 +229,9 @@ impl AttachmentStore {
             return Ok(Vec::new());
         }
         if ids.len() > MAX_ATTACHMENTS_PER_TURN {
-            return Err(format!("单条消息最多发送 {MAX_ATTACHMENTS_PER_TURN} 张图片"));
+            return Err(format!(
+                "[CREEL_ERR:ATTACHMENT_COUNT_LIMIT:{MAX_ATTACHMENTS_PER_TURN}] At most {MAX_ATTACHMENTS_PER_TURN} images can be sent in a single message."
+            ));
         }
         let guard = self.state.lock().unwrap();
         let inner = ready_inner(&guard)?;
@@ -245,7 +247,7 @@ impl AttachmentStore {
             let (canon, mime, size) = locate_by_id(&inner.dir, &inner.canonical_dir, id)?;
             total_bytes = total_bytes.saturating_add(size as usize);
             if total_bytes > MAX_TURN_ATTACHMENT_BYTES {
-                return Err("单条消息图片总大小超过 20 MB 上限".into());
+                return Err("[CREEL_ERR:ATTACHMENT_TOTAL_TOO_LARGE] Total image size in a single message exceeds the 20 MB limit.".into());
             }
             let meta = AttachmentMeta {
                 id: id.clone(),
@@ -395,7 +397,7 @@ impl AttachmentStore {
         F: FnOnce(Option<String>) -> Result<(), String>,
     {
         if is_filesystem_root(target_dir) {
-            return Err("不能直接选择磁盘根目录作为附件存储目录".into());
+            return Err("[CREEL_ERR:STORAGE_ROOT_FORBIDDEN] Cannot use a drive root directly as the attachment storage folder.".into());
         }
 
         let mut guard = self.state.lock().unwrap();
@@ -404,7 +406,7 @@ impl AttachmentStore {
                 // 原自定义目录已不可访问（如移动盘拔出），允许直接重绑/恢复到目标目录。
                 if let Some(prev) = old_dir {
                     if paths_overlap(prev, target_dir) {
-                        return Err("新目录不能与当前附件目录相同或互为父子目录".into());
+                        return Err("[CREEL_ERR:STORAGE_DIR_CONFLICT] The new folder cannot be the same as, or inside/containing, the current attachment folder.".into());
                     }
                 }
                 let (target_canon, index) = init_writable_dir(target_dir)?;
@@ -424,19 +426,19 @@ impl AttachmentStore {
                 if paths_overlap(&inner.dir, target_dir)
                     || paths_overlap(&inner.canonical_dir, target_dir)
                 {
-                    return Err("新目录不能与当前附件目录相同或互为父子目录".into());
+                    return Err("[CREEL_ERR:STORAGE_DIR_CONFLICT] The new folder cannot be the same as, or inside/containing, the current attachment folder.".into());
                 }
 
                 let target_existed = target_dir.exists();
                 if target_existed && !target_dir.is_dir() {
-                    return Err("目标路径不是文件夹".into());
+                    return Err("[CREEL_ERR:STORAGE_NOT_DIR] Target path is not a folder.".into());
                 }
                 let (target_canon, _) = init_writable_dir(target_dir)?;
                 if paths_overlap(&inner.canonical_dir, &target_canon) {
                     if !target_existed {
                         let _ = stdfs::remove_dir(&target_canon);
                     }
-                    return Err("新目录不能与当前附件目录相同或互为父子目录".into());
+                    return Err("[CREEL_ERR:STORAGE_DIR_CONFLICT] The new folder cannot be the same as, or inside/containing, the current attachment folder.".into());
                 }
 
                 let old_dir = inner.dir.clone();
@@ -454,7 +456,7 @@ impl AttachmentStore {
                     let dst_path = target_canon.join(&file_name);
                     if let Err(e) = copy_and_verify(&src_path, &dst_path, expected_size) {
                         rollback_migration(&copied_files, None, &target_canon, !target_existed);
-                        return Err(format!("复制附件文件失败：{e}"));
+                        return Err(format!("Failed to copy attachment file: {e}"));
                     }
                     copied_files.push(dst_path);
                     old_image_files.push(src_path);
@@ -518,8 +520,8 @@ fn session_key(agent: &str, native_id: &str) -> String {
 }
 
 fn init_dir(dir: &Path) -> Result<(PathBuf, DiskIndex), String> {
-    stdfs::create_dir_all(dir).map_err(|e| format!("初始化附件目录失败：{e}"))?;
-    let canonical = stdfs::canonicalize(dir).map_err(|e| format!("解析附件目录失败：{e}"))?;
+    stdfs::create_dir_all(dir).map_err(|e| format!("Failed to initialize attachment folder: {e}"))?;
+    let canonical = stdfs::canonicalize(dir).map_err(|e| format!("Failed to resolve attachment folder: {e}"))?;
     let index = load_index(dir);
     Ok((canonical, index))
 }
@@ -532,7 +534,7 @@ fn init_writable_dir(dir: &Path) -> Result<(PathBuf, DiskIndex), String> {
 
 fn verify_dir_writable(dir: &Path) -> Result<(), String> {
     let probe = dir.join(".creel-write-test.tmp");
-    stdfs::write(&probe, b"ok").map_err(|e| format!("目标目录不可写：{e}"))?;
+    stdfs::write(&probe, b"ok").map_err(|e| format!("Target folder is not writable: {e}"))?;
     let _ = stdfs::remove_file(&probe);
     Ok(())
 }
@@ -593,7 +595,7 @@ pub fn resolve_target_attachments_dir(selected: &Path) -> Result<PathBuf, String
         return Err("不能直接选择磁盘根目录作为附件存储目录".into());
     }
     if selected.exists() && !selected.is_dir() {
-        return Err("所选路径不是文件夹".into());
+        return Err("[CREEL_ERR:STORAGE_NOT_DIR] Selected path is not a folder.".into());
     }
     let has_index = selected.join(INDEX_FILE).is_file();
     let is_non_empty = stdfs::read_dir(selected)
@@ -608,7 +610,7 @@ pub fn resolve_target_attachments_dir(selected: &Path) -> Result<PathBuf, String
 }
 
 fn collect_migratable_files(dir: &Path) -> Result<Vec<(PathBuf, String, u64, bool)>, String> {
-    let entries = stdfs::read_dir(dir).map_err(|e| format!("读取旧附件目录失败：{e}"))?;
+    let entries = stdfs::read_dir(dir).map_err(|e| format!("Failed to read old attachment folder: {e}"))?;
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
@@ -638,7 +640,7 @@ fn copy_and_verify(src: &Path, dst: &Path, expected_size: u64) -> Result<(), Str
     let actual_size = stdfs::metadata(dst).map(|m| m.len()).map_err(|e| e.to_string())?;
     if copied != expected_size || actual_size != expected_size {
         let _ = stdfs::remove_file(dst);
-        return Err("校验复制后的文件大小不一致".into());
+        return Err("Copied file size mismatch.".into());
     }
     Ok(())
 }
@@ -672,11 +674,11 @@ fn rewrite_index_paths(index: &DiskIndex, target_canon: &Path) -> DiskIndex {
 }
 
 fn verify_index_file(path: &Path) -> Result<(), String> {
-    let bytes = stdfs::read(path).map_err(|e| format!("校验新附件索引失败：{e}"))?;
+    let bytes = stdfs::read(path).map_err(|e| format!("Failed to verify new attachment index: {e}"))?;
     let parsed: DiskIndex =
-        serde_json::from_slice(&bytes).map_err(|e| format!("新附件索引格式异常：{e}"))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("New attachment index is corrupted: {e}"))?;
     if parsed.version != INDEX_VERSION {
-        return Err("新附件索引版本不匹配".into());
+        return Err("New attachment index version mismatch.".into());
     }
     Ok(())
 }
@@ -802,7 +804,7 @@ fn cleanup_locked(
     now: SystemTime,
 ) -> Result<(u64, u64), String> {
     if !matches!(mode, "expired" | "all") {
-        return Err("未知清理模式".into());
+        return Err("Unknown cleanup mode.".into());
     }
     let files = scan_dir_files(&inner.dir, &inner.index);
     let mut removed_files = 0u64;
@@ -898,14 +900,14 @@ fn load_index(dir: &Path) -> DiskIndex {
 }
 
 fn save_index(dir: &Path, index: &DiskIndex) -> Result<(), String> {
-    stdfs::create_dir_all(dir).map_err(|e| format!("创建附件目录失败：{e}"))?;
-    let payload = serde_json::to_vec(index).map_err(|e| format!("序列化附件索引失败：{e}"))?;
+    stdfs::create_dir_all(dir).map_err(|e| format!("Failed to create attachment folder: {e}"))?;
+    let payload = serde_json::to_vec(index).map_err(|e| format!("Failed to serialize attachment index: {e}"))?;
     let dest = dir.join(INDEX_FILE);
     let tmp = dir.join(format!("{INDEX_FILE}.tmp"));
-    stdfs::write(&tmp, payload).map_err(|e| format!("写入附件索引失败：{e}"))?;
+    stdfs::write(&tmp, payload).map_err(|e| format!("Failed to write attachment index: {e}"))?;
     if let Err(e) = stdfs::rename(&tmp, &dest) {
         let _ = stdfs::remove_file(&tmp);
-        return Err(format!("提交附件索引失败：{e}"));
+        return Err(format!("Failed to commit attachment index: {e}"));
     }
     Ok(())
 }
@@ -921,10 +923,10 @@ fn is_id_referenced(index: &DiskIndex, id: &str) -> bool {
 
 fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty() || id.len() > 64 {
-        return Err("无效的图片附件编号".into());
+        return Err("Invalid image attachment ID.".into());
     }
     if !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("图片附件编号包含非法字符".into());
+        return Err("Image attachment ID contains invalid characters.".into());
     }
     Ok(())
 }
@@ -934,20 +936,20 @@ fn locate_by_id(dir: &Path, canonical_dir: &Path, id: &str) -> Result<(PathBuf, 
         let candidate = dir.join(format!("{id}.{ext}"));
         if candidate.is_file() {
             let canon = stdfs::canonicalize(&candidate)
-                .map_err(|e| format!("解析附件路径失败：{e}"))?;
+                .map_err(|e| format!("Failed to resolve attachment path: {e}"))?;
             if !canon.starts_with(canonical_dir) {
-                return Err("附件路径越界".into());
+                return Err("Attachment path is outside allowed folder.".into());
             }
             let size = stdfs::metadata(&canon)
-                .map_err(|e| format!("读取附件信息失败：{e}"))?
+                .map_err(|e| format!("Failed to read attachment metadata: {e}"))?
                 .len();
             if size > MAX_ATTACHMENT_BYTES as u64 {
-                return Err("单张图片超过 10 MB 上限".into());
+                return Err("[CREEL_ERR:ATTACHMENT_TOO_LARGE] Single image exceeds the 10 MB limit.".into());
             }
             return Ok((canon, *mime, size));
         }
     }
-    Err("图片附件不存在或已被清理".into())
+    Err("Image attachment does not exist or has been cleaned up.".into())
 }
 
 fn refresh_meta(dir: &Path, canonical_dir: &Path, meta: &AttachmentMeta) -> AttachmentMeta {

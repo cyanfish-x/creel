@@ -49,6 +49,26 @@ import {
   type CliLoginState,
 } from "./cliEnv";
 import { SettingsDialog, type SectionId } from "./SettingsDialog";
+import { formatError } from "./errors";
+import {
+  I18nProvider,
+  applyDocumentLang,
+  getStrings,
+  resolveLocale,
+  useStrings,
+  type LocalePreference,
+} from "./i18n";
+import type {
+  ChatPhaseKey,
+  PermissionModeKey,
+  TurnOutcomeKey,
+} from "./locales/en";
+import { OnboardingDialog } from "./OnboardingDialog";
+import {
+  evaluateFirstRunOnboarding,
+  loadOnboardingCompleted,
+  markOnboardingCompleted,
+} from "./onboarding";
 import {
   cleanupAttachments,
   formatCleanupFeedback,
@@ -122,9 +142,9 @@ import {
 import { extractSelectedSkills } from "./slashCommand";
 const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
-const projectName = (p: Project) =>
+const projectName = (p: Project, noProjectLabel = "No project") =>
   p.isNoProject
-    ? "无项目"
+    ? noProjectLabel
     : p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
 function UnreadDot({ title }: { title?: string }) {
   return (
@@ -160,11 +180,11 @@ function highlight(text: string, query: string) {
     typeof p === "string" ? p : <mark key={i}>{p.mark}</mark>,
   );
 }
-function relativeTime(ts?: number) {
+function relativeTime(ts: number | undefined, justNowLabel: string) {
   if (!ts) return "";
   const diff = Math.max(0, Date.now() - ts);
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "刚刚";
+  if (mins < 1) return justNowLabel;
   if (mins < 60) return `${mins}m`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h`;
@@ -212,13 +232,14 @@ function WindowControls() {
       unlisten?.();
     };
   }, []);
+  const s = useStrings();
   const win = getCurrentWindow();
   return (
     <div className="winControls">
       <button
         className="winBtn"
-        title="最小化"
-        aria-label="最小化"
+        title={s.main.minimize}
+        aria-label={s.main.minimize}
         onClick={() => void win.minimize()}
       >
         <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -227,8 +248,8 @@ function WindowControls() {
       </button>
       <button
         className="winBtn"
-        title={maximized ? "还原" : "最大化"}
-        aria-label={maximized ? "还原" : "最大化"}
+        title={maximized ? s.main.restore : s.main.maximize}
+        aria-label={maximized ? s.main.restore : s.main.maximize}
         onClick={() => void win.toggleMaximize()}
       >
         {maximized ? (
@@ -264,8 +285,8 @@ function WindowControls() {
       </button>
       <button
         className="winBtn winClose"
-        title="关闭"
-        aria-label="关闭"
+        title={s.main.close}
+        aria-label={s.main.close}
         onClick={() => void win.close()}
       >
         <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -324,10 +345,20 @@ function App({
     });
     return changed ? next : list;
   }, []);
-  const [settings, setSettings] = useState<Settings>(() => loadSettings());
+  const [settings, setSettings] = useState<Settings>(() => {
+    const loaded = loadSettings();
+    applyDocumentLang(resolveLocale(loaded.locale));
+    return loaded;
+  });
+  const activeLocale = resolveLocale(settings.locale);
+  const strings = getStrings(activeLocale);
+  const stringsRef = useRef(strings);
+  stringsRef.current = strings;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
-    useState<SectionId>("permissions");
+    useState<SectionId>("general");
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const onboardingEvaluatedRef = useRef(false);
   const [cliEnv, setCliEnv] = useState<CliEnvMap>(initialCliEnvMap);
   const [cliChecking, setCliChecking] = useState(false);
   const [cliLogin, setCliLogin] = useState<
@@ -480,19 +511,19 @@ function App({
     (files: File[]) => {
       if (!files.length) return;
       if (!native) {
-        setAttNotice("请在 Creel 桌面端粘贴图片");
+        setAttNotice(stringsRef.current.main.pasteDesktopOnly);
         return;
       }
       const targetChatId = active;
       const existing = chats.find((c) => c.id === targetChatId)?.attachments ?? [];
       const room = MAX_IMAGES_PER_TURN - existing.length;
       if (room <= 0) {
-        setAttNotice(`单条消息最多添加 ${MAX_IMAGES_PER_TURN} 张图片`);
+        setAttNotice(stringsRef.current.main.maxImagesPerTurn(MAX_IMAGES_PER_TURN));
         return;
       }
       const picked = files.slice(0, room);
       if (files.length > room) {
-        setAttNotice(`单条消息最多添加 ${MAX_IMAGES_PER_TURN} 张图片，已跳过多余图片`);
+        setAttNotice(stringsRef.current.main.maxImagesSkipped(MAX_IMAGES_PER_TURN));
       } else {
         setAttNotice("");
       }
@@ -506,7 +537,7 @@ function App({
             }));
           })
           .catch((err) => {
-            setAttNotice(String(err instanceof Error ? err.message : err));
+            setAttNotice(formatError(err, stringsRef.current.errors));
           })
           .finally(() => {
             setAttUploading((n) => Math.max(0, n - 1));
@@ -530,7 +561,7 @@ function App({
   });
   activeTargetRef.current = { id: active, agent, projectId: project.id };
   const noProj = isNoProject(project);
-  const title = chatTitle(current);
+  const title = chatTitle(current, strings);
   const projects = [
     ...new Map(
       chats.map((c) => {
@@ -541,7 +572,7 @@ function App({
   ];
 
   const { catalog, loading, problem } = current;
-  const history = chatHistory(chats, "");
+  const history = chatHistory(chats, "", strings);
   const filteredHistory = filterAndSortChats(history, listPrefs);
   const filtering = listPrefs.agent !== "all" || listPrefs.time !== "all";
   const filtersActive = hasActiveFilters(listPrefs);
@@ -553,12 +584,12 @@ function App({
     filteredHistory,
     !filtering,
   );
-  const localSearchHits = chatHistory(chats, search).map((c) => ({
+  const localSearchHits = chatHistory(chats, search, strings).map((c) => ({
     key: c.id,
     chatId: c.id,
     agent: c.agent,
     project: normalizeProject(c.project),
-    title: chatTitle(c),
+    title: chatTitle(c, strings),
     updatedAt: c.updatedAt ?? c.turns.at(-1)?.ended ?? c.turns.at(-1)?.started,
     snippet: undefined as string | undefined,
     summary: undefined as SessionSummary | undefined,
@@ -582,7 +613,7 @@ function App({
             path: h.cwd,
             ...(h.isNoProject ? { isNoProject: true } : {}),
           }),
-        title: existing ? chatTitle(existing) : h.title,
+        title: existing ? chatTitle(existing, strings) : h.title || strings.chat.untitled,
         updatedAt: h.updatedAt,
         snippet: h.snippet,
         summary: h,
@@ -645,7 +676,7 @@ function App({
       } catch (err) {
         setUsageError((prev) => ({
           ...prev,
-          [target]: err instanceof Error ? err.message : String(err),
+          [target]: formatError(err, stringsRef.current.errors),
         }));
       } finally {
         setUsageLoading((prev) => ({ ...prev, [target]: false }));
@@ -661,7 +692,7 @@ function App({
       const results = await checkCliEnv(target);
       setCliEnv((prev) => applyCliEnvUpdates(prev, results));
     } catch (err) {
-      setCliError(err instanceof Error ? err.message : String(err));
+      setCliError(formatError(err, stringsRef.current.errors));
     } finally {
       if (cliCheckSeq.current === seq) setCliChecking(false);
     }
@@ -695,7 +726,7 @@ function App({
       const next = await getStorageStats();
       setStorageStats(next);
     } catch (err) {
-      setStorageError(err instanceof Error ? err.message : String(err));
+      setStorageError(formatError(err, stringsRef.current.errors));
     } finally {
       setStorageLoading(false);
     }
@@ -705,12 +736,12 @@ function App({
     setStorageError("");
     setStorageNotice("");
     try {
-      const updated = await pickAttachmentsDir();
+      const updated = await pickAttachmentsDir(stringsRef.current);
       if (!updated) return;
       setStorageStats(updated);
-      setStorageNotice("已迁移图片附件并切换到新目录");
+      setStorageNotice(stringsRef.current.storageUi.migratedNotice);
     } catch (err) {
-      setStorageError(err instanceof Error ? err.message : String(err));
+      setStorageError(formatError(err, stringsRef.current.errors));
     } finally {
       setStorageBusy(false);
     }
@@ -722,9 +753,9 @@ function App({
     try {
       const updated = await resetAttachmentsDir();
       setStorageStats(updated);
-      setStorageNotice("已恢复默认附件存储目录");
+      setStorageNotice(stringsRef.current.storageUi.resetDirNotice);
     } catch (err) {
-      setStorageError(err instanceof Error ? err.message : String(err));
+      setStorageError(formatError(err, stringsRef.current.errors));
     } finally {
       setStorageBusy(false);
     }
@@ -734,7 +765,7 @@ function App({
     try {
       await openAttachmentsDir();
     } catch (err) {
-      setStorageError(err instanceof Error ? err.message : String(err));
+      setStorageError(formatError(err, stringsRef.current.errors));
     }
   }, []);
   const handleUpdateStoragePolicy = useCallback(
@@ -745,9 +776,9 @@ function App({
       try {
         const updated = await updateStoragePolicy(maxTotalBytes, maxAgeDays);
         setStorageStats(updated);
-        setStorageNotice("已更新自动清理策略");
+        setStorageNotice(stringsRef.current.storageUi.policyUpdatedNotice);
       } catch (err) {
-        setStorageError(err instanceof Error ? err.message : String(err));
+        setStorageError(formatError(err, stringsRef.current.errors));
       } finally {
         setStorageBusy(false);
       }
@@ -763,13 +794,13 @@ function App({
       setStorageStats(result.stats);
       setStorageNotice(formatCleanupFeedback(result, mode));
     } catch (err) {
-      setStorageError(err instanceof Error ? err.message : String(err));
+      setStorageError(formatError(err, stringsRef.current.errors));
     } finally {
       setStorageBusy(false);
     }
   }, []);
   const openSettings = useCallback(
-    (section: SectionId = "permissions") => {
+    (section: SectionId = "general") => {
       setSettingsSection(section);
       setSettingsOpen(true);
       if (section === "cli" && isTauri()) {
@@ -782,16 +813,30 @@ function App({
     },
     [refreshCliEnv, refreshStorageStats],
   );
+  const openOnboardingPreview = useCallback(() => {
+    setSettingsOpen(false);
+    setCliError("");
+    setStorageError("");
+    setOnboardingOpen(true);
+    if (isTauri()) {
+      void refreshCliEnv();
+      void refreshStorageStats();
+    }
+  }, [refreshCliEnv, refreshStorageStats]);
+  const completeOnboarding = useCallback(() => {
+    markOnboardingCompleted();
+    setOnboardingOpen(false);
+  }, []);
   const handlePickCli = useCallback(
     async (target: Agent) => {
       setCliError("");
       try {
-        const updated = await pickCliExecutable(target);
+        const updated = await pickCliExecutable(target, stringsRef.current);
         if (!updated) return;
         setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
         if (updated.status === "ready") reloadAgentData(target);
       } catch (err) {
-        setCliError(err instanceof Error ? err.message : String(err));
+        setCliError(formatError(err, stringsRef.current.errors));
       }
     },
     [reloadAgentData],
@@ -804,7 +849,7 @@ function App({
         setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
         if (updated.status === "ready") reloadAgentData(target);
       } catch (err) {
-        setCliError(err instanceof Error ? err.message : String(err));
+        setCliError(formatError(err, stringsRef.current.errors));
       }
     },
     [reloadAgentData],
@@ -821,9 +866,9 @@ function App({
           }));
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = formatError(err, stringsRef.current.errors);
         setCliError(msg);
-        if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(target);
+        if (shouldRefreshEnvOnError(err)) void refreshCliEnv(target);
       }
     },
     [refreshCliEnv],
@@ -832,7 +877,7 @@ function App({
     try {
       await cancelCliLogin(target);
     } catch (err) {
-      setCliError(err instanceof Error ? err.message : String(err));
+      setCliError(formatError(err, stringsRef.current.errors));
     }
   }, []);
 
@@ -962,6 +1007,21 @@ function App({
       ),
     ).finally(() => setRefreshing(false));
   }
+  useEffect(() => {
+    if (!native || onboardingEvaluatedRef.current) return;
+    const decision = evaluateFirstRunOnboarding(
+      cliEnv,
+      loadOnboardingCompleted(),
+    );
+    if (decision === "pending") return;
+    onboardingEvaluatedRef.current = true;
+    if (decision === "skip") {
+      markOnboardingCompleted();
+    } else {
+      setOnboardingOpen(true);
+      void refreshStorageStats();
+    }
+  }, [native, cliEnv, refreshStorageStats]);
   useEffect(() => {
     if (!native) return;
     let alive = true;
@@ -1288,6 +1348,13 @@ function App({
     setSettings(next);
     saveSettings(next);
   }
+  const updateLocalePreference = useCallback((locale: LocalePreference) => {
+    setSettings((prev) => {
+      const next: Settings = { ...prev, locale };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
   function openDraft(target: Project, requestedAgent?: Agent) {
     const saved = newChatDraft(chats, target);
     const nextAgentForBlank = requestedAgent ?? agent;
@@ -1321,7 +1388,9 @@ function App({
     setMenu("");
   }
   async function pick() {
-    const p = await invoke<Project | null>("pick_folder");
+    const p = await invoke<Project | null>("pick_folder", {
+      title: stringsRef.current.dialogs.pickProjectFolder,
+    });
     if (!p) return;
     const norm = normalizeProjectPath(p.path);
     if (!openedFoldersRef.current.some((x) => normalizeProjectPath(x) === norm)) {
@@ -1438,6 +1507,7 @@ function App({
             deletions: input.deletions,
             line: input.line,
             inProject: Boolean(rel && native && !noProj),
+            truncated: input.truncated,
           },
         ),
       );
@@ -1448,7 +1518,7 @@ function App({
   async function submit() {
     const params = { agent, project: project.id, chat: active };
     if (status) {
-      patch(active, (c) => ({ ...c, status: "停止中" }));
+      patch(active, (c) => ({ ...c, status: "stopping" }));
       try {
         await invoke("stop", params);
       } catch (error) {
@@ -1457,14 +1527,14 @@ function App({
           receive(
             prev.map((c) =>
               c.id === active &&
-              c.status === "停止中" &&
+              c.status === "stopping" &&
               c.turns.length === index + 1
                 ? { ...c, status }
                 : c,
             ),
             active,
             index,
-            { notice: "停止请求失败 · " + String(error) },
+            { notice: stringsRef.current.main.stopFailed(formatError(error, stringsRef.current.errors)) },
           ),
         );
       }
@@ -1479,7 +1549,7 @@ function App({
     const sentImages: ChatImage[] = attachments;
     patch(active, (c) => ({
       ...c,
-      status: "连接中",
+      status: "connecting",
       draft: "",
       attachments: [],
       turns: [
@@ -1521,7 +1591,7 @@ function App({
         if (ended?.error && shouldRefreshEnvOnError(ended.error)) {
           void refreshCliEnv(agent);
         }
-        if (ended && (ended.error !== "已停止" || sawContext)) {
+        if (ended && (!ended.stopped || sawContext)) {
           void loadUsage(agent, true);
         }
       },
@@ -1555,22 +1625,26 @@ function App({
     }
   }
   return (
-    <div
-      ref={appRef}
-      className={[
-        "app",
-        dark && "dark",
-        sideResizing && "sideResizing",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      style={
-        sideWidth !== null
-          ? ({ "--side-w-custom": `${sideWidth}px` } as React.CSSProperties)
-          : undefined
-      }
-      onClick={() => setMenu("")}
+    <I18nProvider
+      preference={settings.locale}
+      onChangePreference={updateLocalePreference}
     >
+      <div
+        ref={appRef}
+        className={[
+          "app",
+          dark && "dark",
+          sideResizing && "sideResizing",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={
+          sideWidth !== null
+            ? ({ "--side-w-custom": `${sideWidth}px` } as React.CSSProperties)
+            : undefined
+        }
+        onClick={() => setMenu("")}
+      >
       <div
         className={
           platform === "macos"
@@ -1591,8 +1665,8 @@ function App({
           <div className="tbLeftTools">
             <button
               className="tbIcon"
-              title={side ? "收起左侧栏" : "打开左侧栏"}
-              aria-label={side ? "收起左侧栏" : "打开左侧栏"}
+              title={side ? strings.main.collapseSidebar : strings.main.openSidebar}
+              aria-label={side ? strings.main.collapseSidebar : strings.main.openSidebar}
               aria-pressed={side}
               onClick={() => setSide(!side)}
             >
@@ -1600,8 +1674,8 @@ function App({
             </button>
             <button
               className="tbIcon"
-              title="搜索对话 (Ctrl P)"
-              aria-label="搜索对话"
+              title={strings.main.searchChatsTitle}
+              aria-label={strings.main.searchChatsAria}
               aria-pressed={searchOpen}
               onClick={() => setSearchOpen(true)}
             >
@@ -1610,8 +1684,8 @@ function App({
             {!side && (
               <button
                 className="tbIcon"
-                title="新建对话 (Ctrl K)"
-                aria-label="新建对话"
+                title={strings.main.newChatTitle}
+                aria-label={strings.main.newChatAria}
                 onClick={openNewChat}
               >
                 <Icon name="plus" />
@@ -1625,7 +1699,7 @@ function App({
             title={project.path}
             data-tauri-drag-region
           >
-            {projectName(project)}
+            {projectName(project, strings.main.noProject)}
           </span>
           <span className="tbSlash" data-tauri-drag-region>
             /
@@ -1638,8 +1712,8 @@ function App({
         <div className="tbTools">
           <button
             className="tbIcon"
-            title="切换主题"
-            aria-label="切换主题"
+            title={strings.main.toggleTheme}
+            aria-label={strings.main.toggleTheme}
             onClick={() => {
               const el = appRef.current;
               if (el) {
@@ -1660,10 +1734,12 @@ function App({
               className="tbIcon"
               title={
                 dockMax
-                  ? "还原右侧栏 (Ctrl+Shift+M)"
-                  : "最大化右侧栏 (Ctrl+Shift+M)"
+                  ? strings.main.restoreDockTitle
+                  : strings.main.maxDockTitle
               }
-              aria-label={dockMax ? "还原右侧栏" : "最大化右侧栏"}
+              aria-label={
+                dockMax ? strings.main.restoreDockAria : strings.main.maxDockAria
+              }
               aria-pressed={dockMax}
               onClick={() => setDockMax((v) => !v)}
             >
@@ -1672,8 +1748,8 @@ function App({
           )}
           <button
             className="tbIcon flip"
-            title={dock ? "收起右侧栏" : "打开右侧栏"}
-            aria-label={dock ? "收起右侧栏" : "打开右侧栏"}
+            title={dock ? strings.main.collapseDock : strings.main.openDock}
+            aria-label={dock ? strings.main.collapseDock : strings.main.openDock}
             aria-pressed={dock}
             onClick={() => {
               if (dock) setDockMax(false);
@@ -1699,17 +1775,17 @@ function App({
       <aside aria-hidden={!side}>
           <button className="new" onClick={openNewChat}>
             <Icon name="plus" />
-            新建对话<kbd className="push">Ctrl K</kbd>
+            {strings.chat.newChat}<kbd className="push">Ctrl K</kbd>
           </button>
           <div className="navHead">
-            <small className="navLabel">会话列表</small>
+            <small className="navLabel">{strings.main.sessionsLabel}</small>
             <div className="navHeadActions">
               <button
                 className={
                   refreshing ? "navFilterBtn spinning" : "navFilterBtn"
                 }
-                title="刷新会话列表"
-                aria-label="刷新会话列表"
+                title={strings.main.refreshSessions}
+                aria-label={strings.main.refreshSessions}
                 disabled={!native || refreshing}
                 onClick={refreshSessions}
               >
@@ -1717,8 +1793,8 @@ function App({
               </button>
               <button
                 className="navFilterBtn"
-                title="排序与过滤"
-                aria-label="排序与过滤"
+                title={strings.main.sortAndFilter}
+                aria-label={strings.main.sortAndFilter}
                 aria-expanded={menu === "list"}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1735,16 +1811,16 @@ function App({
               <div
                 className="menu listMenu"
                 role="dialog"
-                aria-label="排序与过滤"
+                aria-label={strings.main.sortAndFilter}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="listMenuRow">
-                  <span className="listMenuLabel">分组</span>
+                  <span className="listMenuLabel">{strings.main.groupLabel}</span>
                   <div className="listSeg">
                     {(
                       [
-                        ["project", "按项目"],
-                        ["none", "不分组"],
+                        ["project", strings.main.groupByProject],
+                        ["none", strings.main.groupNone],
                       ] as [GroupMode, string][]
                     ).map(([v, label]) => (
                       <button
@@ -1758,12 +1834,12 @@ function App({
                   </div>
                 </div>
                 <div className="listMenuRow">
-                  <span className="listMenuLabel">排序</span>
+                  <span className="listMenuLabel">{strings.main.sortLabel}</span>
                   <div className="listSeg">
                     {(
                       [
-                        ["desc", "最新在前"],
-                        ["asc", "最早在前"],
+                        ["desc", strings.main.sortNewest],
+                        ["asc", strings.main.sortOldest],
                       ] as [SortOrder, string][]
                     ).map(([v, label]) => (
                       <button
@@ -1781,7 +1857,7 @@ function App({
                   <div className="listSeg">
                     {(
                       [
-                        ["all", "全部"],
+                        ["all", strings.main.filterAll],
                         ["codex", "Codex"],
                         ["agy", "Antigravity"],
                       ] as [AgentFilter, string][]
@@ -1797,14 +1873,14 @@ function App({
                   </div>
                 </div>
                 <div className="listMenuRow">
-                  <span className="listMenuLabel">时间</span>
+                  <span className="listMenuLabel">{strings.main.timeLabel}</span>
                   <div className="listSeg">
                     {(
                       [
-                        ["all", "全部"],
-                        ["today", "今天"],
-                        ["7d", "7 天"],
-                        ["30d", "30 天"],
+                        ["all", strings.main.filterAll],
+                        ["today", strings.main.timeToday],
+                        ["7d", strings.main.time7d],
+                        ["30d", strings.main.time30d],
                       ] as [TimeFilter, string][]
                     ).map(([v, label]) => (
                       <button
@@ -1833,15 +1909,15 @@ function App({
                   >
                     <Icon name="check" />
                     {unreadCount > 0
-                      ? `全部标为已读 (${unreadCount})`
-                      : "全部已读"}
+                      ? strings.main.markAllRead(unreadCount)
+                      : strings.main.allRead}
                   </button>
                   {filtersActive && (
                     <button
                       className="push"
                       onClick={() => setListPrefs(defaultListPrefs())}
                     >
-                      重置
+                      {strings.main.resetFilters}
                     </button>
                   )}
                 </div>
@@ -1876,9 +1952,9 @@ function App({
                         }
                       >
                         <Icon name="folder" />
-                        <span className="clip">{projectName(p)}</span>
+                        <span className="clip">{projectName(p, strings.main.noProject)}</span>
                         <span className="push">
-                          {hasUnread && <UnreadDot title="有未读对话" />}
+                          {hasUnread && <UnreadDot title={strings.main.hasUnread} />}
                           <Icon name={isFolded ? "right" : "down"} />
                         </span>
                       </button>
@@ -1890,6 +1966,7 @@ function App({
                             updatedAt,
                             nowTick,
                             c.turns.at(-1)?.time,
+                            strings,
                           );
                           return (
                             <button
@@ -1907,17 +1984,26 @@ function App({
                               }}
                             >
                               <Icon name={c.agent} />
-                              <span className="clip">{chatTitle(c)}</span>
+                              <span className="clip">{chatTitle(c, strings)}</span>
                               <small className="push threadTime">
-                                {c.status === "等待审批" ? (
-                                  <span className="waiting">等待审批</span>
+                                {c.status === "waiting_approval" ? (
+                                  <span className="waiting">
+                                    {strings.phases.waiting_approval}
+                                  </span>
                                 ) : (
-                                  c.status ||
+                                  (c.status
+                                    ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
+                                    : "") ||
                                   (unread ? (
                                     <span className="unread">
                                       <UnreadDot />
                                       {c.unread
-                                        ? c.turns.at(-1)?.outcome
+                                        ? (() => {
+                                            const o = c.turns.at(-1)?.outcome;
+                                            return o
+                                              ? (strings.outcomes[o as TurnOutcomeKey] ?? o)
+                                              : "";
+                                          })()
                                         : timeText}
                                     </span>
                                   ) : (
@@ -1932,7 +2018,7 @@ function App({
                   );
                 })
               ) : (
-                <div className="navEmpty">无匹配对话</div>
+                <div className="navEmpty">{strings.main.noMatchingChats}</div>
               )
             ) : filteredHistory.length ? (
               filteredHistory.map((c) => {
@@ -1942,6 +2028,7 @@ function App({
                   updatedAt,
                   nowTick,
                   c.turns.at(-1)?.time,
+                  strings,
                 );
                 return (
                   <button
@@ -1961,16 +2048,27 @@ function App({
                     }}
                   >
                     <Icon name={c.agent} />
-                    <span className="clip">{chatTitle(c)}</span>
+                    <span className="clip">{chatTitle(c, strings)}</span>
                     <small className="push threadTime">
-                      {c.status === "等待审批" ? (
-                        <span className="waiting">等待审批</span>
+                      {c.status === "waiting_approval" ? (
+                        <span className="waiting">
+                          {strings.phases.waiting_approval}
+                        </span>
                       ) : (
-                        c.status ||
+                        (c.status
+                          ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
+                          : "") ||
                         (unread ? (
                           <span className="unread">
                             <UnreadDot />
-                            {c.unread ? c.turns.at(-1)?.outcome : timeText}
+                            {c.unread
+                              ? (() => {
+                                  const o = c.turns.at(-1)?.outcome;
+                                  return o
+                                    ? (strings.outcomes[o as TurnOutcomeKey] ?? o)
+                                    : "";
+                                })()
+                              : timeText}
                           </span>
                         ) : (
                           timeText
@@ -1981,7 +2079,7 @@ function App({
                 );
               })
             ) : (
-              <div className="navEmpty">无匹配对话</div>
+              <div className="navEmpty">{strings.main.noMatchingChats}</div>
             )}
           </nav>
           {hoverCard && (
@@ -1991,12 +2089,12 @@ function App({
               role="tooltip"
             >
               <div className="threadHoverTitle">
-                {chatTitle(hoverCard.chat)}
+                {chatTitle(hoverCard.chat, strings)}
               </div>
               <div className="threadHoverMeta">
                 <Icon name="folder" />
                 <span className="clip">
-                  {projectName(hoverCard.chat.project)}
+                  {projectName(hoverCard.chat.project, strings.main.noProject)}
                 </span>
               </div>
               {(() => {
@@ -2008,7 +2106,7 @@ function App({
                 return updated ? (
                   <div className="threadHoverMeta">
                     <Icon name="clock" />
-                    <span>更新于 {updated}</span>
+                    <span>{strings.main.updatedAt(updated)}</span>
                   </div>
                 ) : null;
               })()}
@@ -2018,11 +2116,11 @@ function App({
             <button
               type="button"
               className="settings-trigger"
-              title="设置"
-              onClick={() => openSettings("permissions")}
+              title={strings.settings.title}
+              onClick={() => openSettings("general")}
             >
               <Icon name="settings" />
-              <span>设置</span>
+              <span>{strings.settings.title}</span>
             </button>
           </footer>
         </aside>
@@ -2030,8 +2128,8 @@ function App({
         className={sideResizing ? "sideGrip active" : "sideGrip"}
         role="separator"
         aria-orientation="vertical"
-        aria-label="调整左侧栏宽度"
-        title="拖动调整宽度，双击恢复默认"
+        aria-label={strings.main.resizeSidebarAria}
+        title={strings.main.resizeSidebarTitle}
         onDoubleClick={() => {
           appRef.current?.style.removeProperty("--side-w-custom");
           setSideWidth(null);
@@ -2063,7 +2161,7 @@ function App({
       {side && (
         <button
           className="scrim"
-          aria-label="收起侧栏"
+          aria-label={strings.main.collapseSidebar}
           onClick={() => setSide(false)}
         />
       )}
@@ -2089,12 +2187,12 @@ function App({
           <div className="wrap">
             {!turns.length && current.loadingHistory && (
               <div className="empty">
-                <p>正在加载原生会话历史…</p>
+                <p>{strings.main.loadingHistory}</p>
               </div>
             )}
             {!turns.length && current.historyError && (
               <div className="empty">
-                <p>历史加载失败 · {current.historyError}</p>
+                <p>{strings.main.historyFailed(formatError(current.historyError, strings.errors))}</p>
               </div>
             )}
             {!turns.length &&
@@ -2102,7 +2200,7 @@ function App({
               !current.historyError && (
                 <div className="empty">
                   <img src={logo} width="44" alt="" />
-                  <h2>选择对话助手</h2>
+                  <h2>{strings.main.chooseAgent}</h2>
                   {agents.map((a) => (
                     <button
                       key={a}
@@ -2115,14 +2213,14 @@ function App({
                   ))}
                   {native && areBothCliUnavailable(cliEnv) && (
                     <div className="emptyCliHint">
-                      <p>未检测到可用的 CLI 环境，请先安装、登录或手动定位可执行文件。</p>
+                      <p>{strings.main.noCliBanner}</p>
                       <button
                         type="button"
                         className="emptyCliBtn"
                         onClick={() => openSettings("cli")}
                       >
                         <Icon name="term" />
-                        <span>打开 CLI 环境设置</span>
+                        <span>{strings.main.openCliSettings}</span>
                       </button>
                     </div>
                   )}
@@ -2139,7 +2237,7 @@ function App({
                           return (
                             <span key={img.id} className="questionImgMissing">
                               <Icon name="file" />
-                              图片已缺失
+                              {strings.main.imageMissing}
                             </span>
                           );
                         }
@@ -2148,10 +2246,10 @@ function App({
                             key={img.id}
                             type="button"
                             className="questionImgBtn"
-                            title="点击查看大图"
+                            title={strings.main.clickZoom}
                             onClick={() => setPreviewImg(src)}
                           >
-                            <img src={src} alt={img.name || "附件图片"} />
+                            <img src={src} alt={img.name || strings.main.attachedImageAlt} />
                           </button>
                         );
                       })}
@@ -2171,7 +2269,7 @@ function App({
                                 key={idx}
                                 type="button"
                                 className="mentionPill"
-                                title={`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}（点击预览）`}
+                                title={strings.markdown.clickToPreview(`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`)}
                                 onClick={() =>
                                   openFilePreview(part.ref.path, part.ref.line)
                                 }
@@ -2205,7 +2303,7 @@ function App({
           {away && (
             <button
               className="jump"
-              title="回到底部"
+              title={strings.main.scrollBottom}
               onClick={() => {
                 follow.current = true;
                 stream.current!.scrollTop = stream.current!.scrollHeight;
@@ -2218,7 +2316,7 @@ function App({
           {native &&
             !areBothCliUnavailable(cliEnv) &&
             (() => {
-              const notice = cliInlineNotice(cliEnv[agent]);
+              const notice = cliInlineNotice(cliEnv[agent], strings);
               if (!notice) return null;
               const running = cliLogin[agent]?.phase === "running";
               return (
@@ -2230,13 +2328,13 @@ function App({
                       running ? (
                         <>
                           <button type="button" disabled>
-                            等待浏览器确认…
+                            {strings.cli.waitingBrowser}
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleCancelCliLogin(agent)}
                           >
-                            取消
+                            {strings.common.cancel}
                           </button>
                         </>
                       ) : (
@@ -2246,13 +2344,13 @@ function App({
                             className="primary"
                             onClick={() => void handleStartCliLogin(agent)}
                           >
-                            登录
+                            {strings.cli.signIn}
                           </button>
                           <button
                             type="button"
                             onClick={() => openSettings("cli")}
                           >
-                            CLI 设置
+                            {strings.main.cliSettingsShort}
                           </button>
                         </>
                       )
@@ -2262,7 +2360,7 @@ function App({
                         className="primary"
                         onClick={() => openSettings("cli")}
                       >
-                        去定位
+                        {strings.main.goLocate}
                       </button>
                     )}
                   </div>
@@ -2271,20 +2369,20 @@ function App({
             })()}
           <div className="context">
             <button
-              title={noProj ? "不关联项目目录（仅全局技能）" : project.path}
+              title={noProj ? strings.main.noProjectTitle : project.path}
               onClick={(e) => {
                 e.stopPropagation();
                 setMenu(menu === "workspace" ? "" : "workspace");
               }}
             >
               <Icon name={noProj ? "chat" : "folder"} />
-              <span className="clip">{projectName(project)}</span>
+              <span className="clip">{projectName(project, strings.main.noProject)}</span>
               <Icon name="down" />
             </button>
             {native && !noProj && (
               <BranchPicker
                 project={project.id}
-                projectLabel={projectName(project)}
+                projectLabel={projectName(project, strings.main.noProject)}
                 status={gitStatus[project.id]}
                 busy={!!status}
                 open={menu === "branch"}
@@ -2299,7 +2397,7 @@ function App({
             {menu === "workspace" && (
               <div className="menu workspace">
                 <small>
-                  {turns.length ? "切换将新建独立对话" : "选择项目"}
+                  {turns.length ? strings.main.switchCreatesNewChat : strings.main.selectProject}
                 </small>
                 <div className="workspaceList">
                   {projects
@@ -2312,18 +2410,18 @@ function App({
                         onClick={() => switchProject(p)}
                       >
                         <Icon name="folder" />
-                        <span className="clip">{projectName(p)}</span>
+                        <span className="clip">{projectName(p, strings.main.noProject)}</span>
                       </button>
                     ))}
                 </div>
                 <div className="menuDivider" role="separator" />
                 <button
                   disabled={!native}
-                  title="打开本地文件夹"
+                  title={strings.main.openLocalFolder}
                   onClick={pick}
                 >
                   <Icon name="plus" />
-                  <span className="clip">新项目</span>
+                  <span className="clip">{strings.main.newProject}</span>
                 </button>
                 {noProject && (
                   <>
@@ -2331,11 +2429,11 @@ function App({
                     <button
                       key={`no-project-${noProject.id}`}
                       className={noProj ? "active" : undefined}
-                      title="不关联项目目录（仅全局技能）"
+                      title={strings.main.noProjectTitle}
                       onClick={() => switchProject(noProject)}
                     >
                       <Icon name="chat" />
-                      <span className="clip">无项目</span>
+                      <span className="clip">{strings.main.noProject}</span>
                     </button>
                   </>
                 )}
@@ -2344,7 +2442,7 @@ function App({
           </div>
           <div className="box">
             {attachments.length > 0 && (
-              <div className="composerAttachments" aria-label="待发送图片">
+              <div className="composerAttachments" aria-label={strings.main.pendingImagesAria}>
                 {attachments.map((img) => {
                   const src = imageSrc(img);
                   return (
@@ -2352,11 +2450,11 @@ function App({
                       <button
                         type="button"
                         className="attThumbBtn"
-                        title={img.name || "点击预览大图"}
+                        title={img.name || strings.main.clickZoom}
                         onClick={() => src && setPreviewImg(src)}
                       >
                         {src ? (
-                          <img src={src} alt={img.name || "待发送图片"} />
+                          <img src={src} alt={img.name || strings.main.pendingImageAlt} />
                         ) : (
                           <Icon name="file" />
                         )}
@@ -2364,8 +2462,8 @@ function App({
                       <button
                         type="button"
                         className="attRemove"
-                        aria-label="移除图片"
-                        title="移除图片"
+                        aria-label={strings.main.removeImage}
+                        title={strings.main.removeImage}
                         onClick={() => removeAttachment(active, img.id)}
                       >
                         ×
@@ -2380,8 +2478,8 @@ function App({
               ref={input}
               placeholder={
                 noProj
-                  ? "给 " + names[agent] + " 发送消息…（输入 / 调用技能）"
-                  : "给 " + names[agent] + " 发送消息…（输入 @ 引用文件，/ 调用技能）"
+                  ? strings.main.composerPlaceholderNoProj(names[agent])
+                  : strings.main.composerPlaceholder(names[agent])
               }
               value={draft}
               projectId={project.id}
@@ -2417,7 +2515,7 @@ function App({
                       <span className="menuGlyph" aria-hidden="true">
                         @
                       </span>
-                      引用文件
+                      {strings.main.referenceFile}
                     </button>
                   )}
                   <button
@@ -2430,7 +2528,7 @@ function App({
                     <span className="menuGlyph" aria-hidden="true">
                       /
                     </span>
-                    调用技能
+                    {strings.main.invokeSkill}
                   </button>
                   <div className="menuDivider" role="separator" />
                   <div
@@ -2455,12 +2553,12 @@ function App({
                       onClick={() => setAgentSubOpen((v) => !v)}
                     >
                       <Icon name={agent} />
-                      <span>切换助手</span>
+                      <span>{strings.main.switchAgent}</span>
                       <Icon name="right" />
                     </button>
                     {agentSubOpen && (
                       <div className="menu submenu" role="menu">
-                        {turns.length > 0 && <small>切换将新建对话</small>}
+                        {turns.length > 0 && <small>{strings.main.switchNewChatHint}</small>}
                         {agents.map((a) => (
                           <button
                             key={a}
@@ -2480,8 +2578,8 @@ function App({
               )}
               <button
                 className="plusBtn"
-                title="更多操作（引用、技能、助手）"
-                aria-label="更多操作"
+                title={strings.main.moreActionsTitle}
+                aria-label={strings.main.moreActionsAria}
                 aria-haspopup="menu"
                 aria-expanded={menu === "plus"}
                 onClick={(e) => {
@@ -2493,20 +2591,24 @@ function App({
               </button>
               {native && permissionModes.length > 0 && (
                 <Select
-                  label="权限模式"
-                  header={`应如何批准 ${names[agent]} 操作？`}
+                  label={strings.main.permissionMode}
+                  header={strings.main.permissionHeader(names[agent])}
                   variant="ghost"
                   placement="top"
                   align="left"
                   minWidth={0}
                   showArrow={false}
                   value={effectiveMode}
-                  options={permissionModes.map((m) => ({
-                    value: m.value,
-                    label: m.name ?? m.value,
-                    description: m.description,
-                    tone: m.tone,
-                  }))}
+                  options={permissionModes.map((m) => {
+                    const loc =
+                      strings.permissionModes[m.value as PermissionModeKey];
+                    return {
+                      value: m.value,
+                      label: loc?.name ?? m.name ?? m.value,
+                      description: loc?.description ?? m.description,
+                      tone: m.tone,
+                    };
+                  })}
                   onChange={changeMode}
                 />
               )}
@@ -2539,13 +2641,13 @@ function App({
                 className="send"
                 disabled={
                   !native ||
-                  status === "停止中" ||
+                  status === "stopping" ||
                   (!status &&
                     (!!loading ||
                       attUploading > 0 ||
                       (!draft.trim() && !attachments.length)))
                 }
-                title={status ? "停止" : "发送"}
+                title={status ? strings.main.stop : strings.main.send}
                 onClick={submit}
               >
                 <Icon name={status ? "stop" : "up"} />
@@ -2556,13 +2658,13 @@ function App({
             {native
               ? problem
                 ? catalog
-                  ? "切换失败，保留原模型"
-                  : "模型读取失败，将使用 CLI 默认值"
-                : status === "等待审批"
-                  ? "等待处理权限请求"
-                  : "未知权限请求默认拒绝"
-              : "请在 Creel 桌面端发送消息"}
-            <span className="push">Shift + Enter 换行</span>
+                  ? strings.main.footerSwitchFailed
+                  : strings.main.footerModelsFailed
+                : status === "waiting_approval"
+                  ? strings.main.footerWaitingApproval
+                  : strings.main.footerDefaultDeny
+              : strings.main.footerDesktopOnly}
+            <span className="push">{strings.main.shiftEnterNewline}</span>
           </footer>
         </div>
       </main>
@@ -2571,7 +2673,7 @@ function App({
           state={dockState}
           setState={setDockState}
           ctx={{ projectId: project.id, chatId: active }}
-          projectLabel={projectName(project)}
+          projectLabel={projectName(project, strings.main.noProject)}
           chatTitle={title}
           maximized={dock && dockMax}
           onShowChat={() => setDockMax(false)}
@@ -2604,7 +2706,7 @@ function App({
       <dialog
         ref={searchDialog}
         className="searchDialog"
-        aria-label="搜索对话"
+        aria-label={strings.main.searchChatsAria}
         onCancel={(e) => {
           e.preventDefault();
           setSearchOpen(false);
@@ -2618,7 +2720,7 @@ function App({
           <input
             ref={searchInput}
             type="search"
-            placeholder="搜索对话…"
+            placeholder={strings.main.searchPlaceholder}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -2639,7 +2741,7 @@ function App({
               }
             }}
           />
-          {searching && <small className="searchStatus">搜索中…</small>}
+          {searching && <small className="searchStatus">{strings.main.searching}</small>}
           <kbd>Esc</kbd>
         </div>
         <div className="searchResults">
@@ -2657,10 +2759,10 @@ function App({
                     <span className="clip">{highlight(c.title, search)}</span>
                     <span className="searchMeta clip">
                       <Icon name={c.project.isNoProject ? "chat" : "folder"} />
-                      <span className="clip">{projectName(c.project)}</span>
+                      <span className="clip">{projectName(c.project, strings.main.noProject)}</span>
                     </span>
                     <span className="searchTime">
-                      {relativeTime(c.updatedAt)}
+                      {relativeTime(c.updatedAt, strings.sidebar.justNow)}
                     </span>
                   </div>
                   {c.snippet && (
@@ -2673,7 +2775,7 @@ function App({
             ))
           ) : (
             <div className="searchEmpty">
-              {searching ? "正在搜索对话内容…" : "未找到匹配的对话"}
+              {searching ? strings.main.searchingContent : strings.main.noMatchingChats}
             </div>
           )}
         </div>
@@ -2706,6 +2808,7 @@ function App({
         onClearCli={(target) => void handleClearCli(target)}
         onStartCliLogin={(target) => void handleStartCliLogin(target)}
         onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
+        onOpenOnboarding={openOnboardingPreview}
         storageStats={storageStats}
         storageLoading={storageLoading}
         storageBusy={storageBusy}
@@ -2720,13 +2823,38 @@ function App({
         }
         onCleanupStorage={(mode) => void handleCleanupStorage(mode)}
       />
+      <OnboardingDialog
+        open={onboardingOpen}
+        logoSrc={logo}
+        cliEnv={cliEnv}
+        cliChecking={cliChecking}
+        cliLogin={cliLogin}
+        cliError={cliError}
+        projectCount={projects.filter((p) => !isNoProject(p)).length}
+        storageStats={storageStats}
+        storageLoading={storageLoading}
+        storageBusy={storageBusy}
+        storageError={storageError}
+        onRecheckCli={(target) => {
+          setCliError("");
+          void refreshCliEnv(target);
+        }}
+        onPickCli={(target) => void handlePickCli(target)}
+        onClearCli={(target) => void handleClearCli(target)}
+        onStartCliLogin={(target) => void handleStartCliLogin(target)}
+        onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
+        onPickProject={() => void pick()}
+        onPickStorageDir={() => void handlePickStorageDir()}
+        onComplete={completeOnboarding}
+      />
       {previewImg && (
         <ImageLightbox
           src={previewImg}
           onClose={() => setPreviewImg(null)}
         />
       )}
-    </div>
+      </div>
+    </I18nProvider>
   );
 }
 
@@ -2734,7 +2862,7 @@ import logo from "./logo.svg";
 const root = createRoot(document.getElementById("root")!);
 async function start() {
   const native = isTauri();
-  const path = native ? await invoke<string>("initial_folder") : "浏览器预览";
+  const path = native ? await invoke<string>("initial_folder") : getStrings(resolveLocale(loadSettings().locale)).main.browserPreview;
   const noProject = native
     ? await invoke<Project>("no_project_folder").catch(() => null)
     : null;

@@ -28,6 +28,8 @@ import {
   history,
   historyKeymap,
 } from "@codemirror/commands";
+import { formatError } from "./errors";
+import { useI18n } from "./i18n";
 import { Icon } from "./Icon";
 import { baseName, searchFiles } from "./fs";
 import {
@@ -76,6 +78,7 @@ class MentionPillWidget extends WidgetType {
   constructor(
     readonly raw: string,
     readonly fileRef: FileRef,
+    readonly tooltip: string,
     readonly onOpen: (path: string, line?: number) => void,
   ) {
     super();
@@ -85,7 +88,8 @@ class MentionPillWidget extends WidgetType {
     return (
       this.raw === other.raw &&
       this.fileRef.path === other.fileRef.path &&
-      this.fileRef.line === other.fileRef.line
+      this.fileRef.line === other.fileRef.line &&
+      this.tooltip === other.tooltip
     );
   }
 
@@ -94,7 +98,7 @@ class MentionPillWidget extends WidgetType {
     btn.type = "button";
     btn.className = "mentionPill";
     btn.setAttribute("contenteditable", "false");
-    btn.title = `${this.fileRef.path}${this.fileRef.line ? `:${this.fileRef.line}` : ""}（点击预览）`;
+    btn.title = this.tooltip;
 
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -137,6 +141,7 @@ class MentionPillWidget extends WidgetType {
 function buildMentionDecorations(
   view: EditorView,
   projectPath: string,
+  formatTooltip: (path: string) => string,
   onOpen: (path: string, line?: number) => void,
 ): DecorationSet {
   const text = view.state.doc.toString();
@@ -164,7 +169,14 @@ function buildMentionDecorations(
       from,
       to,
       Decoration.replace({
-        widget: new MentionPillWidget(part.raw, part.ref, onOpen),
+        widget: new MentionPillWidget(
+          part.raw,
+          part.ref,
+          formatTooltip(
+            `${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`,
+          ),
+          onOpen,
+        ),
         inclusive: false,
       }),
     );
@@ -197,6 +209,9 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     const [mention, setMention] = useState<ActiveMention | null>(null);
     const [slash, setSlash] = useState<ActiveSlash | null>(null);
     const [results, setResults] = useState<string[]>([]);
+    const { locale, strings } = useI18n();
+    const stringsRef = useRef(strings);
+    stringsRef.current = strings;
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [activeIdx, setActiveIdx] = useState(0);
@@ -312,6 +327,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
               : buildMentionDecorations(
                   view,
                   projectPathRef.current,
+                  (p) => stringsRef.current.markdown.clickToPreview(p),
                   (p, l) => onOpenFileRef.current(p, l),
                 );
           }
@@ -329,6 +345,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                 : buildMentionDecorations(
                     update.view,
                     projectPathRef.current,
+                    (p) => stringsRef.current.markdown.clickToPreview(p),
                     (p, l) => onOpenFileRef.current(p, l),
                   );
             }
@@ -555,13 +572,13 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       setSlash(null);
     }, [value]);
 
-    // 项目路径或禁用态变化时重绘 pill
+    // 项目路径、禁用态或语言变化时重绘 pill（更新 tooltip）
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
       if (disableMentions) setMention(null);
       view.dispatch({ effects: refreshMentionDecos.of(null) });
-    }, [projectPath, disableMentions]);
+    }, [projectPath, disableMentions, locale]);
 
     // 切换 Agent 等场景下同步 placeholder 与 aria-label
     useEffect(() => {
@@ -611,7 +628,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       }
       if (!native) {
         setLoading(false);
-        setError("请在 Creel 桌面端搜索文件");
+        setError(strings.composer.desktopSearchOnly);
         setResults([]);
         return;
       }
@@ -627,7 +644,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           })
           .catch((err) => {
             if (seqRef.current !== id) return;
-            setError(String(err));
+            setError(formatError(err, stringsRef.current.errors));
             setResults([]);
           })
           .finally(() => {
@@ -643,11 +660,11 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           <div
             className="mentionPopup"
             role="listbox"
-            aria-label="命令与技能"
+            aria-label={strings.composer.slashAria}
             onMouseDown={(e) => e.preventDefault()}
           >
             <div className="mentionHead">
-              <span>命令与技能</span>
+              <span>{strings.composer.slashTitle}</span>
               {slashList.length > 0 && <small>{slashList.length}</small>}
             </div>
             <div className="mentionList" ref={mentionListRef}>
@@ -683,10 +700,10 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
               ) : (
                 <div className="mentionEmpty">
                   {commands.length
-                    ? "未找到匹配的命令或技能"
+                    ? strings.composer.slashNoMatches
                     : native
-                      ? "当前会话暂无可用命令或技能"
-                      : "请在 Creel 桌面端使用命令与技能"}
+                      ? strings.composer.slashEmpty
+                      : strings.composer.slashDesktopOnly}
                 </div>
               )}
             </div>
@@ -696,12 +713,16 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
           <div
             className="mentionPopup"
             role="listbox"
-            aria-label="引用项目文件"
+            aria-label={strings.composer.mentionAria}
             onMouseDown={(e) => e.preventDefault()}
           >
             <div className="mentionHead">
-              <span>{trimmedQuery ? "文件" : "最近打开"}</span>
-              {loading && <small>搜索中…</small>}
+              <span>
+                {trimmedQuery
+                  ? strings.composer.mentionFiles
+                  : strings.composer.mentionRecent}
+              </span>
+              {loading && <small>{strings.composer.searching}</small>}
             </div>
             <div className="mentionList" ref={mentionListRef}>
               {error ? (
@@ -754,9 +775,9 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                 <div className="mentionEmpty">
                   {trimmedQuery
                     ? loading
-                      ? "正在搜索文件…"
-                      : "未找到匹配的文件"
-                    : "继续输入关键词搜索项目文件"}
+                      ? strings.composer.searchingFiles
+                      : strings.composer.noMatchingFiles
+                    : strings.composer.keepTyping}
                 </div>
               )}
             </div>

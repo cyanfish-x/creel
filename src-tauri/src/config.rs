@@ -49,7 +49,7 @@ impl CliPathsConfig {
         match agent {
             "codex" => self.codex = normalized,
             "agy" => self.agy = normalized,
-            _ => return Err("未知助手".into()),
+            _ => return Err("Unknown agent".into()),
         }
         Ok(())
     }
@@ -214,14 +214,14 @@ fn load_from_disk(path: &Path) -> LocalConfig {
 
 fn save_to_disk(path: &Path, config: &LocalConfig) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败：{e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create config directory: {e}"))?;
     }
-    let bytes = serde_json::to_vec_pretty(config).map_err(|e| format!("序列化配置失败：{e}"))?;
+    let bytes = serde_json::to_vec_pretty(config).map_err(|e| format!("Failed to serialize config: {e}"))?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, bytes).map_err(|e| format!("写入临时配置文件失败：{e}"))?;
+    fs::write(&tmp, bytes).map_err(|e| format!("Failed to write temporary config file: {e}"))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("保存配置文件失败：{e}")
+        format!("Failed to save config file: {e}")
     })
 }
 

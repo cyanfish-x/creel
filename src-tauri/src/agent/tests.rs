@@ -101,8 +101,8 @@ async fn agy_resume_filters_history_and_refuses_permission() {
     assert_eq!(
         events.into_inner(),
         [
-            json!({"notice":"生成中"}),
-            json!({"activity":{"label":"权限请求已拒绝","detail":"session/request_permission"}}),
+            json!({"phase":"generating"}),
+            json!({"activity":{"kind":"approval_denied","label":"Permission request denied","detail":"session/request_permission"}}),
             json!({"delta":"新答案"}),
         ]
     );
@@ -200,16 +200,19 @@ async fn codex_stop_waits_for_started() {
     .await
     .unwrap();
     outgoing.shutdown().await.unwrap();
-    assert_eq!(task.await.unwrap_err(), "已停止");
+    assert_eq!(task.await.unwrap(), RunOutcome::Stopped);
     assert_eq!(lines.next_line().await.unwrap(), None);
 }
 
 #[tokio::test]
 async fn broken_stream_never_reports_success() {
     for (input, expected) in [
-        ("", "codex 已断开，请检查 CLI 版本和登录状态"),
-        ("bad json", "CLI 返回无效 JSON"),
-        (r#"{"id":2,"result":{}}"#, "缺少原生会话 ID"),
+        (
+            "",
+            "[CREEL_ERR:CLI_DISCONNECTED:codex] codex disconnected. Check your CLI version and sign-in status.",
+        ),
+        ("bad json", "CLI returned invalid JSON"),
+        (r#"{"id":2,"result":{}}"#, "Missing native session ID"),
         (
             r#"{"id":2,"error":{"message":"resume failed"}}"#,
             "resume failed",
@@ -295,7 +298,7 @@ async fn agy_applies_model_before_effort_and_requires_confirmation() {
             result.unwrap();
             assert_eq!(calls[4]["method"], "session/prompt");
         } else {
-            assert!(result.unwrap_err().contains("未确认"));
+            assert!(result.unwrap_err().contains("did not confirm"));
             assert_eq!(calls.len(), 4);
         }
     }
@@ -317,7 +320,7 @@ fn progress_is_separate_from_the_answer() {
         json!({"method":"item/started","params":{"item":{"type":"reasoning"}}}),
         json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"private"}}}}),
     ] {
-        assert_eq!(activity(&e), Some(json!({"phase":"思考中"})));
+        assert_eq!(activity(&e), Some(json!({"phase":"thinking"})));
         assert!(delta(&e).is_none());
     }
     assert_eq!(
@@ -407,7 +410,7 @@ fn history_load_codex_and_agy_replay() {
     }));
     assert_eq!(codex["model"], "gpt-6");
     assert_eq!(codex["turns"][0]["question"], "问题一");
-    assert_eq!(codex["turns"][0]["outcome"], "已停止");
+    assert_eq!(codex["turns"][0]["outcome"], "stopped");
     assert_eq!(codex["turns"][0]["reply"], "部分答复");
     assert_eq!(codex["turns"][0]["blocks"].as_array().unwrap().len(), 2);
 
@@ -459,7 +462,7 @@ async fn codex_active_writer_error_is_localized() {
     )
     .await
     .unwrap_err();
-    assert!(err.contains("只读"), "实际错误: {err}");
+    assert!(err.starts_with("[CREEL_ERR:SESSION_IN_USE]"), "实际错误: {err}");
 }
 
 #[test]
@@ -572,9 +575,10 @@ fn approval_parsing_and_whitelist() {
     assert_eq!(ui["title"], "运行 git status");
     assert_eq!(ui["detail"], "git status");
     assert!(entry.build_reply("forged").is_none());
-    let (reply, outcome, label) = entry.build_reply("allow_once_id").unwrap();
+    let (reply, outcome, selected_kind, label) = entry.build_reply("allow_once_id").unwrap();
     assert_eq!(outcome, "allowed");
-    assert_eq!(label, "允许一次");
+    assert_eq!(selected_kind, "allow_once");
+    assert_eq!(label, "Allow once");
     assert_eq!(
         reply,
         json!({"id":"p1","result":{"outcome":{"outcome":"selected","optionId":"allow_once_id"}}})
@@ -587,8 +591,10 @@ fn approval_parsing_and_whitelist() {
     });
     let (ui, entry) = approval::parse_request(&codex_req, "a2").unwrap();
     assert_eq!(ui["detail"], "git diff --stat");
-    let (reply, outcome, _) = entry.build_reply("decline").unwrap();
+    assert_eq!(ui["titleKey"], "command");
+    let (reply, outcome, selected_kind, _) = entry.build_reply("decline").unwrap();
     assert_eq!(outcome, "denied");
+    assert_eq!(selected_kind, "reject_once");
     assert_eq!(reply, json!({"id":99,"result":{"decision":"decline"}}));
     assert!(approval::parse_request(&json!({"id": 1, "method": "unknown"}), "a3").is_none());
 }

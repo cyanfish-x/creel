@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
+import { formatError } from "./errors";
+import { useStrings } from "./i18n";
 import { git, type Branches, type Status } from "./git";
 
 type Props = {
@@ -25,6 +27,7 @@ export function BranchPicker({
   onStatus,
   onChanged,
 }: Props) {
+  const s = useStrings();
   const [branches, setBranches] = useState<Branches>();
   const [loading, setLoading] = useState(false);
   const [switching, setSwitching] = useState("");
@@ -40,7 +43,7 @@ export function BranchPicker({
         if (alive) setBranches(data);
       })
       .catch((e) => {
-        if (alive) setError(String(e));
+        if (alive) setError(formatError(e, s.errors));
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -70,7 +73,7 @@ export function BranchPicker({
       onChanged();
       close();
     } catch (e) {
-      setError(String(e) || "切换分支失败");
+      setError(formatError(e, s.errors) || s.branchPicker.switchFailed);
     } finally {
       setSwitching("");
     }
@@ -83,7 +86,7 @@ export function BranchPicker({
         className="branchBtn"
         disabled={busy}
         aria-expanded={open}
-        title={busy ? "生成中暂不可切换分支" : `${projectLabel} · ${label}`}
+        title={busy ? s.branchPicker.busyDisabled : `${projectLabel} · ${label}`}
         onClick={(e) => {
           e.stopPropagation();
           toggle();
@@ -103,7 +106,7 @@ export function BranchPicker({
             <span className="clip">{projectLabel}</span>
           </small>
           {error && <div className="branchError">{error}</div>}
-          {loading && !branches && <small>读取分支…</small>}
+          {loading && !branches && <small>{s.branchPicker.loadingBranches}</small>}
           {branches?.local.map((b) => {
             const active = b.name === current;
             return (
@@ -125,7 +128,9 @@ export function BranchPicker({
               </button>
             );
           })}
-          {branches && !branches.local.length && <small>暂无本地分支</small>}
+          {branches && !branches.local.length && (
+            <small>{s.branchPicker.noLocalBranches}</small>
+          )}
         </div>
       )}
     </>

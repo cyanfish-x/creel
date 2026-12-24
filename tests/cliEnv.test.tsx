@@ -12,6 +12,7 @@ import {
   type CliEnvMap,
 } from "../src/cliEnv";
 import { DEFAULT_SETTINGS } from "../src/settings";
+import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
 
 describe("cliEnv helpers", () => {
@@ -23,7 +24,7 @@ describe("cliEnv helpers", () => {
     expect(isCliUnavailable(map.agy)).toBe(false);
     expect(areBothCliUnavailable(map)).toBe(false);
     expect(cliInlineNotice(map.codex)).toBeNull();
-    expect(statusLabel("checking")).toBe("检测中");
+    expect(statusLabel("checking")).toBe(en.cliStatus.checking);
   });
 
   test("single agent unavailable does not block the other", () => {
@@ -53,7 +54,7 @@ describe("cliEnv helpers", () => {
     expect(areBothCliUnavailable(map)).toBe(false);
     expect(cliInlineNotice(map.codex)).toBeNull();
     expect(cliInlineNotice(map.agy)).toEqual({
-      text: "Antigravity 尚未登录，登录后即可对话",
+      text: en.cli.noticeNotLoggedIn("Antigravity"),
       action: "login",
     });
   });
@@ -104,10 +105,14 @@ describe("cliEnv helpers", () => {
   });
 
   test("matches missing-cli and auth errors for targeted refresh", () => {
-    expect(shouldRefreshEnvOnError("找不到 codex，请检查 CLI 安装路径")).toBe(true);
-    expect(shouldRefreshEnvOnError("手动指定的 agy 路径不存在")).toBe(true);
+    expect(
+      shouldRefreshEnvOnError("[CREEL_ERR:CLI_NOT_FOUND:codex] Codex CLI not found"),
+    ).toBe(true);
+    expect(
+      shouldRefreshEnvOnError("[CREEL_ERR:CLI_MANUAL_PATH_INVALID] Invalid path"),
+    ).toBe(true);
     expect(shouldRefreshEnvOnError("401 Unauthorized")).toBe(true);
-    expect(shouldRefreshEnvOnError("普通网络抖动")).toBe(false);
+    expect(shouldRefreshEnvOnError("Transient network error")).toBe(false);
   });
 });
 
@@ -155,17 +160,17 @@ describe("SettingsDialog CLI section", () => {
       />,
     );
 
-    expect(html).toContain("CLI 环境");
-    expect(html).toContain("助手运行环境");
-    expect(html).toContain("全部重新检测");
+    expect(html).toContain(en.settings.nav.cli);
+    expect(html).toContain(en.cli.sectionTitle);
+    expect(html).toContain(en.cli.recheckAll);
     expect(html).toContain("D:\\Tools\\codex.exe");
-    expect(html).toContain("手动");
-    expect(html).toContain("恢复自动检测");
+    expect(html).toContain(en.cliSource.manual);
+    expect(html).toContain(en.cli.restoreAuto);
     expect(html).toContain("0.179.0");
     expect(html).toContain("已登录（ChatGPT）");
-    expect(html).toContain("自动");
-    expect(html).toContain("等待浏览器确认…");
-    expect(html).toContain("取消");
+    expect(html).toContain(en.cliSource.auto);
+    expect(html).toContain(en.cli.waitingBrowser);
+    expect(html).toContain(en.common.cancel);
     expect(html).toContain("https://accounts.google.com/o/oauth2/v2/auth?state=xyz");
     expect(html).toContain("agy login");
   });
@@ -181,8 +186,8 @@ describe("SettingsDialog CLI section", () => {
         cliEnv={initialCliEnvMap()}
       />,
     );
-    expect(html).toContain("检测中");
-    expect(html).not.toContain("未安装");
+    expect(html).toContain(en.cliStatus.checking);
+    expect(html).not.toContain(en.cliStatus.not_found);
     expect(html).not.toContain("路径无效");
   });
 });

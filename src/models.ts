@@ -1,3 +1,5 @@
+import { makeCodedError } from "./errors";
+import { en, type EffortLevelKey, type Strings } from "./locales/en";
 import type { SlashCommand } from "./slashCommand";
 
 type Option = { value: string; name?: string };
@@ -23,11 +25,19 @@ export function selectModel(
   mode = data.mode,
 ): Catalog {
   const models = data.models;
-  if (!models?.length) throw Error("没有可用模型");
+  if (!models?.length) {
+    throw makeCodedError("MODEL_NONE_AVAILABLE", "No models available.");
+  }
   const m = id
     ? models.find((x) => x.value === id)
     : models.find((x) => x.default);
-  if (!m) throw Error("当前模型不可用：" + id);
+  if (!m) {
+    throw makeCodedError(
+      "MODEL_UNAVAILABLE",
+      `Model unavailable: ${id}`,
+      id,
+    );
+  }
   const levels = m.levels ?? data.levels ?? [];
   const modes = data.modes ?? [];
   return {
@@ -43,19 +53,14 @@ export function selectModel(
     commands: data.commands,
   };
 }
-const labels: Record<string, string> = {
-  none: "无",
-  minimal: "极低",
-  low: "低",
-  medium: "中",
-  high: "高",
-  xhigh: "超高",
-  max: "最大",
-  ultra: "极限",
-  persistent: "持续",
+export const levelName = (o?: Option, strings: Strings = en) => {
+  if (!o) return undefined;
+  const key = o.value as EffortLevelKey;
+  if (Object.prototype.hasOwnProperty.call(strings.effortLevels, key)) {
+    return strings.effortLevels[key];
+  }
+  return o.name ?? o.value;
 };
-export const levelName = (o?: Option) =>
-  o && (labels[o.value] ?? o.name ?? o.value);
 export function resolveMode(
   modes: ModeOption[] | undefined,
   prev?: string,

@@ -4,6 +4,7 @@ mod attachments;
 mod config;
 mod fs;
 mod git;
+mod token_stats;
 
 use serde_json::{json, Value};
 use std::{
@@ -70,9 +71,9 @@ fn initial_folder(state: State<Shared>) -> String {
 #[tauri::command]
 fn no_project_folder(state: State<Shared>) -> Result<Value, String> {
     let store = state.lock().unwrap();
-    let id = store.no_project_id.ok_or("无项目目录不可用")?;
-    let path = store.folders.get(id).ok_or("无项目目录不存在")?;
-    std::fs::create_dir_all(path).map_err(|e| format!("无项目目录不可用：{e}"))?;
+    let id = store.no_project_id.ok_or("No-project directory unavailable")?;
+    let path = store.folders.get(id).ok_or("No-project directory does not exist")?;
+    std::fs::create_dir_all(path).map_err(|e| format!("No-project directory unavailable: {e}"))?;
     Ok(json!({ "id": id, "path": path, "isNoProject": true }))
 }
 
@@ -100,8 +101,16 @@ fn intern_folder(store: &mut Store, path: PathBuf) -> usize {
 }
 
 #[tauri::command]
-async fn pick_folder(state: State<'_, Shared>) -> Result<Option<Value>, String> {
-    let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
+async fn pick_folder(
+    state: State<'_, Shared>,
+    title: Option<String>,
+) -> Result<Option<Value>, String> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let dialog = match title.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(t) => dialog.set_title(t),
+        None => dialog.set_title("Select project folder"),
+    };
+    let Some(dir) = dialog.pick_folder().await else {
         return Ok(None);
     };
     let mut store = state.lock().unwrap();
@@ -218,18 +227,32 @@ async fn pick_cli_executable(
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
     agent: String,
+    title: Option<String>,
+    filter_name: Option<String>,
 ) -> Result<Option<agent::env::CliEnvStatus>, String> {
     if !matches!(agent.as_str(), "codex" | "agy") {
-        return Err("未知助手".into());
+        return Err("Unknown agent".into());
     }
-    let title = if agent == "codex" {
-        "选择 Codex 可执行文件"
+    let default_title = if agent == "codex" {
+        "Select Codex executable"
     } else {
-        "选择 Antigravity (agy) 可执行文件"
+        "Select Antigravity (agy) executable"
     };
-    let dialog = rfd::AsyncFileDialog::new().set_title(title);
+    let dialog_title = title
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(default_title);
+    let dialog = rfd::AsyncFileDialog::new().set_title(dialog_title);
     #[cfg(windows)]
-    let dialog = dialog.add_filter("可执行文件", &["exe", "cmd"]);
+    let dialog = {
+        let label = filter_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Executable files");
+        dialog.add_filter(label, &["exe", "cmd"])
+    };
+    #[cfg(not(windows))]
+    let _ = &filter_name;
     let Some(file) = dialog.pick_file().await else {
         return Ok(None);
     };
@@ -294,6 +317,61 @@ fn cancel_cli_login(
     }
     login_manager.cancel(&agent);
     Ok(())
+}
+
+#[tauri::command]
+async fn get_token_stats(
+    app: tauri::AppHandle,
+    token_stats: State<'_, token_stats::TokenStatsStore>,
+    history_cache: State<'_, agent::HistoryCache>,
+    period: Option<String>,
+    source_filter: Option<String>,
+    utc_offset_mins: Option<i32>,
+    refresh: Option<bool>,
+) -> Result<Value, String> {
+    let period = period.unwrap_or_else(|| "30d".into());
+    let source_filter = source_filter.unwrap_or_else(|| "all".into());
+    let utc_offset_mins = utc_offset_mins.unwrap_or(0);
+    let should_scan = refresh.unwrap_or(false) || token_stats.is_stale();
+    if should_scan {
+        let handle = app.clone();
+        token_stats.trigger_background_scan(move |scanning, progress, has_new| {
+            let _ = handle.emit(
+                "token-stats-updated",
+                json!({
+                    "scanning": scanning,
+                    "hasNew": has_new,
+                    "progress": {
+                        "scanned": progress.scanned,
+                        "total": progress.total,
+                    }
+                }),
+            );
+        });
+    }
+    let store = token_stats.inner().clone();
+    let agy_cwds = collect_agy_cwds(history_cache.inner());
+    tokio::task::spawn_blocking(move || {
+        store.query(&period, &source_filter, utc_offset_mins, &agy_cwds)
+    })
+    .await
+    .map_err(|e| format!("聚合 Token 统计失败：{e}"))
+}
+
+fn collect_agy_cwds(history_cache: &agent::HistoryCache) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Some(items) = history_cache.cached_list("agy") {
+        for item in items {
+            if let (Some(id), Some(cwd)) = (item["nativeId"].as_str(), item["cwd"].as_str()) {
+                let id = id.trim();
+                let cwd = cwd.trim();
+                if !id.is_empty() && !cwd.is_empty() {
+                    map.insert(id.to_owned(), cwd.to_owned());
+                }
+            }
+        }
+    }
+    map
 }
 
 #[tauri::command]
@@ -706,13 +784,18 @@ async fn pick_attachments_dir(
     attachment_store: State<'_, attachments::AttachmentStore>,
     local_config: State<'_, config::LocalConfigStore>,
     default_dir: State<'_, DefaultAttachmentsDir>,
+    title: Option<String>,
 ) -> Result<Option<attachments::StorageStats>, String> {
     let def = default_dir
         .0
         .clone()
-        .ok_or_else(|| "应用数据目录不可用".to_owned())?;
+        .ok_or_else(|| "Application data directory unavailable".to_owned())?;
+    let dialog_title = title
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Select image attachment storage folder");
     let Some(picked) = rfd::AsyncFileDialog::new()
-        .set_title("选择图片附件存储目录")
+        .set_title(dialog_title)
         .pick_folder()
         .await
     else {
@@ -944,9 +1027,12 @@ async fn send(
     session.approval = None;
     drop(store);
     // 终态与增量走同一有序通道，避免大输出晚于命令返回。
-    events
-        .send(serde_json::json!({"finished":true,"error":result.err()}))
-        .map_err(|e| e.to_string())
+    let finish_event = match result {
+        Ok(agent::RunOutcome::Completed) => serde_json::json!({"finished": true}),
+        Ok(agent::RunOutcome::Stopped) => serde_json::json!({"finished": true, "stopped": true}),
+        Err(err) => serde_json::json!({"finished": true, "error": err}),
+    };
+    events.send(finish_event).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -1010,8 +1096,10 @@ fn main() {
                 .map(agent::HistoryCache::with_dir)
                 .unwrap_or_default();
             let usage_cache = cache_dir
+                .clone()
                 .map(agent::UsageCache::with_dir)
                 .unwrap_or_default();
+            let token_stats_store = token_stats::TokenStatsStore::with_cache_dir(cache_dir);
             app.manage(DefaultAttachmentsDir(default_attachments_dir.clone()));
             app.manage(local_config.clone());
             app.manage(login_manager);
@@ -1019,6 +1107,7 @@ fn main() {
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
             app.manage(usage_cache.clone());
+            app.manage(token_stats_store);
             if let Some(def_dir) = default_attachments_dir {
                 let cleanup_store = attachment_store;
                 let cleanup_policy = attachments_cfg;
@@ -1106,6 +1195,7 @@ fn main() {
             theme,
             models,
             get_usage,
+            get_token_stats,
             list_sessions,
             search_sessions,
             load_session,

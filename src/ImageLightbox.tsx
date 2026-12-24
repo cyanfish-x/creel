@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useStrings } from "./i18n";
 
 type Props = {
   src: string;
@@ -13,7 +14,9 @@ function clampScale(s: number) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
 }
 
-export function ImageLightbox({ src, alt = "预览大图", onClose }: Props) {
+export function ImageLightbox({ src, alt, onClose }: Props) {
+  const s = useStrings();
+  const displayAlt = alt ?? s.lightbox.label;
   const stageRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -145,14 +148,14 @@ export function ImageLightbox({ src, alt = "预览大图", onClose }: Props) {
       ref={stageRef}
       className={dragging ? "imgLightbox dragging" : "imgLightbox"}
       role="dialog"
-      aria-label="图片预览"
+      aria-label={s.lightbox.label}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <img
         src={src}
-        alt={alt}
+        alt={displayAlt}
         draggable={false}
         style={{
           transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
@@ -167,8 +170,8 @@ export function ImageLightbox({ src, alt = "预览大图", onClose }: Props) {
       <div className="imgLightboxBar" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
-          title="缩小"
-          aria-label="缩小"
+          title={s.lightbox.zoomOut}
+          aria-label={s.lightbox.zoomOut}
           onClick={() => zoomBy(1 / 1.25)}
         >
           −
@@ -176,16 +179,16 @@ export function ImageLightbox({ src, alt = "预览大图", onClose }: Props) {
         <button
           type="button"
           className="imgLightboxPct"
-          title="重置缩放与位置"
-          aria-label="重置缩放与位置"
+          title={s.lightbox.reset}
+          aria-label={s.lightbox.reset}
           onClick={reset}
         >
           {Math.round(scale * 100)}%
         </button>
         <button
           type="button"
-          title="放大"
-          aria-label="放大"
+          title={s.lightbox.zoomIn}
+          aria-label={s.lightbox.zoomIn}
           onClick={() => zoomBy(1.25)}
         >
           +
@@ -193,8 +196,8 @@ export function ImageLightbox({ src, alt = "预览大图", onClose }: Props) {
         <span className="imgLightboxSep" aria-hidden="true" />
         <button
           type="button"
-          title="关闭（Esc）"
-          aria-label="关闭图片预览"
+          title={s.lightbox.close}
+          aria-label={s.lightbox.closeLabel}
           onClick={onClose}
         >
           ×

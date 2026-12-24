@@ -1,4 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
+import {formatError} from "./errors";
+import {useStrings} from "./i18n";
+import type {Strings} from "./locales/en";
 import {Icon} from "./Icon";
 import {Patch,GitHistory} from "./GitHistory";
 import {git,groups,counts,fileName,buildTree,type Status,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
@@ -6,18 +9,41 @@ import "./git.css";
 
 type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
+type BusyOp="sync"|"fetch"|"push"|"pull"|"commit"|"amend"|"undo"|"check"|"branches"|"commitRead"|"other"|"";
+const BUSY_OP_MAP:Partial<Record<Operation,Exclude<BusyOp,"">>>={
+ sync:"sync",
+ fetch:"fetch",
+ push:"push",
+ pull:"pull",
+ commit:"commit",
+ amend:"amend",
+ undo:"undo",
+};
+const DONE_MESSAGE_KEY:Partial<Record<Operation,keyof Strings["git"]["done"]>>={
+ commit:"commit",
+ amend:"amend",
+ undo:"undo",
+ fetch:"fetch",
+ pull:"pull",
+ push:"push",
+ sync:"sync",
+ publish:"publish",
+ discard:"discard",
+};
 function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
+ const s=useStrings();
  const dialog=useRef<HTMLDialogElement>(null);
  const [value,set]=useState(p.field??"");
  useEffect(()=>{dialog.current?.showModal()},[]);
  return <dialog className="gDialog" aria-label={p.title} ref={dialog} onCancel={close}>
- <div className="gRow"><strong>{p.title}</strong><button className="push" aria-label="关闭" onClick={close}>×</button></div>
- {p.field!==undefined&&<textarea aria-label="修改提交信息" value={value} onChange={e=>set(e.target.value)}/>}
+ <div className="gRow"><strong>{p.title}</strong><button className="push" aria-label={s.common.close} onClick={close}>×</button></div>
+ {p.field!==undefined&&<textarea aria-label={s.git.editCommitMsg} value={value} onChange={e=>set(e.target.value)}/>}
  {p.content}
- {p.accept&&<div className="gRow gConfirm"><button onClick={close}>取消</button><button disabled={p.field!==undefined&&!value.trim()} className={p.danger?"danger":"yes"} onClick={()=>{close();p.accept?.(value)}}>{p.label}</button></div>}
+ {p.accept&&<div className="gRow gConfirm"><button onClick={close}>{s.common.cancel}</button><button disabled={p.field!==undefined&&!value.trim()} className={p.danger?"danger":"yes"} onClick={()=>{close();p.accept?.(value)}}>{p.label}</button></div>}
  </dialog>
 }
 function ChangeList({project,files,staged=false,tree=false,revision,act,discard}:{project:number;files:Change[];staged?:boolean;tree?:boolean;revision:string;act:(op:Operation,params?:Params)=>void;discard:(files:Change[],all:boolean)=>void}){
+ const s=useStrings();
  const [open,toggle]=useState(true);
  const [path,select]=useState("");
  const [closed,setClosed]=useState<Set<string>>(()=>new Set());
@@ -27,14 +53,14 @@ function ChangeList({project,files,staged=false,tree=false,revision,act,discard}
   setClosed(prev=>{const next=new Set(prev);if(next.has(dir))next.delete(dir);else next.add(dir);return next});
  }
  function row(f:Change,depth=0){
-  const code=f.conflict?"冲突":staged?f.index:f.work==="?"?"U":f.work;
+  const code=f.conflict?s.git.conflict:staged?f.index:f.work==="?"?"U":f.work;
   const locked=f.conflict||f.submodule||f.path.endsWith("/");
   return <div key={f.path}>
   <div className="gRow gFile">
   <button className="gEntry" style={depth?{paddingLeft:10+depth*14}:undefined} title={f.original?f.original+" → "+f.path:f.path} aria-expanded={path===f.path} onClick={()=>select(path===f.path?"":f.path)}>
   <Icon name="file"/><span className="clip">{fileName(f.path)}</span><b className={"push "+("AU".includes(code)?"positive":code==="D"||locked?"negative":"")}>{code}</b></button>
-  {!staged&&!locked&&<button className="gDiscard" title={code==="U"?"移入回收站":"丢弃修改"} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
-  <button disabled={locked} title={locked?"请在仓库中单独处理":staged?"取消暂存":"暂存"} onClick={()=>act(op,{path:f.path})}><Icon name={symbol}/></button></div>
+  {!staged&&!locked&&<button className="gDiscard" title={code==="U"?s.git.moveToTrash:s.git.discardChanges} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
+  <button disabled={locked} title={locked?s.git.handleManually:staged?s.git.unstage:s.git.stage} onClick={()=>act(op,{path:f.path})}><Icon name={symbol}/></button></div>
   {path===f.path&&<Patch {...{project,path,staged,revision}}/>}
   </div>
  }
@@ -50,34 +76,36 @@ function ChangeList({project,files,staged=false,tree=false,revision,act,discard}
   });
  }
  return <div className={"gGroup"+(open?" open":"")}>
- <div className="gRow gSection"><button aria-expanded={open} onClick={()=>toggle(!open)}><Icon name={open?"down":"right"}/>{staged?"已暂存":"更改"}<small>{files.length}</small></button>
- {!staged&&<button title="丢弃全部未暂存修改" onClick={()=>discard(files,true)}><Icon name="undo"/></button>}
- <button title={staged?"全部取消暂存":"全部暂存"} onClick={()=>act(op)}><Icon name={symbol}/></button></div>
+ <div className="gRow gSection"><button aria-expanded={open} onClick={()=>toggle(!open)}><Icon name={open?"down":"right"}/>{staged?s.git.staged:s.git.changes}<small>{files.length}</small></button>
+ {!staged&&<button title={s.git.discardAll} onClick={()=>discard(files,true)}><Icon name="undo"/></button>}
+ <button title={staged?s.git.unstageAll:s.git.stageAll} onClick={()=>act(op)}><Icon name={symbol}/></button></div>
  {open&&<div className="gList">{tree?nodes(buildTree(files)):files.map(f=>row(f))}</div>}
  </div>
 }
 function BranchList({data,branch,choose,remove}:{data:Branches;branch:string;choose:(op:Operation,name:string)=>void;remove:(name:string,hash:string)=>void}){
+ const s=useStrings();
  const [name,set]=useState("");
  return <>
  <form className="gRow" onSubmit={e=>{e.preventDefault();choose("create",name.trim())}}>
- <input placeholder={"从 "+branch+" 新建分支"} aria-label="新分支名" value={name} onChange={e=>set(e.target.value)}/>
- <button className="yes" disabled={!name.trim()}>新建并切换</button></form>
- <div className="gNote">本地分支</div>
+ <input placeholder={s.git.newBranchPlaceholder(branch)} aria-label={s.git.newBranchAria} value={name} onChange={e=>set(e.target.value)}/>
+ <button className="yes" disabled={!name.trim()}>{s.git.createAndSwitch}</button></form>
+ <div className="gNote">{s.git.localBranches}</div>
  {data.local.map(l=><div className="gRow" key={l.name}>
  <button className="gEntry" title={l.name} onClick={()=>choose("switch",l.name)}><Icon name={l.name===branch?"check":"git"}/><span className="clip">{l.name}</span></button>
- {l.name!==branch&&<button title="删除已合并分支" onClick={()=>remove(l.name,l.oid)}><Icon name="trash"/></button>}</div>)}
- <div className="gNote">远程分支</div>
+ {l.name!==branch&&<button title={s.git.deleteMergedBranch} onClick={()=>remove(l.name,l.oid)}><Icon name="trash"/></button>}</div>)}
+ <div className="gNote">{s.git.remoteBranches}</div>
  {data.remote.map(n=>{
  const local=n.slice(n.indexOf("/")+1),exists=data.local.some(l=>l.name===local);
- return <button className="gEntry" key={n} title={n} onClick={()=>choose(exists?"switch":"checkout",exists?local:n)}><Icon name="git"/><span className="clip">{n}</span><small className="push">{exists?"切换本地":"检出"}</small></button>
+ return <button className="gEntry" key={n} title={n} onClick={()=>choose(exists?"switch":"checkout",exists?local:n)}><Icon name="git"/><span className="clip">{n}</span><small className="push">{exists?s.git.switchLocal:s.git.checkout}</small></button>
  })}
  </>
 }
 
 export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,drafts,close}:Props){
+ const strings=useStrings();
  const [status,setStatus]=useState<Status>();
  const [error,fail]=useState(""),[notice,notify]=useState("");
- const [busy,pending]=useState("");
+ const [busyOp,setBusyOp]=useState<BusyOp>("");
  const [history,toggleHistory]=useState(false),[menu,toggleMenu]=useState(false);
  const [tree,setTree]=useState(()=>localStorage.getItem("gitView")==="tree");
  const [prompt,ask]=useState<Prompt>();
@@ -93,7 +121,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    try{
     const data=await git<Status>(project,"status");
     if(id===seq.current){setStatus(data);onStatus?.(data);bump(n=>n+1)}
-   }catch(e){if(id===seq.current){setStatus(undefined);onStatus?.(null);fail(String(e))}}
+   }catch(e){if(id===seq.current){setStatus(undefined);onStatus?.(null);fail(formatError(e,strings.errors))}}
    finally{if(id===seq.current)reading.current=false}
  }
  useEffect(()=>{
@@ -118,58 +146,59 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    document.addEventListener("keydown",key);document.addEventListener("pointerdown",outside);
    return ()=>{document.removeEventListener("keydown",key);document.removeEventListener("pointerdown",outside)}
  },[menu,prompt,close]);
- async function perform(label:string,action:()=>Promise<void>){
+ async function perform(op:Exclude<BusyOp,"">,action:()=>Promise<void>){
    if(running.current)return;
-   running.current=true;pending(label);fail("");notify("");toggleMenu(false);ask(undefined);
-   try{await action()}catch(e){fail(String(e)||"Git 操作失败")}
-   finally{running.current=false;await refresh();pending("")}
+   running.current=true;setBusyOp(op);fail("");notify("");toggleMenu(false);ask(undefined);
+   try{await action()}catch(e){fail(formatError(e,strings.errors)||strings.git.opFailed)}
+   finally{running.current=false;await refresh();setBusyOp("")}
  }
  const version=status?.version;
  function act(op:Operation,params:Params={},after?:"sync"|"push",onDone?:()=>void){
-   const label=({sync:"正在同步",fetch:"正在获取",push:"正在推送",pull:"正在拉取",commit:"正在提交",amend:"正在修改提交",undo:"正在撤销"} as Partial<Record<Operation,string>>)[op]??"正在处理";
-   void perform(label,async()=>{
+   const busyKey=BUSY_OP_MAP[op]??"other";
+   void perform(busyKey,async()=>{
      await git(project,op,{...params,version});
      if(op==="commit"||op==="amend")draft("");
      onDone?.();
      if(after){
        const next=await git<Status>(project,"status");
-       if(next.branch!==status?.branch)throw new Error("已提交，分支已改变，未推送");
-       try{await git(project,after,{version:next.version})}catch(e){throw new Error("已提交，远程操作失败。"+String(e))}
+       if(next.branch!==status?.branch)throw new Error(strings.git.committedBranchChanged);
+       try{await git(project,after,{version:next.version})}catch(e){throw new Error(strings.git.committedRemoteFailed(formatError(e,strings.errors)))}
      }
-     notify(({commit:"已提交",amend:"已修改提交",undo:"已撤销上次提交，更改保留在已暂存",fetch:"已获取远程更新",pull:"已拉取",push:"已推送",sync:"已同步",publish:"已发布分支",discard:"已丢弃修改"} as Partial<Record<Operation,string>>)[after??op]??"")
+     const doneKey=DONE_MESSAGE_KEY[after??op];
+     notify(doneKey?strings.git.done[doneKey]:"")
    })
  }
  function discard(files:Change[],all:boolean){
    const path=all?"":files[0].path;
-   void perform("正在核对文件",async()=>{
+   void perform("check",async()=>{
     const proof=await git<string>(project,"previewDiscard",{path,version});
-    ask({title:"丢弃 "+files.length+" 个文件的修改？",danger:true,label:"丢弃修改",
-    content:files.map(f=><p key={f.path}>{f.path}<br/><small>{f.work==="?"?"移入系统回收站":"恢复到暂存区版本，未暂存修改将丢失"}</small></p>),
+    ask({title:strings.git.discardTitle(files.length),danger:true,label:strings.git.discardBtn,
+    content:files.map(f=><p key={f.path}>{f.path}<br/><small>{f.work==="?"?strings.git.discardTrashNote:strings.git.discardRestoreNote}</small></p>),
     accept:()=>act("discard",{path,proof})})
    })
  }
  function branchDialog(mode:"branches"|"remotes"|"publish"){
-  void perform("读取分支",async()=>{
+  void perform("branches",async()=>{
    const data=await git<Branches>(project,"branches");
    const upstream=status?.upstream??"";
-   if(mode==="branches")ask({title:"分支管理",content:<BranchList data={data} branch={status!.branch||"HEAD"}
-     choose={(op,name)=>act(op,{name})} remove={(name,hash)=>ask({title:"删除本地分支？",content:<p>{name} 仅在已合并时可删除，远程分支会保留。</p>,label:"删除",danger:true,accept:()=>act("delete",{name,hash})})}/>});
-   else if(mode==="publish")ask({title:"发布分支",content:!data.remotes.length?<p>请先在仓库中配置远程地址。</p>:data.remotes.map(remote=>
-     <button key={remote} className="gEntry" onClick={()=>act("publish",{remote})}>推送并关联 {remote}/{status!.branch}</button>)});
-   else ask({title:"远程仓库",content:!data.remotes.length?<p>请先在仓库中配置远程地址。</p>:data.remotes.map(remote=>{
+   if(mode==="branches")ask({title:strings.git.branchesTitle,content:<BranchList data={data} branch={status!.branch||"HEAD"}
+     choose={(op,name)=>act(op,{name})} remove={(name,hash)=>ask({title:strings.git.deleteBranchTitle,content:<p>{strings.git.deleteBranchBody(name)}</p>,label:strings.git.deleteBtn,danger:true,accept:()=>act("delete",{name,hash})})}/>});
+   else if(mode==="publish")ask({title:strings.git.publishTitle,content:!data.remotes.length?<p>{strings.git.noRemotes}</p>:data.remotes.map(remote=>
+     <button key={remote} className="gEntry" onClick={()=>act("publish",{remote})}>{strings.git.pushAndTrack(remote,status!.branch)}</button>)});
+   else ask({title:strings.git.remotesTitle,content:!data.remotes.length?<p>{strings.git.noRemotes}</p>:data.remotes.map(remote=>{
     const urls=data.remoteUrls?.[remote];
     const branches=data.remote.filter(n=>n.startsWith(remote+"/"));
     const isUpstream=!!upstream&&upstream.startsWith(remote+"/");
     return <div className="gRemote" key={remote}>
      <div className="gRow gRemoteHead">
       <strong>{remote}</strong>
-      {isUpstream&&<em className="gTag">当前上游</em>}
-      {urls?.fetch&&<button className="push" title="复制仓库地址" onClick={()=>navigator.clipboard.writeText(urls.fetch).then(()=>notify("已复制仓库地址"),()=>notify("无法访问剪贴板"))}><Icon name="copy"/></button>}
+      {isUpstream&&<em className="gTag">{strings.git.currentUpstream}</em>}
+      {urls?.fetch&&<button className="push" title={strings.git.copyRemoteUrl} onClick={()=>navigator.clipboard.writeText(urls.fetch).then(()=>notify(strings.git.copiedRemoteUrl),()=>notify(strings.gitHistory.clipboardDenied))}><Icon name="copy"/></button>}
      </div>
      {urls?.fetch&&<div className="gRemoteUrl">{urls.fetch}</div>}
-     {urls?.push&&urls.push!==urls.fetch&&<div className="gRemoteUrl"><small>推送</small>{urls.push}</div>}
+     {urls?.push&&urls.push!==urls.fetch&&<div className="gRemoteUrl"><small>{strings.git.pushLabel}</small>{urls.push}</div>}
      <div className="gRemoteBranches">
-      {branches.length?branches.map(n=><div className={"gRow"+(n===upstream?" active":"")} key={n}><Icon name="git"/><span className="clip">{n}</span>{n===upstream&&<em className="push gTag">跟踪中</em>}</div>):<div className="gNote">暂无远程分支</div>}
+      {branches.length?branches.map(n=><div className={"gRow"+(n===upstream?" active":"")} key={n}><Icon name="git"/><span className="clip">{n}</span>{n===upstream&&<em className="push gTag">{strings.git.tracking}</em>}</div>):<div className="gNote">{strings.git.noRemoteBranches}</div>}
      </div>
     </div>;
    })});
@@ -182,67 +211,68 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
   function confirmCommit(after?:"sync"|"push"|"amend"){
    toggleMenu(false);
    if(after!=="amend"){act("commit",{message:msg},after);return}
-   void perform("读取提交",async()=>{
+   void perform("commitRead",async()=>{
     const previous=await git<string>(project,"message",{hash:s.oid});
-    ask({title:"修改上次提交 · "+branch,label:"修改上次提交",field:previous,
-     content:<><p>将替换 {s.oid.slice(0,7)}，已推送的提交可能产生分叉。</p>
+    ask({title:strings.git.amendTitle(branch),label:strings.git.amendBtn,field:previous,
+     content:<><p>{strings.git.amendBody(s.oid.slice(0,7))}</p>
       {staged.map(f=><div key={f.path}>{f.original&&f.original+" → "}{f.path}</div>)}</>,
      accept:value=>act("amend",{message:value})});
    });
   }
   function confirmUndo(){
    toggleMenu(false);
-   void perform("读取提交",async()=>{
+   void perform("commitRead",async()=>{
     const previous=await git<string>(project,"message",{hash:s.oid});
     const pushed=!!s.upstream&&s.ahead===0;
-    ask({title:"撤销上次提交 · "+branch,label:"撤销提交",
-     content:<><p>将撤销 <code>{s.oid.slice(0,7)}</code>，修改内容会保留在已暂存中。</p>
+    ask({title:strings.git.undoTitle(branch),label:strings.git.undoBtn,
+     content:<><p>{strings.git.undoBody(s.oid.slice(0,7))}<code>{s.oid.slice(0,7)}</code>{strings.git.undoBodyTail}</p>
       {previous&&<p>{previous}</p>}
-      {pushed&&<p className="negative">该提交可能已推送，撤销后历史会与远程分叉。</p>}</>,
+      {pushed&&<p className="negative">{strings.git.undoPushedWarn}</p>}</>,
      accept:()=>act("undo",{hash:s.oid},undefined,()=>{if(!msg.trim()&&previous)draft(previous)})});
    })
   }
   const toggle=()=>toggleHistory(!history);
   const diff=counts(s);
-  const syncing=busy==="正在同步";
+  const syncing=busyOp==="sync";
+  const busyText=busyOp?strings.git.busy[busyOp]:"";
   return <>
   <div className="gRow gTop">
    <div className="gSplit">
     <button className="gBranch" title={s.root+" · "+branch} onClick={()=>branchDialog("branches")}><Icon name="git"/><span className="clip">{branch}</span><Icon name="down"/></button>
-    <button className={"gSync"+(syncing?" pending":"")} disabled={!!busy||!s.branch||!s.oid} title={s.upstream?"同步更改"+(diff?" ("+diff+")":"")+" · "+s.upstream:s.branch?"发布分支并关联上游":"请先切换到本地分支"} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>未发布</span>)}</button>
+    <button className={"gSync"+(syncing?" pending":"")} disabled={!!busyOp||!s.branch||!s.oid} title={s.upstream?strings.git.syncChanges(diff)+" · "+s.upstream:s.branch?strings.git.publishAndTrack:strings.git.switchLocalFirst} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>{strings.git.unpublished}</span>)}</button>
    </div>
    <div className="gActions">
-    <button title={history?"隐藏提交历史":"显示提交历史"} aria-pressed={history} onClick={toggle}><Icon name="history"/></button>
-    <button className="gMore" aria-expanded={menu} title="更多 Git 操作" onClick={()=>toggleMenu(!menu)}>•••</button>
+    <button title={history?strings.git.hideHistory:strings.git.showHistory} aria-pressed={history} onClick={toggle}><Icon name="history"/></button>
+    <button className="gMore" aria-expanded={menu} title={strings.git.moreActions} onClick={()=>toggleMenu(!menu)}>•••</button>
    </div>
    {menu&&<div className="gMenu">
-    <button onClick={()=>{const next=!tree;setTree(next);localStorage.setItem("gitView",next?"tree":"list");toggleMenu(false)}}>{tree?"以列表形式查看":"以树形式查看"}</button>
-    <button onClick={()=>{toggleMenu(false);void refresh(true)}}>刷新</button>
+    <button onClick={()=>{const next=!tree;setTree(next);localStorage.setItem("gitView",next?"tree":"list");toggleMenu(false)}}>{tree?strings.git.viewAsList:strings.git.viewAsTree}</button>
+    <button onClick={()=>{toggleMenu(false);void refresh(true)}}>{strings.common.refresh}</button>
     <hr/>
-    <button disabled={!s.upstream} onClick={()=>act("pull")}>拉取<kbd>Pull</kbd></button>
-    <button disabled={!s.branch||!s.oid} onClick={()=>s.upstream?act("push"):branchDialog("publish")}>{s.upstream?"推送":"发布分支"}<kbd>Push</kbd></button>
-    <button onClick={()=>act("fetch")}>获取<kbd>Fetch</kbd></button>
-    <button disabled={!s.upstream} onClick={()=>act("sync")}>同步更改<kbd>Sync</kbd></button>
+    <button disabled={!s.upstream} onClick={()=>act("pull")}>{strings.git.pull}<kbd>Pull</kbd></button>
+    <button disabled={!s.branch||!s.oid} onClick={()=>s.upstream?act("push"):branchDialog("publish")}>{s.upstream?strings.git.push:strings.git.publishBranch}<kbd>Push</kbd></button>
+    <button onClick={()=>act("fetch")}>{strings.git.fetch}<kbd>Fetch</kbd></button>
+    <button disabled={!s.upstream} onClick={()=>act("sync")}>{strings.git.syncChanges("")}<kbd>Sync</kbd></button>
     <hr/>
-    <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("push")}>提交并推送</button>
-    <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("sync")}>提交并同步</button>
-    <button disabled={!s.oid||conflicts} onClick={()=>confirmCommit("amend")}>修改上次提交</button>
-    <button disabled={!s.oid||conflicts} onClick={()=>confirmUndo()}>撤销上次提交</button>
-    <hr/><button onClick={()=>branchDialog("branches")}>分支管理</button><button onClick={()=>branchDialog("remotes")}>远程仓库</button>
-    <hr/><button disabled={!work.length} onClick={()=>act("stage")}>全部暂存</button>
-    <button disabled={!staged.length} onClick={()=>act("unstage")}>全部取消暂存</button>
-    <button className="negative" disabled={!work.length} onClick={()=>discard(work,true)}>丢弃所有未暂存修改</button>
+    <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("push")}>{strings.git.commitAndPush}</button>
+    <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("sync")}>{strings.git.commitAndSync}</button>
+    <button disabled={!s.oid||conflicts} onClick={()=>confirmCommit("amend")}>{strings.git.amendLast}</button>
+    <button disabled={!s.oid||conflicts} onClick={()=>confirmUndo()}>{strings.git.undoLast}</button>
+    <hr/><button onClick={()=>branchDialog("branches")}>{strings.git.branchesTitle}</button><button onClick={()=>branchDialog("remotes")}>{strings.git.remotesTitle}</button>
+    <hr/><button disabled={!work.length} onClick={()=>act("stage")}>{strings.git.stageAll}</button>
+    <button disabled={!staged.length} onClick={()=>act("unstage")}>{strings.git.unstageAll}</button>
+    <button className="negative" disabled={!work.length} onClick={()=>discard(work,true)}>{strings.git.discardAll}</button>
    </div>}
   </div>
   <div className="gWork">
    <div className="gCommit">
-    <textarea rows={2} value={msg} placeholder="提交信息" aria-label="提交信息" onChange={e=>draft(e.target.value)}/>
-    <button className={"gPrimary"+(busy?" pending":"")} disabled={!!busy||(!sync&&disabled)} onClick={()=>sync?act("sync"):confirmCommit()}>
-    <Icon name={busy||sync?"refresh":"check"}/>{busy||(sync?"同步更改 "+counts(s):"提交"+(staged.length?" ("+staged.length+")":""))}</button>
+    <textarea rows={2} value={msg} placeholder={strings.git.commitPlaceholder} aria-label={strings.git.commitPlaceholder} onChange={e=>draft(e.target.value)}/>
+    <button className={"gPrimary"+(busyOp?" pending":"")} disabled={!!busyOp||(!sync&&disabled)} onClick={()=>sync?act("sync"):confirmCommit()}>
+    <Icon name={busyOp||sync?"refresh":"check"}/>{busyText||(sync?strings.git.syncChanges(counts(s)):strings.git.commit+(staged.length?" ("+staged.length+")":""))}</button>
    </div>
    <div className="gChanges">
-    {conflicts&&<div className="gNote negative">存在冲突，请先在仓库中解决。</div>}
-    {!s.files.length&&<div className="gClean"><Icon name="check"/> 工作区干净</div>}
+    {conflicts&&<div className="gNote negative">{strings.git.conflictsHint}</div>}
+    {!s.files.length&&<div className="gClean"><Icon name="check"/> {strings.git.cleanTree}</div>}
     <ChangeList {...{project,act,discard,tree}} files={staged} staged revision={s.version}/>
     <ChangeList {...{project,act,discard,tree}} files={work} revision={String(revision)}/>
    </div>
@@ -251,8 +281,8 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
   </>
  }
  return <div className="gRoot" ref={panel}>
- {error&&<div className="gError" role="alert"><button title="关闭提示" onClick={()=>fail("")}>×</button>{error}</div>}
- <div className="gBody" inert={!!busy}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>重新读取仓库</button>:"读取仓库…"}</div>}</div>
+ {error&&<div className="gError" role="alert"><button title={strings.git.closeAlert} onClick={()=>fail("")}>×</button>{error}</div>}
+ <div className="gBody" inert={!!busyOp}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
  {prompt&&<Modal prompt={prompt} close={()=>ask(undefined)}/>}
  {notice&&<div role="status" className="gToast">{notice}</div>}
  </div>

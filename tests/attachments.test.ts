@@ -5,6 +5,7 @@ import {
   shouldAdoptWebp,
 } from "../src/attachments";
 import { chatHistory, chatTitle, type Chat } from "../src/chat";
+import { en } from "../src/locales/en";
 
 function mockDataTransfer(opts: {
   files?: File[];
@@ -105,9 +106,9 @@ describe("attachments", () => {
         },
       ],
     };
-    expect(chatTitle(chat)).toBe("图片对话");
-    expect(chatHistory([chat], "新建")).toEqual([]);
-    expect(chatHistory([chat], "图片")).toEqual([chat]);
+    expect(chatTitle(chat)).toBe(en.chat.imageChat);
+    expect(chatHistory([chat], en.chat.newChat)).toEqual([]);
+    expect(chatHistory([chat], "Image")).toEqual([chat]);
   });
 
   test("adopts WebP only when savings reach 20% threshold and falls back otherwise", () => {

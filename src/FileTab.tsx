@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { formatError } from "./errors";
+import { useStrings } from "./i18n";
 import { Icon } from "./Icon";
 import {
   CodeViewer,
@@ -44,6 +46,7 @@ export function FileTab({
   dark,
   onOpenFile,
 }: Props) {
+  const s = useStrings();
   const isMd = isMarkdownFile(path);
   const isSvg = isSvgFile(path);
   const isBitmap = isImageFile(path);
@@ -162,7 +165,7 @@ export function FileTab({
       if (seqRef.current === id) {
         setData(null);
         setImageData(null);
-        setError(String(e));
+        setError(formatError(e, s.errors));
       }
     } finally {
       if (seqRef.current === id) setLoading(false);
@@ -175,7 +178,7 @@ export function FileTab({
       const res = await listDir(projectId, dirPath);
       setEntriesByDir((prev) => ({ ...prev, [dirPath]: res.entries }));
     } catch (e) {
-      setNotice(`读取目录失败：${String(e)}`);
+      setNotice(s.fileTab.readDirFailed(formatError(e, s.errors)));
     } finally {
       setTreeLoading(false);
     }
@@ -257,7 +260,7 @@ export function FileTab({
         return next;
       });
     } catch (e) {
-      setNotice(`刷新目录失败：${String(e)}`);
+      setNotice(s.fileTab.refreshDirFailed(formatError(e, s.errors)));
     } finally {
       setTreeLoading(false);
     }
@@ -268,9 +271,9 @@ export function FileTab({
     if (!data?.content) return;
     try {
       await navigator.clipboard.writeText(data.content);
-      setNotice("已复制文件内容");
+      setNotice(s.fileTab.copiedContent);
     } catch {
-      setNotice("复制失败");
+      setNotice(s.common.copyFailed);
     }
   }
 
@@ -279,9 +282,9 @@ export function FileTab({
     const target = data?.absPath || imageData?.absPath || path;
     try {
       await navigator.clipboard.writeText(target);
-      setNotice("已复制文件路径");
+      setNotice(s.fileTab.copiedPath);
     } catch {
-      setNotice("复制失败");
+      setNotice(s.common.copyFailed);
     }
   }
 
@@ -290,7 +293,7 @@ export function FileTab({
     try {
       await revealFile(projectId, path, external);
     } catch (e) {
-      setNotice(String(e));
+      setNotice(formatError(e, s.errors));
     }
   }
 
@@ -341,9 +344,11 @@ export function FileTab({
       return (
         <div className="fvState">
           <span>
-            图片过大（{formatBytes(img.size)}），已跳过预览（上限 10 MB）
+            {s.fileTab.imageTooLarge(formatBytes(img.size))}
           </span>
-          <button onClick={() => void reveal()}>在资源管理器中显示</button>
+          <button onClick={() => void reveal()}>
+            {s.fileTab.revealInExplorer}
+          </button>
         </div>
       );
     }
@@ -390,7 +395,7 @@ export function FileTab({
         </div>
         <div className="fvActions">
           {hasPreviewToggle && (
-            <div className="fvModeSwitch" role="group" aria-label="视图模式">
+            <div className="fvModeSwitch" role="group" aria-label={s.fileTab.viewMode}>
               <button
                 type="button"
                 className={viewMode === "preview" ? "active" : ""}
@@ -412,8 +417,8 @@ export function FileTab({
           <div className="fvMoreWrap">
             <button
               className="fvIconBtn fvMore"
-              title="更多操作"
-              aria-label="更多操作"
+              title={s.fileTab.moreActions}
+              aria-label={s.fileTab.moreActions}
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
             >
@@ -427,11 +432,11 @@ export function FileTab({
                   onClick={() => void copyContent()}
                 >
                   <Icon name="copy" />
-                  复制内容
+                  {s.fileTab.copyContent}
                 </button>
                 <button role="menuitem" onClick={() => void copyPath()}>
                   <Icon name="copy" />
-                  复制路径
+                  {s.fileTab.copyPath}
                 </button>
                 <button
                   role="menuitem"
@@ -439,19 +444,19 @@ export function FileTab({
                   onClick={openSearch}
                 >
                   <Icon name="search" />
-                  页内搜索
+                  {s.fileTab.findInFile}
                 </button>
                 <button role="menuitem" onClick={() => void reveal()}>
                   <Icon name="external" />
-                  在资源管理器中显示
+                  {s.fileTab.revealInExplorer}
                 </button>
               </div>
             )}
           </div>
           <button
             className="fvIconBtn"
-            title="刷新文件"
-            aria-label="刷新文件"
+            title={s.fileTab.refreshFile}
+            aria-label={s.fileTab.refreshFile}
             onClick={() => void loadFile()}
           >
             <Icon name="refresh" />
@@ -459,8 +464,8 @@ export function FileTab({
           {!external && (
             <button
               className={treeOpen ? "fvIconBtn active" : "fvIconBtn"}
-              title={treeOpen ? "隐藏文件树" : "显示文件树"}
-              aria-label={treeOpen ? "隐藏文件树" : "显示文件树"}
+              title={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
+              aria-label={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
               aria-pressed={treeOpen}
               onClick={() => setTreeOpen((v) => !v)}
             >
@@ -471,12 +476,12 @@ export function FileTab({
       </div>
 
       {searchOpen && (
-        <div className="fvSearchBar" role="search" aria-label="页内查找">
+        <div className="fvSearchBar" role="search" aria-label={s.fileTab.searchAria}>
           <div className="fvSearchInputWrap">
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="查找…"
+              placeholder={s.fileTab.findPlaceholder}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -496,7 +501,7 @@ export function FileTab({
               <button
                 type="button"
                 className={caseSensitive ? "fvSearchFlag active" : "fvSearchFlag"}
-                title="区分大小写"
+                title={s.fileTab.caseSensitive}
                 aria-pressed={caseSensitive}
                 onClick={() => setCaseSensitive((v) => !v)}
               >
@@ -505,7 +510,7 @@ export function FileTab({
               <button
                 type="button"
                 className={wholeWord ? "fvSearchFlag active" : "fvSearchFlag"}
-                title="全字匹配"
+                title={s.fileTab.wholeWord}
                 aria-pressed={wholeWord}
                 onClick={() => setWholeWord((v) => !v)}
               >
@@ -514,7 +519,7 @@ export function FileTab({
               <button
                 type="button"
                 className={regexp ? "fvSearchFlag active" : "fvSearchFlag"}
-                title="正则表达式"
+                title={s.fileTab.regex}
                 aria-pressed={regexp}
                 onClick={() => setRegexp((v) => !v)}
               >
@@ -524,18 +529,18 @@ export function FileTab({
           </div>
           <span className="fvSearchCount">
             {searchStatus.invalid
-              ? "无效正则"
+              ? s.fileTab.invalidRegex
               : searchQuery
                 ? searchStatus.count > 0
                   ? `${searchStatus.index || 1}/${searchStatus.count}`
-                  : "无结果"
+                  : s.fileTab.noResults
                 : ""}
           </span>
           <button
             type="button"
             className="fvIconBtn fvFlip"
-            title="上一个 (Shift+Enter)"
-            aria-label="上一个"
+            title={s.fileTab.prevMatch}
+            aria-label={s.fileTab.prevAria}
             disabled={!searchStatus.count}
             onClick={() => {
               const prev = viewerRef.current?.findPrev();
@@ -547,8 +552,8 @@ export function FileTab({
           <button
             type="button"
             className="fvIconBtn"
-            title="下一个 (Enter)"
-            aria-label="下一个"
+            title={s.fileTab.nextMatch}
+            aria-label={s.fileTab.nextAria}
             disabled={!searchStatus.count}
             onClick={() => {
               const next = viewerRef.current?.findNext();
@@ -560,8 +565,8 @@ export function FileTab({
           <button
             type="button"
             className="fvIconBtn"
-            title="关闭查找 (Esc)"
-            aria-label="关闭查找"
+            title={s.fileTab.closeFind}
+            aria-label={s.fileTab.closeFindAria}
             onClick={closeSearch}
           >
             <Icon name="x" />
@@ -572,38 +577,42 @@ export function FileTab({
       <div className={treeOpen ? "fvBody treeOpen" : "fvBody"}>
         <div className="fvViewer">
           {loading && !data && !imageData ? (
-            <div className="fvState">正在读取文件…</div>
+            <div className="fvState">{s.fileTab.loadingFile}</div>
           ) : error ? (
             <div className="fvState error">
               <span>{error}</span>
-              <button onClick={() => void loadFile()}>重试</button>
+              <button onClick={() => void loadFile()}>{s.fileTab.retry}</button>
             </div>
           ) : isBitmap ? (
             imageData ? (
               renderImageStage(imageData)
             ) : (
-              <div className="fvState">正在读取图片…</div>
+              <div className="fvState">{s.fileTab.loadingImage}</div>
             )
           ) : isSvg && viewMode === "preview" ? (
             imageData ? (
               renderImageStage(imageData)
             ) : (
               <div className="fvState">
-                <span>无法预览 SVG 图片</span>
-                <button onClick={() => void reveal()}>在资源管理器中显示</button>
+                <span>{s.fileTab.svgError}</span>
+                <button onClick={() => void reveal()}>
+                  {s.fileTab.revealInExplorer}
+                </button>
               </div>
             )
           ) : data?.binary ? (
             <div className="fvState">
-              <span>二进制文件，暂不支持文本预览（{formatBytes(data.size)}）</span>
-              <button onClick={() => void reveal()}>在资源管理器中显示</button>
+              <span>{s.fileTab.binaryFile(formatBytes(data.size))}</span>
+              <button onClick={() => void reveal()}>
+                {s.fileTab.revealInExplorer}
+              </button>
             </div>
           ) : data?.truncated ? (
             <div className="fvState">
-              <span>
-                文件过大（{formatBytes(data.size)}），已跳过预览（上限 2 MB）
-              </span>
-              <button onClick={() => void reveal()}>在资源管理器中显示</button>
+              <span>{s.fileTab.fileTooLarge(formatBytes(data.size))}</span>
+              <button onClick={() => void reveal()}>
+                {s.fileTab.revealInExplorer}
+              </button>
             </div>
           ) : isMd && viewMode === "preview" ? (
             <MarkdownPreview
@@ -625,7 +634,7 @@ export function FileTab({
 
         <aside
           className="fvTree"
-          aria-label="项目文件树"
+          aria-label={s.fileTab.fileTreeAria}
           aria-hidden={!treeOpen}
         >
           <div className="fvTreeInner">
@@ -633,8 +642,8 @@ export function FileTab({
               <span className="clip">{projectLabel}</span>
               <button
                 className={treeLoading ? "fvIconBtn pending" : "fvIconBtn"}
-                title="刷新文件树"
-                aria-label="刷新文件树"
+                title={s.fileTab.refreshTree}
+                aria-label={s.fileTab.refreshTree}
                 tabIndex={treeOpen ? 0 : -1}
                 onClick={() => void refreshTree()}
               >

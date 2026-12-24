@@ -1,3 +1,5 @@
+import { formatError } from "./errors";
+import { useStrings } from "./i18n";
 import { Icon } from "./Icon";
 import { levelName } from "./models";
 import type { Chat } from "./chat";
@@ -19,12 +21,13 @@ export function ModelPicker({
   loadModels,
   changeLevel,
 }: Props) {
+  const s = useStrings();
   const { catalog, loading, problem } = chat;
   const selected = catalog?.models.find((m) => m.value === catalog.model);
   const level =
     catalog?.levels.findIndex((l) => l.value === catalog.effort) ?? -1;
   const modelName = selected?.name || selected?.value;
-  const strength = levelName(catalog?.levels[level]);
+  const strength = levelName(catalog?.levels[level], s);
 
   return (
     <>
@@ -40,7 +43,10 @@ export function ModelPicker({
         }}
       >
         <Icon name={chat.agent} />
-        <span>{modelName ?? (loading ? "正在读取模型…" : "选择模型")}</span>
+        <span>
+          {modelName ??
+            (loading ? s.modelPicker.loading : s.modelPicker.selectModel)}
+        </span>
         <b>{strength}</b>
       </button>
       {(menu === "strength" || menu === "models") && (
@@ -50,14 +56,14 @@ export function ModelPicker({
           onClick={(e) => e.stopPropagation()}
         >
           {loading ? (
-            <small>正在读取模型…</small>
+            <small>{s.modelPicker.loading}</small>
           ) : (
             <>
               {problem && (
                 <>
-                  <small className="error">{problem}</small>
+                  <small className="error">{formatError(problem, s.errors)}</small>
                   <button onClick={() => loadModels(chat.retryModel)}>
-                    重试
+                    {s.modelPicker.retry}
                   </button>
                 </>
               )}
@@ -66,7 +72,7 @@ export function ModelPicker({
                   <>
                     <button id="back" onClick={() => setMenu("strength")}>
                       <Icon name="right" />
-                      选择模型
+                      {s.modelPicker.selectModel}
                     </button>
                     {catalog.models.map((m) => (
                       <button
@@ -98,7 +104,7 @@ export function ModelPicker({
                           autoFocus
                           id="strength"
                           type="range"
-                          aria-label="推理强度"
+                          aria-label={s.modelPicker.reasoningEffort}
                           aria-valuetext={strength}
                           min={0}
                           max={catalog.levels.length - 1}
@@ -118,7 +124,7 @@ export function ModelPicker({
                               aria-pressed={i === level}
                               onClick={() => changeLevel(i)}
                             >
-                              {levelName(l)}
+                              {levelName(l, s)}
                             </button>
                           ))}
                         </div>

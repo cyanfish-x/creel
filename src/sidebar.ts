@@ -1,4 +1,5 @@
 import type { Agent, Chat } from "./chat";
+import { en, type Strings } from "./locales/en";
 
 export type GroupMode = "project" | "none";
 export type SortOrder = "desc" | "asc";
@@ -44,12 +45,13 @@ export function formatSessionTime(
   ts?: number,
   now = Date.now(),
   fallback?: string,
+  strings: Strings = en,
 ): string {
   if (ts && ts > 0) {
     const diff = now - ts;
     if (diff >= 0 && diff < HOUR_MS) {
       const mins = Math.floor(diff / 60_000);
-      return mins < 1 ? "刚刚" : `${mins}m`;
+      return mins < 1 ? strings.sidebar.justNow : `${mins}m`;
     }
     return fallback || shortTime(ts, now);
   }

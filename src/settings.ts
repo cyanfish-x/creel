@@ -1,44 +1,19 @@
 import type { Agent } from "./chat";
+import { sanitizeLocalePreference, type LocalePreference } from "./i18n";
 import type { ModeOption } from "./models";
 
 export const SETTINGS_KEY = "creel.settings.v1";
 
 export const CODEX_PERMISSION_MODES: ModeOption[] = [
-  {
-    value: "read-only",
-    name: "只读",
-    description: "仅允许读取，执行命令或修改前询问",
-  },
-  {
-    value: "on-request",
-    name: "请求批准",
-    description: "工作区内可写，越界操作或联网时询问",
-  },
-  {
-    value: "auto",
-    name: "帮我批准",
-    description: "仅对检测到的风险操作请求批准",
-  },
-  {
-    value: "full",
-    name: "完全访问权限",
-    description: "可不受限制地访问网络和本机文件",
-    tone: "danger",
-  },
+  { value: "read-only" },
+  { value: "on-request" },
+  { value: "auto" },
+  { value: "full", tone: "danger" },
 ];
 
 export const AGY_PERMISSION_MODES: ModeOption[] = [
-  {
-    value: "ask",
-    name: "请求批准",
-    description: "执行命令前需要你审批",
-  },
-  {
-    value: "turbo",
-    name: "完全访问权限",
-    description: "自动批准所有命令与工具，不受限制",
-    tone: "danger",
-  },
+  { value: "ask" },
+  { value: "turbo", tone: "danger" },
 ];
 
 export type ModelPreference = {
@@ -47,11 +22,13 @@ export type ModelPreference = {
 };
 
 export type Settings = {
+  locale: LocalePreference;
   defaultPermissions: Record<Agent, string>;
   defaultModels?: Partial<Record<Agent, ModelPreference>>;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  locale: "auto",
   defaultPermissions: {
     codex: "read-only",
     agy: "ask",
@@ -91,6 +68,7 @@ export function loadSettings(storage: Storage | undefined = globalThis.localStor
     if (codexModel) defaultModels.codex = codexModel;
     if (agyModel) defaultModels.agy = agyModel;
     return {
+      locale: sanitizeLocalePreference(parsed.locale),
       defaultPermissions: {
         codex: sanitizeMode("codex", parsed.defaultPermissions?.codex),
         agy: sanitizeMode("agy", parsed.defaultPermissions?.agy),

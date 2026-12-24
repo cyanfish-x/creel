@@ -1,6 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Agent } from "./chat";
+import { extractErrorCode } from "./errors";
+import {
+  en,
+  type AuthMethodKey,
+  type CliDetailCode,
+  type CliLoginMessageCode,
+  type Strings,
+} from "./locales/en";
 
 export type CliStatusKind =
   | "checking"
@@ -18,7 +26,9 @@ export type CliEnvStatus = {
   source: CliSource;
   path?: string;
   version?: string;
+  authMethod?: AuthMethodKey | string;
   authSummary?: string;
+  detailCode?: CliDetailCode | string;
   detail?: string;
   checkedAt: number;
 };
@@ -38,6 +48,7 @@ export type CliLoginEvent = {
   agent: Agent;
   phase: CliLoginPhase;
   authUrl?: string;
+  messageCode?: CliLoginMessageCode | string;
   message?: string;
   env?: CliEnvStatus;
 };
@@ -45,6 +56,7 @@ export type CliLoginEvent = {
 export type CliLoginState = {
   phase: CliLoginPhase;
   authUrl?: string;
+  messageCode?: CliLoginMessageCode | string;
   message?: string;
 };
 
@@ -65,21 +77,11 @@ export function loginCommand(agent: Agent): string {
   return agent === "codex" ? "codex login" : "agy login";
 }
 
-export function statusLabel(status: CliStatusKind): string {
-  switch (status) {
-    case "checking":
-      return "检测中";
-    case "ready":
-      return "就绪";
-    case "not_found":
-      return "未安装";
-    case "not_logged_in":
-      return "需登录";
-    case "invalid_path":
-      return "路径无效";
-    case "error":
-      return "异常";
-  }
+export function statusLabel(
+  status: CliStatusKind,
+  strings: Strings = en,
+): string {
+  return strings.cliStatus[status];
 }
 
 export function statusTone(
@@ -99,8 +101,49 @@ export function statusTone(
   }
 }
 
-export function sourceLabel(source: CliSource): string {
-  return source === "manual" ? "手动" : "自动";
+export function sourceLabel(source: CliSource, strings: Strings = en): string {
+  return source === "manual" ? strings.cliSource.manual : strings.cliSource.auto;
+}
+
+export function formatAuthSummary(
+  env: CliEnvState | undefined,
+  strings: Strings = en,
+): string | undefined {
+  if (!env || env.status === "checking") return undefined;
+  if (env.status === "not_logged_in") return strings.cliAuth.notLoggedIn;
+  if (env.status === "ready") {
+    const method = env.authMethod as AuthMethodKey | undefined;
+    if (method && Object.prototype.hasOwnProperty.call(strings.authMethods, method)) {
+      return strings.authMethods[method];
+    }
+    return env.authSummary || strings.authMethods.unknown;
+  }
+  return env.authSummary;
+}
+
+export function formatCliDetail(
+  env: CliEnvStatus,
+  strings: Strings = en,
+): string | undefined {
+  const code = env.detailCode as CliDetailCode | undefined;
+  if (code && Object.prototype.hasOwnProperty.call(strings.cliDetailCodes, code)) {
+    const label = strings.cliDetailCodes[code];
+    return env.detail && code !== "cli_not_found" && code !== "manual_path_missing" && code !== "script_unsupported"
+      ? `${label}: ${env.detail}`
+      : label;
+  }
+  return env.detail;
+}
+
+export function formatLoginMessage(
+  state: CliLoginState,
+  strings: Strings = en,
+): string | undefined {
+  const code = state.messageCode as CliLoginMessageCode | undefined;
+  if (code && Object.prototype.hasOwnProperty.call(strings.cliLoginMessages, code)) {
+    return strings.cliLoginMessages[code];
+  }
+  return state.message;
 }
 
 export function isCliUnavailable(env: CliEnvState | undefined): boolean {
@@ -114,28 +157,29 @@ export function areBothCliUnavailable(map: CliEnvMap): boolean {
 
 export function cliInlineNotice(
   env: CliEnvState | undefined,
+  strings: Strings = en,
 ): { text: string; action: "login" | "locate" } | null {
   if (!isCliUnavailable(env) || !env) return null;
   const name = agentDisplayName(env.agent);
   switch (env.status) {
     case "not_logged_in":
       return {
-        text: `${name} 尚未登录，登录后即可对话`,
+        text: strings.cli.noticeNotLoggedIn(name),
         action: "login",
       };
     case "not_found":
       return {
-        text: `未检测到 ${name} CLI，可安装或手动定位可执行文件`,
+        text: strings.cli.noticeNotFound(name),
         action: "locate",
       };
     case "invalid_path":
       return {
-        text: `手动指定的 ${name} 路径无效，请重新定位或恢复自动检测`,
+        text: strings.cli.noticeInvalidPath(name),
         action: "locate",
       };
     case "error":
       return {
-        text: `${name} CLI 环境异常${env.detail ? `：${env.detail}` : ""}`,
+        text: strings.cli.noticeError(name, formatCliDetail(env, strings)),
         action: "locate",
       };
     default:
@@ -168,6 +212,7 @@ export function reduceLoginEvent(
       [event.agent]: {
         phase: "running",
         authUrl: event.authUrl ?? existing?.authUrl,
+        ...(event.messageCode ? { messageCode: event.messageCode } : {}),
         message: event.message,
       },
     };
@@ -182,20 +227,27 @@ export function reduceLoginEvent(
     [event.agent]: {
       phase: "failed",
       authUrl: event.authUrl ?? existing?.authUrl,
-      message: event.message ?? "登录失败，请重试或复制命令手动登录",
+      messageCode: event.messageCode ?? "login_failed",
+      message: event.message,
     },
   };
 }
 
-export function shouldRefreshEnvOnError(error: string): boolean {
-  const lower = error.toLowerCase();
+const REFRESH_ENV_ERROR_CODES = new Set([
+  "CLI_NOT_FOUND",
+  "CLI_MANUAL_PATH_INVALID",
+  "CLI_SCRIPT_UNSUPPORTED",
+  "CLI_TIMEOUT",
+  "CLI_DISCONNECTED",
+]);
+
+export function shouldRefreshEnvOnError(error: unknown): boolean {
+  const parsed = extractErrorCode(error);
+  if (parsed.code && REFRESH_ENV_ERROR_CODES.has(parsed.code)) {
+    return true;
+  }
+  const lower = parsed.fallback.toLowerCase();
   return [
-    "找不到 codex",
-    "找不到 agy",
-    "手动指定",
-    "路径不存在",
-    "不支持直接执行",
-    "登录状态",
     "not logged in",
     "not signed in",
     "unauthorized",
@@ -216,8 +268,17 @@ export async function checkCliEnv(agent?: Agent): Promise<CliEnvStatus[]> {
 
 export async function pickCliExecutable(
   agent: Agent,
+  strings: Strings = en,
 ): Promise<CliEnvStatus | null> {
-  return invoke<CliEnvStatus | null>("pick_cli_executable", { agent });
+  const title =
+    agent === "codex"
+      ? strings.dialogs.pickCodexExe
+      : strings.dialogs.pickAgyExe;
+  return invoke<CliEnvStatus | null>("pick_cli_executable", {
+    agent,
+    title,
+    filterName: strings.dialogs.executableFilter,
+  });
 }
 
 export async function clearCliExecutable(agent: Agent): Promise<CliEnvStatus> {

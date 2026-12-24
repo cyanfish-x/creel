@@ -10,7 +10,7 @@ use tokio::{
 };
 
 type Result<T> = std::result::Result<T, String>;
-const STALE: &str = "仓库已变化，请刷新并重新确认";
+const STALE: &str = "[CREEL_ERR:GIT_STALE] Repository changed. Refresh and review again before committing.";
 const LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Default, Deserialize)]
@@ -70,13 +70,13 @@ fn parse_status(raw: &str) -> Result<Status> {
     let mut records = raw.split_terminator('\0');
     while let Some(row) = records.next() {
         if let Some(header) = row.strip_prefix("# ") {
-            let (key, value) = header.split_once(' ').ok_or("Git 分支信息不完整")?;
+            let (key, value) = header.split_once(' ').ok_or("Incomplete Git branch header")?;
             match key {
                 "branch.head" if value != "(detached)" => s.branch = value.into(),
                 "branch.oid" if value != "(initial)" => s.oid = value.into(),
                 "branch.upstream" => s.upstream = value.into(),
                 "branch.ab" => {
-                    let (a, b) = value.split_once(" -").ok_or("上游状态异常")?;
+                    let (a, b) = value.split_once(" -").ok_or("Invalid upstream status")?;
                     s.ahead = a.parse().unwrap_or_default();
                     s.behind = b.parse().unwrap_or_default();
                 }
@@ -89,23 +89,23 @@ fn parse_status(raw: &str) -> Result<Status> {
             Some(b'2') => 10,
             Some(b'u') => 11,
             Some(b'?') => 2,
-            _ => return Err("无法识别 Git 状态".into()),
+            _ => return Err("Unrecognized Git status".into()),
         };
         let fields: Vec<_> = row.splitn(n, ' ').collect();
         if fields.len() != n {
-            return Err("Git 状态不完整".into());
+            return Err("Incomplete Git status".into());
         }
         let (index, work) = if n == 2 {
             ("", "?")
         } else {
             let xy = fields[1];
             (
-                xy.get(..1).ok_or("状态异常")?,
-                xy.get(1..2).ok_or("状态异常")?,
+                xy.get(..1).ok_or("Invalid status")?,
+                xy.get(1..2).ok_or("Invalid status")?,
             )
         };
         let original = if n == 10 {
-            Some(records.next().ok_or("缺少原始路径")?.into())
+            Some(records.next().ok_or("Missing original path")?.into())
         } else {
             None
         };
@@ -146,7 +146,7 @@ impl Repo {
             .kill_on_drop(true);
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("无法启动 Git，请检查安装和 PATH。{e}"))?;
+            .map_err(|e| format!("Failed to start Git. Check installation and PATH. {e}"))?;
         let mut stdin = child.stdin.take().unwrap();
         let mut stdout = child.stdout.take().unwrap().take((max + 1) as u64);
         let mut stderr = child.stderr.take().unwrap().take(65537);
@@ -164,9 +164,9 @@ impl Repo {
                     .map_err(|e| e.to_string())?;
                 if out.len() > max {
                     return Err(if diff {
-                        "差异超过 512 KiB，请在编辑器中查看"
+                        "[CREEL_ERR:GIT_DIFF_TOO_LARGE] Diff exceeds 512 KiB. Open the file in an editor to inspect."
                     } else {
-                        "Git 输出过大，请缩小范围"
+                        "Git output too large. Please narrow the scope."
                     }
                     .to_string());
                 }
@@ -178,7 +178,7 @@ impl Repo {
                     .await
                     .map_err(|e| e.to_string())?;
                 if err.len() > 65536 {
-                    return Err("Git 错误输出过长".to_string());
+                    return Err("Git error output too long.".to_string());
                 }
                 Ok(())
             };
@@ -204,11 +204,11 @@ impl Repo {
             if diff {
                 return Ok(String::from_utf8_lossy(&out).into_owned());
             }
-            String::from_utf8(out).map_err(|_| "Git 输出包含无法识别的编码".into())
+            String::from_utf8(out).map_err(|_| "Git output contains unrecognized encoding.".into())
         };
         timeout(Duration::from_secs(120), work)
             .await
-            .map_err(|_| "Git 操作超时，请检查仓库状态和认证")?
+            .map_err(|_| "[CREEL_ERR:GIT_TIMEOUT] Git operation timed out. Check repository status and authentication.")?
     }
     async fn git(&self, args: &[&str]) -> Result<String> {
         self.run(args, &[]).await
@@ -338,7 +338,7 @@ impl Repo {
                     .symlink_metadata()
                     .is_ok_and(|m| m.is_file())
                 {
-                    return Err("无法预览此类型的文件".into());
+                    return Err("[CREEL_ERR:GIT_UNSUPPORTED_PREVIEW] Cannot preview this file type.".into());
                 }
                 args.extend(["--no-index", "--", "/dev/null", &r.path]);
             } else {
@@ -403,7 +403,7 @@ impl Repo {
         let mut inspect = vec![];
         for f in selected {
             if f.submodule || f.path.ends_with('/') || f.conflict {
-                return Err("请先在仓库中处理冲突、嵌套仓库或子模块".into());
+                return Err("Resolve conflicts, nested repositories, or submodules first.".into());
             }
             if discard {
                 let path = self.0.join(&f.path);
@@ -462,7 +462,7 @@ impl Repo {
             return Ok(());
         }
         if s.branch.is_empty() || s.oid.is_empty() {
-            return Err("请先切换到已有提交的本地分支".into());
+            return Err("Switch to a local branch with commits first.".into());
         }
         let local = format!("refs/heads/{}", s.branch);
         if r.op == "publish" {
@@ -482,7 +482,7 @@ impl Repo {
             return Ok(());
         }
         if s.upstream.is_empty() {
-            return Err("请先发布当前分支并关联上游".into());
+            return Err("Publish the current branch and set an upstream first.".into());
         }
         let info = self
             .git(&[
@@ -491,9 +491,9 @@ impl Repo {
                 &local,
             ])
             .await?;
-        let (remote, target) = info.trim_end().split_once('\0').ok_or("无法确定上游分支")?;
+        let (remote, target) = info.trim_end().split_once('\0').ok_or("Unable to determine upstream branch")?;
         if !target.starts_with("refs/heads/") || remote.is_empty() {
-            return Err("上游不是远程分支".into());
+            return Err("Upstream is not a remote branch.".into());
         }
         if r.op != "push" {
             self.git(&[
@@ -527,7 +527,7 @@ impl Repo {
         if !r.hash.is_empty()
             && (!matches!(r.hash.len(), 40 | 64) || !r.hash.bytes().all(|b| b.is_ascii_hexdigit()))
         {
-            return Err("提交 ID 无效".into());
+            return Err("Invalid commit ID.".into());
         }
         match r.op.as_str() {
             "status" => return Ok(json!(self.status().await?)),
@@ -546,7 +546,7 @@ impl Repo {
             "stage" | "unstage" | "previewDiscard" | "discard" => return self.change(r, &s).await,
             "commit" | "amend" => {
                 if r.message.trim().is_empty() || s.files.iter().any(|f| f.conflict) {
-                    return Err("需填写提交信息并解决冲突".into());
+                    return Err("Enter a commit message and resolve any conflicts.".into());
                 }
                 let mut args = vec!["commit", "--file=-"];
                 if r.op == "amend" {
@@ -556,7 +556,7 @@ impl Repo {
             }
             "undo" => {
                 if s.oid.is_empty() || s.files.iter().any(|f| f.conflict) {
-                    return Err("没有可撤销的提交，或存在未解决冲突".into());
+                    return Err("No commit to undo, or unresolved conflicts exist.".into());
                 }
                 if !r.hash.is_empty() && r.hash != s.oid {
                     return Err(STALE.into());
@@ -573,7 +573,7 @@ impl Repo {
             "create" | "switch" | "checkout" | "delete" => {
                 let name = r.name.as_str();
                 if name.is_empty() || name.starts_with('-') || name == "HEAD" {
-                    return Err("分支名无效".into());
+                    return Err("Invalid branch name.".into());
                 }
                 self.git(&["check-ref-format", &format!("refs/heads/{name}")])
                     .await?;
@@ -592,14 +592,14 @@ impl Repo {
                         }
                         self.git(&["merge-base", "--is-ancestor", &full, "HEAD"])
                             .await
-                            .map_err(|_| "该分支尚未合并到当前分支")?;
+                            .map_err(|_| "This branch is not merged into the current branch.")?;
                         self.git(&["branch", "-d", "--", name]).await?
                     }
                     _ => self.git(&["switch", "--no-guess", "--", name]).await?,
                 };
             }
             "fetch" | "pull" | "push" | "sync" | "publish" => self.network(r, &s).await?,
-            _ => return Err("未知 Git 操作".into()),
+            _ => return Err("Unknown Git action.".into()),
         }
         Ok(Value::Null)
     }
@@ -610,7 +610,7 @@ fn fingerprint(paths: Vec<PathBuf>) -> Result<String> {
     for path in paths {
         let meta = match path.symlink_metadata() {
             Ok(m) if m.is_file() => m,
-            Ok(_) => return Err("请手动处理目录、符号链接或特殊文件".into()),
+            Ok(_) => return Err("Handle directories, symlinks, or special files manually.".into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 digest.update([0]);
                 continue;
@@ -643,7 +643,7 @@ pub async fn git(
         .unwrap()
         .folders
         .get(project)
-        .ok_or("项目不存在")?
+        .ok_or("Project not found")?
         .clone();
     let repo = Repo::open(dir).await?;
     if matches!(
@@ -653,7 +653,7 @@ pub async fn git(
         return repo.execute(&request).await;
     }
     static WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _guard = WRITE.try_lock().map_err(|_| "已有 Git 操作正在执行")?;
+    let _guard = WRITE.try_lock().map_err(|_| "Another Git operation is already running.")?;
     repo.execute(&request).await
 }
 

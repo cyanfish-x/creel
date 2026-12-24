@@ -6,6 +6,7 @@ import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
 import { resolveMode, selectModel } from "../src/models";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
+import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
 import { receive, type Chat, type Event } from "../src/chat";
 
@@ -106,10 +107,11 @@ test("设置持久化默认权限，异常值回退到保守默认值", () => {
   } as Storage;
   expect(loadSettings(storage)).toEqual(DEFAULT_SETTINGS);
   saveSettings(
-    { defaultPermissions: { codex: "auto", agy: "turbo" } },
+    { locale: "zh-CN", defaultPermissions: { codex: "auto", agy: "turbo" } },
     storage,
   );
   expect(loadSettings(storage)).toEqual({
+    locale: "zh-CN",
     defaultPermissions: { codex: "auto", agy: "turbo" },
     defaultModels: {},
   });
@@ -138,9 +140,9 @@ test("快照原位修正正文，命令输出增量由结果覆盖，同类连�
   ]);
   expect(turn.reply).toBe("新\n\n尾");
   const html = renderToStaticMarkup(<Reply turn={turn} />);
-  expect(html).toContain("2 项命令");
+  expect(html).toContain(en.reply.groupCount(2, en.reply.groupNouns.commandExecution));
   expect(html).toContain("echo OK\nOK");
-  expect(html).toContain("退出码 0");
+  expect(html).toContain(en.reply.exitCode(0));
 });
 test("流式补全只用于展示，围栏内不切段，表头等待分隔行", () => {
   const raw = "前言\n\n**未完";
@@ -203,7 +205,7 @@ test("BranchPicker 非仓库不渲染，正常分支与游离 HEAD 显示正确�
   );
   expect(detachedHtml).toContain("HEAD · abcdef1");
   expect(detachedHtml).toContain("disabled=");
-  expect(detachedHtml).toContain("生成中暂不可切换分支");
+  expect(detachedHtml).toContain(en.branchPicker.busyDisabled);
 });
 
 test("Reply 将项目内文件链接、@路径 和路径型行内代码渲染为可点击按钮", () => {
@@ -270,8 +272,8 @@ test("权限设置页以图标悬停气泡展示说明，高风险权限标记�
   expect(safeHtml).toContain('role="tooltip"');
   expect(safeHtml).toContain('aria-describedby="settings-perm-tip-codex"');
   expect(safeHtml).toContain('aria-describedby="settings-perm-tip-agy"');
-  expect(safeHtml).toContain("仅允许读取，执行命令或修改前询问");
-  expect(safeHtml).toContain("执行命令前需要你审批");
+  expect(safeHtml).toContain(en.permissionModes["read-only"].description);
+  expect(safeHtml).toContain(en.permissionModes.ask.description);
   expect(safeHtml).not.toContain("settings-risky-note");
   expect(safeHtml).not.toContain("settings-hint risky");
 
@@ -280,13 +282,13 @@ test("权限设置页以图标悬停气泡展示说明，高风险权限标记�
       open={true}
       initialSection="permissions"
       onClose={() => {}}
-      settings={{ defaultPermissions: { codex: "full", agy: "turbo" } }}
+      settings={{ locale: "en", defaultPermissions: { codex: "full", agy: "turbo" } }}
       onChange={() => {}}
     />,
   );
   expect(riskyHtml).toContain("settings-hint risky");
-  expect(riskyHtml).toContain("可不受限制地访问网络和本机文件");
-  expect(riskyHtml).toContain("自动批准所有命令与工具，不受限制");
+  expect(riskyHtml).toContain(en.permissionModes.full.description);
+  expect(riskyHtml).toContain(en.permissionModes.turbo.description);
   expect(riskyHtml).not.toContain("settings-risky-note");
 });
 
@@ -366,18 +368,18 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
     />,
   );
   // 连续的 edit + fileChange 合并为 2 项编辑，并展示可点击文件名与 +N -M Diff 按钮
-  expect(html).toContain("2 项编辑");
+  expect(html).toContain(en.reply.groupCount(2, en.reply.groupNouns.edit));
   expect(html).toContain('class="fileOpFile"');
   expect(html).toContain("style.css");
   expect(html).toContain('class="fileOpDiff"');
   expect(html).toContain("+2");
   expect(html).toContain("-1");
-  expect(html).toContain("已读取");
+  expect(html).toContain(en.reply.fileVerbs.readDone);
   expect(html).toContain("main.tsx");
   // 不应把 diff 正文直接内联在对话流里
   expect(html).not.toContain("+new2");
   // 失败项应保留错误详情折叠
-  expect(html).toContain("查看错误详情");
+  expect(html).toContain(en.reply.viewErrorDetails);
   expect(html).toContain("EACCES: permission denied");
 
   // DiffTab 渲染 unified diff、统计与打开文件按钮
@@ -402,7 +404,7 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
   expect(diffHtml).toContain('class="dvLine delete"');
   expect(diffHtml).toContain("src");
   expect(diffHtml).toContain("style.css");
-  expect(diffHtml).toContain("打开文件");
+  expect(diffHtml).toContain(en.diffTab.openFileBtn);
   expect(diffHtml).toContain("new2");
   expect(diffHtml).toContain("@@ -1,2 +1,3 @@");
   expect(diffHtml).not.toContain("dvTruncated");
@@ -422,6 +424,6 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
       onOpenFile={() => {}}
     />,
   );
-  expect(truncHtml).toContain("差异过长，仅展示前段变更");
+  expect(truncHtml).toContain(en.diffTab.truncatedHint);
   expect(truncHtml).not.toContain("dvOpenBtn");
 });

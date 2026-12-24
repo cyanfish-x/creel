@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { makeCodedError } from "./errors";
 
 export type ChatImage = {
   id: string;
@@ -192,7 +193,10 @@ async function normalizeImageBlob(file: File): Promise<Blob> {
 export async function saveAttachment(file: File): Promise<ChatImage> {
   const blob = await normalizeImageBlob(file);
   if (blob.size > MAX_IMAGE_BYTES) {
-    throw new Error("单张图片超过 10 MB 上限");
+    throw makeCodedError(
+      "ATTACHMENT_TOO_LARGE",
+      "Single image exceeds the 10 MB limit.",
+    );
   }
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const headers: Record<string, string> = {};

@@ -56,19 +56,22 @@ test("同项目同助手交错输出，切换列表顺序后仍按会话和轮�
 
 test("生成通知只推进目标会话，不能撤销停止或重启已结束的会话", () => {
   for (const [before, after] of [
-    ["连接中", "生成中"],
-    ["停止中", "停止中"],
+    ["connecting", "generating"],
+    ["thinking", "generating"],
+    ["retrying", "generating"],
+    ["stopping", "stopping"],
+    ["replying", "replying"],
     ["", ""],
   ]) {
     const [a, b] = receive(
-      [{ ...chat("a"), status: before }, chat("b")],
+      [{ ...chat("a"), status: before }, { ...chat("b"), status: "connecting" }],
       "a",
       1,
       {
-        notice: "生成中",
+        phase: "generating",
       },
     );
-    expect([a.status, b.status]).toEqual([after, "连接中"]);
+    expect([a.status, b.status]).toEqual([after, "connecting"]);
   }
 });
 
@@ -94,33 +97,38 @@ test("审批卡片进入等待审批，处理后保留记录且不被完成事�
       ],
     },
   });
-  expect(chats[0].status).toBe("等待审批");
+  expect(chats[0].status).toBe("waiting_approval");
   chats = receive(chats, "a", 1, {
-    approvalResolved: { id: "a1", outcome: "denied", label: "拒绝" },
+    approvalResolved: {
+      id: "a1",
+      outcome: "denied",
+      selectedKind: "reject_once",
+      label: "Decline",
+    },
   });
-  expect(chats[0].status).toBe("生成中");
-  expect(chats[0].turns[1].notice).toBe("权限请求已拒绝");
+  expect(chats[0].status).toBe("generating");
+  expect(chats[0].turns[1].noticeCode).toBe("approval_denied");
   chats = receive(chats, "a", 1, { finished: true });
   expect(chats[0].status).toBe("");
   expect(chats[0].turns[1].blocks[0].approval).toMatchObject({
     id: "a1",
     outcome: "denied",
-    selectedLabel: "拒绝",
+    selectedKind: "reject_once",
   });
 });
 test("停止后保留已有正文，后台终态未读，迟到消息不能重启", () => {
   let chats = [chat("a")];
   for (const e of [
-    { phase: "思考中" },
+    { phase: "thinking" },
     { delta: "已收到" },
     { activity: { id: "cmd", status: "in_progress" } },
-    { finished: true, error: "已停止" },
+    { finished: true, stopped: true },
     { delta: "迟到" },
   ])
     chats = receive(chats, "a", 1, e, 200, true);
   expect(chats[0]).toMatchObject({ unread: true, status: "", updatedAt: 200 });
   expect(chats[0].turns[1]).toMatchObject({
-    outcome: "已停止",
+    outcome: "stopped",
     ended: 200,
     reply: "已收到",
     blocks: ["已收到", { status: "stopped" }],
@@ -159,10 +167,11 @@ test("断流保留部分输出，未确认的工具不能显示完成", () => {
     error: "CLI 已断开",
   });
   expect(failed.turns[1]).toMatchObject({
-    outcome: "失败",
-    notice: "CLI 已断开",
+    outcome: "failed",
+    error: "CLI 已断开",
   });
   expect(failed.turns[1].blocks[0].status).toBe("unknown");
+  expect(failed.turns[1].blocks[0].truncated).toBe(true);
   expect(failed.turns[1].blocks[0].detail.length).toBeLessThan(65536);
 });
 
