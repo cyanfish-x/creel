@@ -6,37 +6,72 @@
 
 <p align="center">
   <strong>Work with Codex and Antigravity in one window.</strong><br>
-  A Windows desktop client that uses your existing CLI sign-ins.
+  A lightweight Windows desktop client that uses your existing local CLI sign-ins.
+</p>
+
+<p align="center">
+  <a href="https://github.com/cyanfish-x/creel/releases"><strong>Download Windows Preview</strong></a>
+  &nbsp; · &nbsp;
+  <a href="#quick-start">Quick start</a>
+  &nbsp; · &nbsp;
+  <a href="#highlights">Highlights</a>
+  &nbsp; · &nbsp;
+  <a href="docs/index.md">Docs (中文)</a>
 </p>
 
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong>
-  &nbsp; | &nbsp;
-  <a href="#quick-start">Quick start</a> · <a href="docs/index.md">Documentation (中文)</a>
 </p>
 
-## Keep each conversation in context
+<p align="center">
+  <img src="docs/images/creel-en.png" alt="Creel workspace screenshot: project and session sidebar on the left, Codex conversation and tool calls in the center, Git panel on the right" width="100%">
+</p>
 
-Ask Codex to trace a request through your code while Antigravity looks for gaps in test coverage along the same path. Both chats can run at once. When you switch back, your unfinished follow-up is right where you left it.
+## Download
 
-- **Find chats by project.** The sidebar groups conversations by working directory with filtering, time sorting, unread indicators, and full-text search across native CLI history.
-- **Switch assistants.** Once a chat is underway, choosing another assistant opens a new chat in the same project. The original chat keeps its context and draft.
-- **Control each reply.** Replies keep streaming when you switch chats. The stop button interrupts only the current reply.
-- **Built-in review tools.** A scoped right-hand dock provides dynamic tabs for Git, a read-only CodeMirror file browser, and safe Markdown/image previews. The composer supports `@` file references and `/` skill commands.
+> [!TIP]
+> Creel ships as a portable Windows x64 `.exe` preview build — download and double-click to run with no installer required.
+
+Get the latest build from [GitHub Releases](https://github.com/cyanfish-x/creel/releases), or grab the current preview directly:
+
+- **[Download Creel v0.1.0-alpha.3 (Windows x64)](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.3/Creel_0.1.0-alpha.3_windows_x64.exe)** ([Release notes](https://github.com/cyanfish-x/creel/releases/tag/v0.1.0-alpha.3) · optional [SHA-256 checksums](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.3/SHA256SUMS.txt))
+
+> [!NOTE]
+> Preview builds are not yet code-signed. If Windows SmartScreen displays "Windows protected your PC" on first launch and you downloaded it from this repository's GitHub Releases, click **More info → Run anyway**.
+
+### Requirements
+
+| Component | Requirement |
+| --- | --- |
+| System | Windows x64 and WebView2 (pre-installed on most Windows 10/11 systems) |
+| Local CLIs | Install and sign in to `codex.exe` or `agy.exe` (auto-detected from `PATH`, or manually configured in Settings) |
+
+## Highlights
+
+Ask Codex to trace a request through your codebase while Antigravity checks which branches are missing tests. Both chats run in parallel, and when you switch back, your unfinished draft and scroll position are right where you left them.
+
+- **Parallel assistants with independent control** — The sidebar groups chats by project with filtering, sorting, unread indicators, and full-text search across native CLI history. Switching chats never interrupts streaming, and Stop cancels only the active turn.
+- **Built-in review workspace** — A dynamic right-hand dock brings together a Git panel (status, staging, commit, and history), a read-only CodeMirror file browser, safe Markdown/image previews, and compact Diff views. The composer supports `@` file references and `/` skill commands.
+- **Image attachments & storage management** — Paste images into the composer, send them to both CLIs, inspect them in history, and zoom/pan in the lightbox. Includes SHA-256 deduplication, quota/expiry auto-cleanup, custom directory migration, and storage controls.
+- **CLI detection & onboarding** — First-run onboarding and Settings automatically detect `codex` / `agy` availability and sign-in state, with manual executable paths and windowless login.
+- **Bilingual UI & token usage stats** — Built-in Simplified Chinese and English UI that follows the system language and switches live in Settings. A token usage panel aggregates historical consumption by model, time, and project.
+- **Permissions & cross-restart persistence** — Defaults to read-only for Codex and ask-for-approval for Antigravity, with interactive approval prompts and per-session mode switching. Reads native CLI history directly and persists open projects, layout state, unsent drafts, and default model/reasoning effort preferences.
 
 ## Quick start
 
-### 1. Prepare your environment
+1. **Launch Creel**: Run `Creel_0.1.0-alpha.3_windows_x64.exe` (or run from source below). First-run onboarding checks your local CLI setup.
+2. **Open a project**: Click the project name in the top bar and choose a working directory (project-less chats are also supported).
+3. **Pick an assistant and model**: Set permission mode in the lower left of the composer, and choose the assistant, model, and reasoning effort in the lower right. Changes made during a reply apply to the next turn.
+4. **Start chatting**: Type `@` to reference project files, `/` for skill commands, or paste screenshots directly. Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
 
-| Component | Requirements |
-| --- | --- |
-| System | Windows x64 and WebView2 |
-| Development tools | Bun 1.3.14, stable Rust (MSVC), Visual Studio C++ Build Tools, and the Windows SDK |
-| Assistant | Install and sign in to your preferred CLI. Make sure `codex.exe` or `agy.exe` is on your `PATH`. |
+> [!IMPORTANT]
+> Sending messages runs your local CLI and may count against your account quota. Stop active replies before quitting Creel.
 
-### 2. Run from source
+## Build from source
 
-Run these commands in PowerShell. Skip the first line if Cargo is already on your `PATH`.
+For contributors or users who prefer building locally. You will also need **Bun 1.3.14**, **stable Rust (MSVC)**, **Visual Studio C++ Build Tools**, and the **Windows SDK**.
+
+Run in PowerShell (skip the first line if Cargo is already on your `PATH`):
 
 ```powershell
 $env:Path = "$HOME\.cargo\bin;$env:Path"
@@ -46,28 +81,17 @@ bun install --frozen-lockfile
 bun tauri dev
 ```
 
-### 3. Start your first chat
+### Common commands
 
-The interface is currently in Chinese. Click the project name in the top bar and choose 打开文件夹 to select a trusted working directory (project-less chats are also supported). Use the assistant and model picker in the lower right of the composer to switch assistants, models, and reasoning effort. Available levels depend on the model, and changes made during a reply apply to the next turn. Type `@` to reference project files or `/` to run skill commands.
-
-Try asking “How does this project start up? Show me the entry points in the order they run.” Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
-
-> [!IMPORTANT]
-> Sending a message runs the local CLI and may count against your account quota. Creel defaults to read-only for Codex and ask-for-approval for Antigravity, supports interactive permission prompts, and lets you change permission modes per session or in Settings.
-
-### Chat history
-
-Creel reads native session lists and read-only history directly from both CLIs so you can browse and resume conversations across restarts, with a local list cache for faster startup and search. Stop active replies before quitting. Open project tabs, layout state, unsent drafts, and default model/effort preferences are not yet persisted across restarts.
-
-## Development and testing
-
-Creel uses React and Bun for the interface and Tauri 2 and Rust to run local CLIs. Run these commands from the project root.
+Creel uses React and Bun for the UI, with Tauri 2 and Rust driving local CLIs.
 
 | Command | Purpose |
 | --- | --- |
-| `bun run dev` | Preview the UI on port 1420 without desktop commands. |
-| `bun tauri dev` | Launch the desktop app to test folder selection and CLI conversations. |
-| `bun run verify` | Run TypeScript checks, Bun tests, and Rust tests in order. No CLI login required. |
-| `bun tauri build --no-bundle` | Build `src-tauri/target/release/creel.exe`. |
+| `bun run dev` | Preview the UI in a browser (without desktop IPC or CLI execution) |
+| `bun tauri dev` | Launch the desktop app to test folder picking, Git, and live CLI chats (auto-switches port if 1420 is busy or reserved) |
+| `bun run verify` | Run TypeScript checks, Bun tests, and Rust tests (no CLI login required) |
+| `bun tauri build --no-bundle` | Build `src-tauri/target/release/creel.exe` |
 
-Further reading in Chinese · [Architecture](docs/architecture.md) · [CLI protocols](docs/protocol.md) · [Testing](docs/testing.md) · [Product roadmap](docs/product.md)
+## Documentation (Chinese)
+
+[Documentation index](docs/index.md) · [Architecture](docs/architecture.md) · [CLI protocols](docs/protocol.md) · [Testing](docs/testing.md) · [Product roadmap](docs/product.md)
