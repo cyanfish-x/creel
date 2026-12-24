@@ -29,7 +29,9 @@
   cursor: pointer;
   flex: none;
   min-width: 0;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition:
+    background var(--transition-duration) ease,
+    color var(--transition-duration) ease;
 }
 .dockChatTab:hover {
   background: var(--soft);
@@ -75,7 +77,9 @@
   flex: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition:
+    background var(--transition-duration) ease,
+    color var(--transition-duration) ease;
 }
 .dockTab:hover {
   background: var(--soft);
@@ -199,7 +203,7 @@
   text-align: left;
   color: var(--ink);
   background: transparent;
-  transition: background 0.14s ease;
+  transition: background var(--transition-duration) ease;
 }
 .dockLauncherItem:hover {
   background: var(--soft);
@@ -324,7 +328,9 @@
   font-weight: 500;
   color: var(--muted);
   line-height: 1;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition:
+    background var(--transition-duration) ease,
+    color var(--transition-duration) ease;
 }
 .fvModeSwitch button:hover {
   color: var(--ink);
@@ -420,7 +426,9 @@
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--panel);
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition:
+    border-color var(--transition-duration) ease,
+    background var(--transition-duration) ease;
 }
 .fvSearchInputWrap:focus-within {
   border-color: var(--accent);
@@ -686,22 +694,22 @@
 @media (prefers-reduced-motion: no-preference) {
   .fvTree {
     transition:
-      flex-basis 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.2s ease,
-      border-left-color 0.2s ease,
+      flex-basis var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      width var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      border-left-color var(--transition-duration) ease,
       visibility 0s linear 0s;
   }
   .fvBody:not(.treeOpen) > .fvTree {
     transition:
-      flex-basis 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s ease,
-      border-left-color 0.2s ease,
-      visibility 0s linear 0.28s;
+      flex-basis var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      width var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      border-left-color var(--transition-duration) ease,
+      visibility 0s linear var(--transition-duration);
   }
   .fvTreeInner {
-    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 

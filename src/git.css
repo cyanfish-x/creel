@@ -30,7 +30,7 @@
   background: var(--grip-color, color-mix(in srgb, var(--accent) 65%, transparent));
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transition: opacity var(--transition-duration) ease;
 }
 .gGrip:hover::after,
 .gGrip.active::after,
@@ -488,19 +488,19 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .gHistory {
-    transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: grid-template-rows var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
   }
   .gHistory > button svg {
-    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
   }
   .gHistoryBody {
     transition:
-      opacity 0.18s ease,
-      visibility 0s linear 0.28s;
+      opacity var(--transition-duration) ease,
+      visibility 0s linear var(--transition-duration);
   }
   .gHistory.open .gHistoryBody {
     transition:
-      opacity 0.22s ease 0.06s,
+      opacity var(--transition-duration) ease,
       visibility 0s linear 0s;
   }
 }
@@ -785,35 +785,35 @@
 @media (prefers-reduced-motion: no-preference) {
   .stageCard > main {
     transition:
-      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.2s ease,
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      flex-grow var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
       visibility 0s linear 0s;
   }
   .workspaceShell.dockMax .stageCard > main {
     transition:
-      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s ease,
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s linear 0.28s;
+      flex-grow var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear var(--transition-duration);
   }
   .stageCard > .gitDock {
     transition:
-      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.2s ease,
-      border-left-color 0.2s ease,
+      flex-grow var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      border-left-color var(--transition-duration) ease,
       visibility 0s linear 0s;
   }
   .workspaceShell.dockClosed .stageCard > .gitDock {
     transition:
-      flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s ease,
-      border-left-color 0.2s ease,
-      visibility 0s linear 0.28s;
+      flex-grow var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      border-left-color var(--transition-duration) ease,
+      visibility 0s linear var(--transition-duration);
   }
   .workspaceShell:has(.gGrip:active) .stageCard > main,
   .workspaceShell:has(.gGrip:active) .stageCard > .gitDock {

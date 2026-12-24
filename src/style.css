@@ -1,3 +1,11 @@
+:root {
+  --transition-duration: 240ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-duration: 0ms;
+  }
+}
 * {
   box-sizing: border-box;
 }
@@ -132,7 +140,7 @@ dialog::backdrop {
 }
 @media (prefers-reduced-motion: no-preference) {
   .tbLeft {
-    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
   }
   .app.sideResizing .tbLeft,
   .app.sideResizing .workspaceShell > aside,
@@ -250,8 +258,8 @@ dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) {
   .stageCard {
     transition:
-      margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      gap 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      margin-left var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      gap var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 .dark {
@@ -276,11 +284,11 @@ dialog::backdrop {
   .app.themeTransition *::before,
   .app.themeTransition *::after {
     transition:
-      background-color 0.24s ease,
-      color 0.24s ease,
-      border-color 0.24s ease,
-      fill 0.24s ease,
-      stroke 0.24s ease !important;
+      background-color var(--transition-duration) ease,
+      color var(--transition-duration) ease,
+      border-color var(--transition-duration) ease,
+      fill var(--transition-duration) ease,
+      stroke var(--transition-duration) ease !important;
   }
 }
 /* 全局统一滚动条：不要在局部规则写 scrollbar-width，否则 WebView2 会禁用 ::-webkit-scrollbar。
@@ -373,7 +381,7 @@ main {
   border-radius: 12px 0 0 12px;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transition: opacity var(--transition-duration) ease;
   -webkit-mask-image: linear-gradient(
     to right,
     #000 0px,
@@ -397,17 +405,17 @@ main {
 @media (prefers-reduced-motion: no-preference) {
   .workspaceShell > aside {
     transition:
-      margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.2s ease,
+      margin-left var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
       visibility 0s linear 0s;
   }
   .workspaceShell.sideClosed > aside {
     transition:
-      margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s ease,
-      visibility 0s linear 0.28s;
+      margin-left var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) ease,
+      visibility 0s linear var(--transition-duration);
   }
 }
 .workspaceShell > aside .new {
@@ -1654,7 +1662,7 @@ button:focus-visible {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transition: opacity var(--transition-duration) ease;
 }
 .replyActions.right {
   flex-direction: row-reverse;
@@ -1760,7 +1768,9 @@ button:focus-visible {
   font-size: 13px;
   line-height: 1.45;
   background: transparent;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition:
+    background var(--transition-duration) ease,
+    color var(--transition-duration) ease;
 }
 .fileOpFile svg {
   width: 14px;
@@ -1787,7 +1797,7 @@ button.fileOpFile:hover svg {
   border-radius: 6px;
   font: 600 12px/1.45 Consolas, "Cascadia Mono", monospace;
   background: transparent;
-  transition: background 0.14s ease;
+  transition: background var(--transition-duration) ease;
 }
 button.fileOpDiff:hover {
   background: var(--soft);

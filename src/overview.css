@@ -70,9 +70,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .overviewPopover {
     transition:
-      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0.2s;
+      opacity var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      visibility var(--transition-duration);
   }
 }
 
@@ -145,9 +145,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .overviewMenu {
     transition:
-      opacity 0.12s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0.15s;
+      opacity var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      visibility var(--transition-duration);
   }
 }
 
@@ -284,13 +284,13 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .overviewChevron {
-    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
   }
   .overviewCollapse {
     transition:
-      grid-template-rows 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0.2s;
+      grid-template-rows var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      visibility var(--transition-duration);
   }
 }
 
@@ -344,7 +344,7 @@
 
 .overviewTask {
   border-radius: 8px;
-  transition: background 0.12s ease;
+  transition: background var(--transition-duration) ease;
 }
 
 .overviewTask.expanded {
@@ -493,5 +493,5 @@
 
 .reply details.locateFlash > summary {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
-  transition: background 0.4s ease;
+  transition: background var(--transition-duration) ease;
 }

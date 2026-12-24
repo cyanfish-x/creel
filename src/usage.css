@@ -17,7 +17,9 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition:
+    background var(--transition-duration) ease,
+    color var(--transition-duration) ease;
 }
 
 .row .usageTrigger:hover,
@@ -40,7 +42,9 @@
 }
 
 .usageRingFill {
-  transition: stroke-dashoffset 0.2s ease, stroke 0.2s ease;
+  transition:
+    stroke-dashoffset var(--transition-duration) ease,
+    stroke var(--transition-duration) ease;
 }
 
 .usageRingFill.idle {
@@ -169,7 +173,7 @@
 .usageBarFill {
   height: 100%;
   border-radius: 999px;
-  transition: width 0.2s ease;
+  transition: width var(--transition-duration) ease;
 }
 
 .usageBarFill.ok {

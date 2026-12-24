@@ -417,7 +417,7 @@ function App({
   });
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const appRef = useRef<HTMLDivElement>(null);
-  const themeTimer = useRef<number | undefined>(undefined);
+  const [themeTransition, setThemeTransition] = useState(false);
   const [side, setSide] = useState(savedLayout.side);
   const [sideWidth, setSideWidth] = useState<number | null>(loadSidebarWidth);
   const [sideResizing, setSideResizing] = useState(false);
@@ -1100,6 +1100,19 @@ function App({
   useLayoutEffect(() => {
     if (native) void invoke("theme", { dark }).catch(console.error);
   }, [dark]);
+
+  useLayoutEffect(() => {
+    if (!themeTransition) return;
+    // 快速反向切换会取消上一轮过渡，只有当前轮可以清理主题类。
+    let current = true;
+    const transitions = appRef.current?.getAnimations() ?? [];
+    void Promise.allSettled(transitions.map((animation) => animation.finished)).then(() => {
+      if (current) setThemeTransition(false);
+    });
+    return () => {
+      current = false;
+    };
+  }, [dark, themeTransition]);
   useLayoutEffect(() => {
     let media: MediaQueryList | undefined;
     const syncGripWidth = () => {
@@ -1591,6 +1604,7 @@ function App({
         className={[
           "app",
           dark && "dark",
+          themeTransition && "themeTransition",
           sideResizing && "sideResizing",
         ]
           .filter(Boolean)
@@ -1672,14 +1686,7 @@ function App({
             title={strings.main.toggleTheme}
             aria-label={strings.main.toggleTheme}
             onClick={() => {
-              const el = appRef.current;
-              if (el) {
-                el.classList.add("themeTransition");
-                window.clearTimeout(themeTimer.current);
-                themeTimer.current = window.setTimeout(() => {
-                  el.classList.remove("themeTransition");
-                }, 300);
-              }
+              setThemeTransition(true);
               localStorage.setItem("theme", dark ? "light" : "dark");
               setDark(!dark);
             }}

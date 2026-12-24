@@ -18,7 +18,9 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  transition:
+    border-color var(--transition-duration) ease,
+    background var(--transition-duration) ease;
 }
 .ui-select-trigger:hover {
   background: #89929d14;
@@ -33,7 +35,7 @@
   height: 14px;
   color: var(--muted);
   flex-shrink: 0;
-  transition: transform 0.14s ease;
+  transition: transform var(--transition-duration) ease;
 }
 .ui-select-trigger[aria-expanded="true"] svg {
   transform: rotate(180deg);
