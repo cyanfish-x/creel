@@ -84,4 +84,12 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **Agy 子 Agent**：发 `tool_call`（`name: "invoke_subagent"`、`kind: "other"`、`rawInput: { Role, TypeName, Prompt }`），**58 ms 后即发 `tool_call_update`（`status: "completed"`）**，此后至主回复一次性吐出结果（约 18 秒）无任何子 Agent 内部进度事件。适配器把 `invoke_subagent` 的 `completed` 映射为 `dispatched`（已派发、等待回报），在主轮次结束或历史回放时收口为终态。
 - **Agy 后台命令**：发 `tool_call`（`name: "run_command"`、`kind: "execute"`、`args: { CommandLine, WaitMsBeforeAsync, NotificationTimeoutSeconds, toolSummary }`），审批通过后保持 `in_progress` 直至退出（约 7.6 秒，期间无中间流式输出），完成后在 `rawOutput` 返回 `{ output, exit_code }`。
 
+### 旧版 CLI 登录与安装/更新实测
+
+2026-12-24，Windows x64，Antigravity CLI 1.5.15（升级前）、1.6.4（升级后），Codex CLI 0.180.0。
+
+- **Agy 1.5.15**：`agy login --status` 与 `agy login` 均以退出码 `2` 退出，stderr 首行为 `Error: unexpected argument "login".`、末行为 `Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin...`。探测与登录流程须按逐行文本识别 `login_unsupported`，不可仅看末行或把非零退出一律归为未登录。
+- **Agy 一键更新**：`agy update` 在无黑框管道模式下会实时输出进度文本（如 `Downloading update...`），Creel 通过固定高度全量滚动日志框展示（支持 `\r` 原地刷新、ANSI 清理与缩进保留）。
+- **官方安装脚本与代理**：双端 Windows 官方脚本分别为 `irm https://chatgpt.com/codex/install.ps1 | iex` 与 `irm https://antigravity.google/cli/install.ps1 | iex`（Codex 兜底附带 `npm install -g @openai/codex`）。PowerShell 5.1 的 `irm` 不原生支持 `socks5://` 代理，开启代理时仅注入子进程并保护 `localhost,127.0.0.1,::1`；安装完成后通过 `.NET Environment` API（UTF-8）回读用户与系统 `PATH` 以规避旧进程环境与非 UTF-8 用户名路径损坏。
+
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。
