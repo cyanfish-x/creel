@@ -16,6 +16,7 @@ import {
 
 const RELEASES_URL = "https://github.com/cyanfish-x/creel/releases";
 const REPO_URL = "https://github.com/cyanfish-x/creel";
+const ISSUES_URL = "https://github.com/cyanfish-x/creel/issues";
 
 export function AboutSection({ active }: { active: boolean }) {
   const strings = useStrings();
@@ -218,6 +219,18 @@ export function AboutSection({ active }: { active: boolean }) {
             <div className="settings-row-info">
               <strong>{about.repoLabel}</strong>
               <span>{about.repoDesc}</span>
+            </div>
+            <Icon name="external" />
+          </a>
+          <a
+            className="settings-row-link"
+            href={ISSUES_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <div className="settings-row-info">
+              <strong>{about.feedbackLabel}</strong>
+              <span>{about.feedbackDesc}</span>
             </div>
             <Icon name="external" />
           </a>

@@ -89,6 +89,8 @@ describe("SettingsDialog about section", () => {
     expect(html).toContain("相关链接");
     expect(html).toContain("https://github.com/cyanfish-x/creel/releases");
     expect(html).toContain("https://github.com/cyanfish-x/creel");
+    expect(html).toContain("问题反馈");
+    expect(html).toContain("https://github.com/cyanfish-x/creel/issues");
     expect(html).not.toContain("软件更新");
   });
 });

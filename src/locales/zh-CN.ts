@@ -88,7 +88,9 @@ export const zhCN: Strings = {
       releaseNotesLabel: "发布说明",
       releaseNotesDesc: "发行页面与历史版本",
       repoLabel: "项目仓库",
-      repoDesc: "源码与问题反馈",
+      repoDesc: "源代码",
+      feedbackLabel: "问题反馈",
+      feedbackDesc: "提交 Bug 或功能建议",
     },
     tokenStats: {
       desktopOnly: "Token 统计需要在 Creel 桌面端运行以读取本机 CLI 日志。",

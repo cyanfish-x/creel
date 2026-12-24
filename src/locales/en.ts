@@ -200,7 +200,9 @@ export const en = {
       releaseNotesLabel: "Release notes",
       releaseNotesDesc: "GitHub Releases and changelogs",
       repoLabel: "Repository",
-      repoDesc: "Source code and issue tracker",
+      repoDesc: "Source code",
+      feedbackLabel: "Report an issue",
+      feedbackDesc: "Submit bugs or feature requests on GitHub",
     },
     tokenStats: {
       desktopOnly: "Token statistics require the Creel desktop app to read local CLI logs.",
