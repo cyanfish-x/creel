@@ -1,0 +1,11 @@
+{
+  "version": "0.1.0-alpha.4",
+  "notes": "从 alpha.3 或更早版本升级，请手动下载安装包。安装 alpha.4 后，Creel 会在后台检查新版本，等你确认后再下载安装并重启。\n\n- 在「设置 → 版本与更新」查看更新日志、手动检查更新或反馈问题。发现新版本时，设置入口会显示红点。\n- 在 CLI 设置中安装或更新工具、查看滚动日志、配置网络代理。使用旧版 agy 时会提示升级。\n- 在会话概览中查看子 Agent 和后台命令的运行情况。\n- 历史对话补充了时间信息，鼠标悬停时可查看消息操作。修复了操作详情显示异常的问题。",
+  "pub_date": "2026-12-24T13:08:00.819Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdEo3aS9qd0NKOTNWYWZDc0RzcjNDZkk3OUdPejBWZGFtMllXSE5qcmV4VG1hOGpXNEtEcHorQ2NZVjZuU2orNFNZbGdYcmFDUi9tWkl6NHpkQlJSc2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE3NjgwCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuNF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYWxwaGEuNApMMnh1eForK2FJZ2w5MWJyalBNT1NWRlh0SHV5NlFmcUF5akNjL3cwT1ZjWnI1UXdNSFZEMkVYYWgrWW01b0VzTkhFVjN3N0xnNGcxcUN6Zklha0pDZz09Cg==",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.4/Creel_0.1.0-alpha.4_windows_x64.exe"
+    }
+  }
+}

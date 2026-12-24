@@ -34,7 +34,7 @@
 
 Get the latest build from [GitHub Releases](https://github.com/cyanfish-x/creel/releases), or grab the current preview directly:
 
-- **[Download Creel v0.1.0-alpha.3 (Windows x64)](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.3/Creel_0.1.0-alpha.3_windows_x64.exe)** ([Release notes](https://github.com/cyanfish-x/creel/releases/tag/v0.1.0-alpha.3) · optional [SHA-256 checksums](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.3/SHA256SUMS.txt))
+- **[Download Creel v0.1.0-alpha.4 (Windows x64)](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.4/Creel_0.1.0-alpha.4_windows_x64.exe)** ([Release notes](https://github.com/cyanfish-x/creel/releases/tag/v0.1.0-alpha.4) · optional [SHA-256 checksums](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.4/SHA256SUMS.txt))
 
 > [!NOTE]
 > Preview builds are not yet code-signed. If Windows SmartScreen displays "Windows protected your PC" on first launch and you downloaded it from this repository's GitHub Releases, click **More info → Run anyway**.
@@ -59,7 +59,7 @@ Ask Codex to trace a request through your codebase while Antigravity checks whic
 
 ## Quick start
 
-1. **Launch Creel**: Run `Creel_0.1.0-alpha.3_windows_x64.exe` (or run from source below). First-run onboarding checks your local CLI setup.
+1. **Launch Creel**: Run `Creel_0.1.0-alpha.4_windows_x64.exe` (or run from source below). First-run onboarding checks your local CLI setup.
 2. **Open a project**: Click the project name in the top bar and choose a working directory (project-less chats are also supported).
 3. **Pick an assistant and model**: Set permission mode in the lower left of the composer, and choose the assistant, model, and reasoning effort in the lower right. Changes made during a reply apply to the next turn.
 4. **Start chatting**: Type `@` to reference project files, `/` for skill commands, or paste screenshots directly. Press <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
