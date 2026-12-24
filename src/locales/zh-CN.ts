@@ -82,7 +82,7 @@ export const zhCN: Strings = {
       updateDownloading: (percent?: number) =>
         percent !== undefined ? `下载中… ${percent}%` : "下载中…",
       updateInstalling: "正在安装并重启…",
-      updateError: (detail: string) => `检查更新失败：${detail}`,
+      updateError: (detail: string) => `更新失败：${detail}`,
       updateNotConfigured: "当前构建尚未配置自动更新签名公钥。",
       linksTitle: "相关链接",
       releaseNotesLabel: "发布说明",

@@ -211,7 +211,7 @@ export const en = {
       updateDownloading: (percent?: number) =>
         percent !== undefined ? `Downloading… ${percent}%` : "Downloading…",
       updateInstalling: "Installing & restarting…",
-      updateError: (detail: string) => `Update check failed: ${detail}`,
+      updateError: (detail: string) => `Update failed: ${detail}`,
       updateNotConfigured: "Auto-update signing key is not configured in this build.",
       linksTitle: "Links",
       releaseNotesLabel: "Release notes",

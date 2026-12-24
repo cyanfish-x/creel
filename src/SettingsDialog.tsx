@@ -1,3 +1,4 @@
+import { useAvailableVersion } from "./desktopUpdate";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Agent } from "./chat";
 import {
@@ -368,6 +369,7 @@ export function SettingsDialog({
   const searchRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
   const [query, setQuery] = useState("");
+  const availableVersion = useAvailableVersion();
   const [section, setSection] = useState<SectionId>(initialSection);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const envMap = cliEnv ?? initialCliEnvMap();
@@ -531,6 +533,7 @@ export function SettingsDialog({
                     >
                       <Icon name={item.icon} />
                       <span>{item.label}</span>
+                      {item.id === "about" && availableVersion && <i className="update-dot" />}
                     </button>
                   ))}
                 </div>
@@ -893,7 +896,7 @@ export function SettingsDialog({
                 />
               </div>
             ) : activeSection === "about" ? (
-              <AboutSection active={open && activeSection === "about"} />
+              <AboutSection />
             ) : (
               <div className="settings-empty-pane">
                 {strings.settings.emptyBody}

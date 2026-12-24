@@ -1,114 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useDesktopUpdate } from "./desktopUpdate";
 import { isTauri } from "@tauri-apps/api/core";
-import type { Update } from "@tauri-apps/plugin-updater";
 import { Icon } from "./Icon";
 import logo from "./logo.svg";
 import { useStrings } from "./i18n";
-import {
-  checkForUpdate,
-  formatUpdateDescription,
-  initialUpdateState,
-  installUpdateAndRelaunch,
-  isUpdaterConfigError,
-  readCurrentVersion,
-  type UpdateState,
-} from "./updater";
+import { formatUpdateDescription } from "./updater";
 
 const RELEASES_URL = "https://github.com/cyanfish-x/creel/releases";
 const REPO_URL = "https://github.com/cyanfish-x/creel";
 const ISSUES_URL = "https://github.com/cyanfish-x/creel/issues";
 
-export function AboutSection({ active }: { active: boolean }) {
-  const strings = useStrings();
-  const about = strings.settings.about;
+export function AboutSection() {
+  const { settings: { about } } = useStrings();
   const isDesktop = isTauri();
-
-  const [updateState, setUpdateState] = useState<UpdateState>(() =>
-    initialUpdateState(),
-  );
-  const pendingUpdateRef = useRef<Update | null>(null);
-
-  const releasePendingUpdate = () => {
-    const current = pendingUpdateRef.current;
-    pendingUpdateRef.current = null;
-    if (current) {
-      void current.close().catch(() => {});
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      releasePendingUpdate();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!active || !isDesktop) return;
-    let alive = true;
-    void readCurrentVersion().then((v) => {
-      if (alive && v) {
-        setUpdateState((prev) => ({ ...prev, currentVersion: v }));
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [active, isDesktop]);
-
-  const handleCheckUpdate = async () => {
-    if (!isDesktop) return;
-    releasePendingUpdate();
-    setUpdateState((prev) => ({
-      ...prev,
-      status: "checking",
-      progress: undefined,
-      error: undefined,
-    }));
-    try {
-      const update = await checkForUpdate();
-      if (!update) {
-        setUpdateState((prev) => ({ ...prev, status: "up_to_date" }));
-        return;
-      }
-      pendingUpdateRef.current = update;
-      setUpdateState((prev) => ({
-        ...prev,
-        status: "available",
-        version: update.version,
-      }));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setUpdateState((prev) => ({
-        ...prev,
-        status: "error",
-        error: isUpdaterConfigError(msg) ? about.updateNotConfigured : msg,
-      }));
-    }
-  };
-
-  const handleInstallUpdate = async () => {
-    const update = pendingUpdateRef.current;
-    if (!update) return;
-    setUpdateState((prev) => ({
-      ...prev,
-      status: "downloading",
-      progress: 0,
-      error: undefined,
-    }));
-    try {
-      await installUpdateAndRelaunch(update, (progress, phase) => {
-        setUpdateState((prev) => ({ ...prev, status: phase, progress }));
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setUpdateState((prev) => ({
-        ...prev,
-        status: "error",
-        error: msg,
-      }));
-    }
-  };
-
+  const { state: updateState, check, install } = useDesktopUpdate();
   const updateDesc = formatUpdateDescription(updateState, isDesktop, about);
   const busyUpdate =
     updateState.status === "checking" ||
@@ -152,7 +56,7 @@ export function AboutSection({ active }: { active: boolean }) {
                   type="button"
                   className="cli-btn cli-btn-primary"
                   disabled={busyUpdate}
-                  onClick={handleInstallUpdate}
+                  onClick={install}
                 >
                   {about.updateInstall}
                 </button>
@@ -161,7 +65,7 @@ export function AboutSection({ active }: { active: boolean }) {
                   type="button"
                   className="cli-btn"
                   disabled={!isDesktop || busyUpdate}
-                  onClick={handleCheckUpdate}
+                  onClick={check}
                 >
                   {updateState.status === "checking"
                     ? about.updateChecking
@@ -170,6 +74,7 @@ export function AboutSection({ active }: { active: boolean }) {
               )}
             </div>
           </div>
+          {updateState.notes && <div className="update-notes">{updateState.notes}</div>}
           {showProgress && (
             <div className="about-progress-wrap">
               <div

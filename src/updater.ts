@@ -17,6 +17,7 @@ export type UpdateState = {
   status: UpdateStatus;
   currentVersion: string;
   version?: string;
+  notes?: string;
   progress?: number;
   error?: string;
 };
@@ -59,7 +60,7 @@ export function formatUpdateDescription(
       return aboutStrings.updateInstalling;
     case "error":
       return state.error
-        ? aboutStrings.updateError(state.error)
+        ? aboutStrings.updateError(isUpdaterConfigError(state.error) ? aboutStrings.updateNotConfigured : state.error)
         : aboutStrings.updateIdle;
     case "checking":
       return aboutStrings.updateChecking;
@@ -80,7 +81,7 @@ export async function readCurrentVersion(): Promise<string> {
 
 export async function checkForUpdate(): Promise<Update | null> {
   if (!isTauri()) return null;
-  return check();
+  return check({ timeout: 30_000 });
 }
 
 export async function installUpdateAndRelaunch(

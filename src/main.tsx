@@ -1,3 +1,4 @@
+import { useAvailableVersion, startUpdateChecks } from "./desktopUpdate";
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
 import { OverviewPopover } from "./OverviewPopover";
@@ -345,6 +346,8 @@ function App({
   });
   const activeLocale = resolveLocale(settings.locale);
   const strings = getStrings(activeLocale);
+  const availableVersion = useAvailableVersion();
+  useEffect(startUpdateChecks, []);
   const stringsRef = useRef(strings);
   stringsRef.current = strings;
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2142,6 +2145,9 @@ function App({
             >
               <Icon name="settings" />
               <span>{strings.settings.title}</span>
+              {availableVersion && (
+                <i className="update-dot" role="img" aria-label={strings.settings.about.updateAvailable(availableVersion)} />
+              )}
             </button>
           </footer>
         </aside>
