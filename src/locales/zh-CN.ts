@@ -56,8 +56,7 @@ export const zhCN: Strings = {
       },
       tokenStats: {
         title: "Token 统计",
-        description:
-          "扫描本机 Codex、Antigravity CLI 与 Antigravity 桌面端历史日志，按增量缓存聚合 Token 消耗与参考费用。",
+        description: "查看本机各 AI 助手的 Token 消耗与预估费用。",
       },
       about: {
         title: "版本与更新",
@@ -109,7 +108,7 @@ export const zhCN: Strings = {
         all: "全部",
       },
       sources: {
-        all: "全部",
+        all: "全部来源",
         codex: "Codex",
         agyAll: "Antigravity",
         agyCli: "Agy CLI",

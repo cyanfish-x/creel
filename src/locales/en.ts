@@ -183,8 +183,7 @@ export const en = {
       },
       tokenStats: {
         title: "Token Usage",
-        description:
-          "Aggregates local token consumption across Codex, Antigravity CLI, and Antigravity Desktop with incremental log caching.",
+        description: "View local token usage and estimated costs by AI assistant.",
       },
       about: {
         title: "Version & Updates",
@@ -238,7 +237,7 @@ export const en = {
         all: "All",
       },
       sources: {
-        all: "All",
+        all: "All sources",
         codex: "Codex",
         agyAll: "Antigravity",
         agyCli: "Agy CLI",

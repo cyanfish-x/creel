@@ -37,7 +37,7 @@ import {
   type CleanupMode,
   type StorageStats,
 } from "./storage";
-import { TokenStatsPanel } from "./TokenStatsPanel";
+import { TokenStatsPanel, TokenStatsSession } from "./TokenStatsPanel";
 import "./settings.css";
 
 export type SectionId =
@@ -368,6 +368,7 @@ export function SettingsDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
+  const [statsSession] = useState(() => new TokenStatsSession());
   const [query, setQuery] = useState("");
   const availableVersion = useAvailableVersion();
   const [section, setSection] = useState<SectionId>(initialSection);
@@ -391,10 +392,11 @@ export function SettingsDialog({
       }
       wasOpenRef.current = true;
     } else {
+      statsSession.resetFilters();
       wasOpenRef.current = false;
       if (dialog.open) dialog.close();
     }
-  }, [open, initialSection]);
+  }, [open, initialSection, statsSession]);
 
   const filteredNav = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -489,11 +491,7 @@ export function SettingsDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={
-        activeSection === "tokenStats"
-          ? "settings-dialog wide"
-          : "settings-dialog"
-      }
+      className="settings-dialog"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -891,9 +889,7 @@ export function SettingsDialog({
               </div>
             ) : activeSection === "tokenStats" ? (
               <div className="settings-section">
-                <TokenStatsPanel
-                  active={open && activeSection === "tokenStats"}
-                />
+                {open && <TokenStatsPanel active session={statsSession} />}
               </div>
             ) : activeSection === "about" ? (
               <AboutSection />

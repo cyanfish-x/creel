@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { SettingsDialog } from "../src/SettingsDialog";
-import { TokenStatsPanel } from "../src/TokenStatsPanel";
+import { TokenStatsPanel, TokenStatsSession } from "../src/TokenStatsPanel";
 import {
   buildHeatmapWeeks,
   formatCount,
@@ -185,6 +185,8 @@ describe("TokenStatsPanel & SettingsDialog integration", () => {
         <TokenStatsPanel active={true} initialData={sampleSnapshot} />
       </I18nProvider>,
     );
+    expect(html).toContain('aria-label="数据来源筛选"');
+    expect(html).toContain("全部来源");
     expect(html).toContain("1.5M");
     expect(html).toContain("76%");
     expect(html).toContain("$2.35");
@@ -194,7 +196,41 @@ describe("TokenStatsPanel & SettingsDialog integration", () => {
     expect(html).toContain("2 次调用的模型未匹配到参考单价");
   });
 
-  test("renders tokenStats section in SettingsDialog with wide dialog class", () => {
+  function renderSession(session: TokenStatsSession) {
+    return renderToStaticMarkup(
+      <I18nProvider preference="zh-CN">
+        <TokenStatsPanel active session={session} fetchStats={async () => sampleSnapshot} />
+      </I18nProvider>,
+    );
+  }
+
+  test("a cold first frame reserves the chart without reporting empty usage", () => {
+    const html = renderSession(new TokenStatsSession());
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("ts-placeholder");
+    expect(html).toContain("ts-chart-empty");
+    expect(html).not.toContain("暂无 Token 记录");
+    expect(html).not.toContain("$0.00");
+  });
+
+  test("a remount renders the matching snapshot synchronously, without stale scan state", () => {
+    const session = new TokenStatsSession();
+    session.save({ ...sampleSnapshot, scanning: true });
+    session.filters = { period: "7d", sourceFilter: "codex" };
+    expect(renderSession(session)).not.toContain("1.5M");
+    session.save({ ...sampleSnapshot, ...session.filters, series: [] });
+    session.breakdown = "source";
+    expect(renderSession(session)).toContain("暂无 Token 记录");
+    session.resetFilters();
+    expect(session.breakdown).toBe("model");
+    const html = renderSession(session);
+    expect(html).toContain("1.5M");
+    expect(html).toContain("ts-chart-svg");
+    expect(html).not.toContain("ts-placeholder");
+    expect(html).not.toContain("扫描中");
+  });
+
+  test("uses the standard settings dialog for token stats", () => {
     const html = renderToStaticMarkup(
       <I18nProvider preference="en">
         <SettingsDialog
@@ -206,7 +242,7 @@ describe("TokenStatsPanel & SettingsDialog integration", () => {
         />
       </I18nProvider>,
     );
-    expect(html).toContain("settings-dialog wide");
+    expect(html).toContain('class="settings-dialog"');
     expect(html).toContain("Token Usage");
     expect(html).toContain("Data &amp; Storage");
   });

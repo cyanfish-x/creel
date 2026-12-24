@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { Select } from "./Select";
 import { Icon } from "./Icon";
 import { useI18n } from "./i18n";
 import {
@@ -14,6 +15,7 @@ import {
   type StatsSourceFilter,
   type TokenHeatmapCell,
   type TokenSeriesPoint,
+  type TokenStatsProgress,
   type TokenStatsSnapshot,
   type TokenStatsUpdatedEvent,
 } from "./tokenStats";
@@ -21,7 +23,30 @@ import "./tokenStats.css";
 
 type BreakdownTab = "model" | "project" | "source";
 
+const defaultFilters = { period: "30d", sourceFilter: "all" } as const;
+
+// 设置页切换会卸载统计组件。快照随设置弹窗实例保留，筛选仅保留到关闭弹窗。
+export class TokenStatsSession {
+  filters: { period: StatsPeriod; sourceFilter: StatsSourceFilter } = defaultFilters;
+  breakdown: BreakdownTab = "model";
+  private snapshots = new Map<string, TokenStatsSnapshot>();
+
+  resetFilters() {
+    this.filters = defaultFilters;
+    this.breakdown = "model";
+  }
+
+  read({ period, sourceFilter } = this.filters) {
+    return this.snapshots.get(`${period}:${sourceFilter}`) ?? null;
+  }
+
+  save(snapshot: TokenStatsSnapshot) {
+    this.snapshots.set(`${snapshot.period}:${snapshot.sourceFilter}`, snapshot);
+  }
+}
+
 type Props = {
+  session?: TokenStatsSession;
   active: boolean;
   initialData?: TokenStatsSnapshot | null;
   /** 可选注入数据加载器，用于测试或非 Tauri 预览 */
@@ -32,29 +57,48 @@ type Props = {
   }) => Promise<TokenStatsSnapshot | null>;
 };
 
-export function TokenStatsPanel({ active, initialData = null, fetchStats }: Props) {
+export function TokenStatsPanel({ active, initialData = null, fetchStats, session }: Props) {
   const { strings } = useI18n();
   const ts = strings.settings.tokenStats;
   const loader = fetchStats ?? getTokenStats;
 
-  const [period, setPeriod] = useState<StatsPeriod>("30d");
-  const [sourceFilter, setSourceFilter] = useState<StatsSourceFilter>("all");
-  const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("model");
-  const [data, setData] = useState<TokenStatsSnapshot | null>(initialData);
-  const [loading, setLoading] = useState(false);
+  const [store] = useState(() => session ?? new TokenStatsSession());
+  const [{ period, sourceFilter }, setFilters] = useState(store.filters);
+  const [breakdownTab, setBreakdown] = useState(store.breakdown);
+  const [data, setData] = useState(() => initialData ?? store.read());
+  const [scan, setScan] = useState<TokenStatsProgress | null>(
+    initialData?.scanning ? initialData.progress : null,
+  );
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [hoveredBar, setHoveredBar] = useState<number | null>(null);
   const [hoveredCell, setHoveredCell] = useState<TokenHeatmapCell | null>(null);
 
   const filterRef = useRef({ period, sourceFilter });
   filterRef.current = { period, sourceFilter };
-  const hasDataRef = useRef(Boolean(initialData));
   const reqSeqRef = useRef(0);
+
+  function changeFilters(next: TokenStatsSession["filters"]) {
+    if (next.period === period && next.sourceFilter === sourceFilter) return;
+    ++reqSeqRef.current;
+    store.filters = next;
+    setFilters(next);
+    setData(store.read(next));
+    setHoveredBar(null);
+    setHoveredCell(null);
+    setRefreshing(false);
+    setError("");
+  }
+
+  function setBreakdownTab(tab: BreakdownTab) {
+    store.breakdown = tab;
+    setBreakdown(tab);
+  }
 
   const loadSnapshot = useCallback(
     async (nextPeriod: StatsPeriod, nextSource: StatsSourceFilter, refresh = false) => {
       const seq = ++reqSeqRef.current;
-      if (refresh || !hasDataRef.current) setLoading(true);
+      if (refresh) setRefreshing(true);
       setError("");
       try {
         const res = await loader({
@@ -64,28 +108,23 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
         });
         if (seq !== reqSeqRef.current) return;
         if (res) {
-          hasDataRef.current = true;
-          setData(res);
+          setScan(res.scanning ? res.progress : null);
+          // 首次索引期间，空快照尚不能说明该时段没有记录。
+          if (!res.scanning || res.fileCount > 0 || res.summary.calls > 0) {
+            store.save(res);
+            setData(res);
+          }
         }
       } catch (err) {
         if (seq !== reqSeqRef.current) return;
+        setScan(null);
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (seq === reqSeqRef.current) setLoading(false);
+        if (seq === reqSeqRef.current) setRefreshing(false);
       }
     },
-    [loader],
+    [loader, store],
   );
-
-  // 切换到本页或筛选条件变更时拉取最新聚合；失活或卸载时取消在途回填
-  useEffect(() => {
-    if (!active) return;
-    if (initialData && !fetchStats && !isTauri()) return;
-    void loadSnapshot(period, sourceFilter, false);
-    return () => {
-      reqSeqRef.current += 1;
-    };
-  }, [active, period, sourceFilter, loadSnapshot, initialData, fetchStats]);
 
   // 订阅后台低优先级扫描进度与 Agy 会话列表刷新事件
   useEffect(() => {
@@ -96,14 +135,8 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
     void listen<TokenStatsUpdatedEvent>("token-stats-updated", (event) => {
       if (cancelled) return;
       const payload = event.payload;
-      if (payload?.scanning && !payload.hasNew) {
-        setData((prev) =>
-          prev
-            ? { ...prev, scanning: true, progress: payload.progress }
-            : prev,
-        );
-        return;
-      }
+      setScan(payload.scanning ? payload.progress : null);
+      if (payload.scanning && !payload.hasNew) return;
       const cur = filterRef.current;
       void loadSnapshot(cur.period, cur.sourceFilter, false);
     }).then((fn) => {
@@ -125,6 +158,16 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
       for (const fn of unlisteners) fn();
     };
   }, [active, fetchStats, loadSnapshot]);
+
+  // 切换到本页或筛选条件变更时拉取最新聚合；失活或卸载时取消在途回填
+  useEffect(() => {
+    if (!active) return;
+    if (initialData && !fetchStats && !isTauri()) return;
+    void loadSnapshot(period, sourceFilter, false);
+    return () => {
+      reqSeqRef.current += 1;
+    };
+  }, [active, period, sourceFilter, loadSnapshot, initialData, fetchStats]);
 
   const sourceLabel = useCallback(
     (id: string): string => {
@@ -151,6 +194,13 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
   const activePoint: TokenSeriesPoint | null =
     hoveredBar != null && series[hoveredBar] ? series[hoveredBar] : null;
 
+  const pending = !data && !error;
+  const busy = Boolean(scan) || refreshing || pending;
+  const refreshTitle = scan
+    ? scan.total > 0
+      ? ts.scanningProgress(scan.scanned, scan.total)
+      : ts.scanningInitial
+    : ts.refresh;
   const summary = data?.summary;
   const totalTok = summary?.totalTokens ?? 0;
   const inputShare = totalTok > 0 ? ((summary?.inputTokens ?? 0) / totalTok) * 100 : 0;
@@ -160,6 +210,35 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
     totalTok > 0 ? ((summary?.cacheWriteTokens ?? 0) / totalTok) * 100 : 0;
   const outputShare = totalTok > 0 ? ((summary?.outputTokens ?? 0) / totalTok) * 100 : 0;
 
+  const metrics = [
+    {
+      label: ts.kpi.totalTokens,
+      value: summary && formatTokensFull(summary.totalTokens),
+      detail: summary && ts.kpi.inOut(
+        formatTokensFull(summary.inputTokens + summary.cacheReadTokens + summary.cacheWriteTokens),
+        formatTokensFull(summary.outputTokens),
+      ),
+    },
+    {
+      label: ts.kpi.cacheHitRate,
+      value: summary && formatPercent(summary.cacheHitRate),
+      detail: summary && ts.kpi.cachedTokens(formatTokensFull(summary.cacheReadTokens)),
+    },
+    {
+      label: ts.kpi.calls,
+      value: summary && formatCount(summary.calls),
+      detail: summary && (summary.reasoningTokens > 0
+        ? ts.kpi.reasoningTokens(formatTokensFull(summary.reasoningTokens))
+        : ts.kpi.filesIndexed(data?.fileCount ?? 0)),
+    },
+    {
+      label: ts.kpi.estimatedCost,
+      value: summary && formatUsd(summary.estimatedCostUsd),
+      detail: summary && ts.kpi.costReference,
+      title: ts.kpi.costDisclaimer,
+    },
+  ];
+
   const periodOptions: { id: StatsPeriod; label: string }[] = [
     { id: "today", label: ts.periods.today },
     { id: "7d", label: ts.periods.d7 },
@@ -167,12 +246,12 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
     { id: "all", label: ts.periods.all },
   ];
 
-  const sourceOptions: { id: StatsSourceFilter; label: string }[] = [
-    { id: "all", label: ts.sources.all },
-    { id: "codex", label: ts.sources.codex },
-    { id: "agy", label: ts.sources.agyAll },
-    { id: "agy_cli", label: ts.sources.agyCli },
-    { id: "agy_app", label: ts.sources.agyApp },
+  const sourceOptions: { value: StatsSourceFilter; label: string }[] = [
+    { value: "all", label: ts.sources.all },
+    { value: "codex", label: ts.sources.codex },
+    { value: "agy", label: ts.sources.agyAll },
+    { value: "agy_cli", label: ts.sources.agyCli },
+    { value: "agy_app", label: ts.sources.agyApp },
   ];
 
   const isDesktop = Boolean(fetchStats || initialData) || isTauri();
@@ -185,7 +264,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
   }
 
   return (
-    <div className="ts-root">
+    <div className="ts-root" aria-busy={pending}>
       {/* 顶部控制条 */}
       <div className="ts-toolbar">
         <div className="ts-seg" role="tablist" aria-label={ts.periodAria}>
@@ -197,8 +276,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
               aria-selected={period === opt.id}
               className={period === opt.id ? "ts-seg-btn active" : "ts-seg-btn"}
               onClick={() => {
-                setHoveredBar(null);
-                setPeriod(opt.id);
+                changeFilters({ period: opt.id, sourceFilter });
               }}
             >
               {opt.label}
@@ -207,35 +285,24 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
         </div>
 
         <div className="ts-toolbar-right">
-          <div className="ts-seg ts-seg-sm" role="tablist" aria-label={ts.sourceAria}>
-            {sourceOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="tab"
-                aria-selected={sourceFilter === opt.id}
-                className={
-                  sourceFilter === opt.id ? "ts-seg-btn active" : "ts-seg-btn"
-                }
-                onClick={() => {
-                  setHoveredBar(null);
-                  setSourceFilter(opt.id);
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <Select
+            label={ts.sourceAria}
+            value={sourceFilter}
+            options={sourceOptions}
+            onChange={(value) => {
+              changeFilters({ period, sourceFilter: value as StatsSourceFilter });
+            }}
+          />
 
           <button
             type="button"
-            className={`cli-btn ts-refresh-btn${data?.scanning || loading ? " spinning" : ""}`}
-            disabled={Boolean(data?.scanning) || loading}
-            title={ts.refresh}
+            className={`cli-btn ts-refresh-btn${scan || refreshing ? " spinning" : ""}`}
+            disabled={busy}
+            title={refreshTitle}
             onClick={() => void loadSnapshot(period, sourceFilter, true)}
           >
             <Icon name="refresh" />
-            <span>{data?.scanning ? ts.scanningShort : ts.refresh}</span>
+            <span>{scan ? ts.scanningShort : ts.refresh}</span>
           </button>
         </div>
       </div>
@@ -246,77 +313,19 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
         </div>
       )}
 
-      {data?.scanning && (
-        <div className="ts-scan-banner" role="status">
-          <span className="ts-scan-dot" aria-hidden="true" />
-          <span>
-            {data.progress.total > 0
-              ? ts.scanningProgress(data.progress.scanned, data.progress.total)
-              : ts.scanningInitial}
-          </span>
-          {data.progress.total > 0 && (
-            <div className="ts-scan-bar">
-              <div
-                className="ts-scan-bar-fill"
-                style={{
-                  width: `${Math.min(100, Math.round((data.progress.scanned / data.progress.total) * 100))}%`,
-                }}
-              />
-            </div>
-          )}
-        </div>
-      )}
-
       {/* 总览 4 指标卡 */}
       <div className="ts-kpi-grid">
-        <div className="settings-card ts-kpi">
-          <span className="ts-kpi-label">{ts.kpi.totalTokens}</span>
-          <strong className="ts-kpi-value">
-            {formatTokensFull(summary?.totalTokens ?? 0)}
-          </strong>
-          <span className="ts-kpi-sub">
-            {ts.kpi.inOut(
-              formatTokensFull(
-                (summary?.inputTokens ?? 0) +
-                  (summary?.cacheReadTokens ?? 0) +
-                  (summary?.cacheWriteTokens ?? 0),
-              ),
-              formatTokensFull(summary?.outputTokens ?? 0),
-            )}
-          </span>
-        </div>
-
-        <div className="settings-card ts-kpi">
-          <span className="ts-kpi-label">{ts.kpi.cacheHitRate}</span>
-          <strong className="ts-kpi-value">
-            {formatPercent(summary?.cacheHitRate ?? 0)}
-          </strong>
-          <span className="ts-kpi-sub">
-            {ts.kpi.cachedTokens(formatTokensFull(summary?.cacheReadTokens ?? 0))}
-          </span>
-        </div>
-
-        <div className="settings-card ts-kpi">
-          <span className="ts-kpi-label">{ts.kpi.calls}</span>
-          <strong className="ts-kpi-value">
-            {formatCount(summary?.calls ?? 0)}
-          </strong>
-          <span className="ts-kpi-sub">
-            {summary && summary.reasoningTokens > 0
-              ? ts.kpi.reasoningTokens(formatTokensFull(summary.reasoningTokens))
-              : ts.kpi.filesIndexed(data?.fileCount ?? 0)}
-          </span>
-        </div>
-
-        <div className="settings-card ts-kpi">
-          <span className="ts-kpi-label">{ts.kpi.estimatedCost}</span>
-          <strong className="ts-kpi-value">
-            {formatUsd(summary?.estimatedCostUsd ?? 0)}
-          </strong>
-          <span className="ts-kpi-sub" title={ts.kpi.costDisclaimer}>
-            {ts.kpi.costReference}
-          </span>
-        </div>
+        {metrics.map(({ label, value, detail, title }) => (
+          <div key={label} className="settings-card ts-kpi">
+            <span className="ts-kpi-label">{label}</span>
+            <strong className="ts-kpi-value">
+              {pending ? <span className="ts-placeholder" /> : value ?? "—"}
+            </strong>
+            <span className="ts-kpi-sub" title={title ?? detail}>
+              {pending ? <span className="ts-placeholder" /> : detail}
+            </span>
+          </div>
+        ))}
       </div>
 
       {/* Token 构成条 */}
@@ -324,7 +333,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
         <div className="ts-card-head">
           <h4>{ts.composition.title}</h4>
           <span className="ts-muted-meta">
-            {totalTok > 0
+            {!data ? null : totalTok > 0
               ? `${formatCount(totalTok)} tokens`
               : ts.noDataInRange}
           </span>
@@ -356,33 +365,38 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
           )}
         </div>
         <div className="ts-legend">
-          <span className="ts-legend-item">
-            <i className="ts-dot seg-input" />
-            <span>{ts.composition.input}</span>
-            <strong>{formatTokensFull(summary?.inputTokens ?? 0)}</strong>
-          </span>
-          <span className="ts-legend-item">
-            <i className="ts-dot seg-cache-read" />
-            <span>{ts.composition.cacheRead}</span>
-            <strong>{formatTokensFull(summary?.cacheReadTokens ?? 0)}</strong>
-          </span>
-          {(summary?.cacheWriteTokens ?? 0) > 0 && (
-            <span className="ts-legend-item">
-              <i className="ts-dot seg-cache-write" />
-              <span>{ts.composition.cacheWrite}</span>
-              <strong>{formatTokensFull(summary?.cacheWriteTokens ?? 0)}</strong>
-            </span>
-          )}
-          <span className="ts-legend-item">
-            <i className="ts-dot seg-output" />
-            <span>{ts.composition.output}</span>
-            <strong>{formatTokensFull(summary?.outputTokens ?? 0)}</strong>
-          </span>
-          {(summary?.reasoningTokens ?? 0) > 0 && (
-            <span className="ts-legend-item ts-legend-note">
-              <span>{ts.composition.reasoningIncluded}</span>
-              <strong>{formatTokensFull(summary?.reasoningTokens ?? 0)}</strong>
-            </span>
+          {pending && <span className="ts-placeholder" />}
+          {summary && (
+            <>
+              <span className="ts-legend-item">
+                <i className="ts-dot seg-input" />
+                <span>{ts.composition.input}</span>
+                <strong>{formatTokensFull(summary.inputTokens)}</strong>
+              </span>
+              <span className="ts-legend-item">
+                <i className="ts-dot seg-cache-read" />
+                <span>{ts.composition.cacheRead}</span>
+                <strong>{formatTokensFull(summary.cacheReadTokens)}</strong>
+              </span>
+              {summary.cacheWriteTokens > 0 && (
+                <span className="ts-legend-item">
+                  <i className="ts-dot seg-cache-write" />
+                  <span>{ts.composition.cacheWrite}</span>
+                  <strong>{formatTokensFull(summary.cacheWriteTokens)}</strong>
+                </span>
+              )}
+              <span className="ts-legend-item">
+                <i className="ts-dot seg-output" />
+                <span>{ts.composition.output}</span>
+                <strong>{formatTokensFull(summary.outputTokens)}</strong>
+              </span>
+              {summary.reasoningTokens > 0 && (
+                <span className="ts-legend-item ts-legend-note">
+                  <span>{ts.composition.reasoningIncluded}</span>
+                  <strong>{formatTokensFull(summary.reasoningTokens)}</strong>
+                </span>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -392,7 +406,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
         <div className="ts-card-head">
           <h4>{ts.trend.title}</h4>
           <span className="ts-muted-meta ts-hover-readout">
-            {activePoint
+            {!data ? null : activePoint
               ? ts.trend.pointDetail(
                   activePoint.key,
                   formatTokensFull(activePoint.totalTokens),
@@ -506,7 +520,9 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
             </div>
           </div>
         ) : (
-          <div className="ts-empty-inline">{ts.noDataInRange}</div>
+          <div className="ts-chart-empty">
+            {data ? ts.noDataInRange : pending && <span className="ts-placeholder" aria-label={strings.common.loading} />}
+          </div>
         )}
       </div>
 
@@ -540,6 +556,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
             <span />
           </div>
           <div className="ts-heatmap-cols">
+            {pending && <div className="ts-heat-placeholder" />}
             {weeks.map((week, wi) => (
               <div className="ts-heatmap-col" key={wi}>
                 <span className="ts-heatmap-month">
@@ -609,7 +626,14 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
           <span className="ts-muted-meta">{ts.breakdown.columnsHint}</span>
         </div>
 
-        {breakdownTab === "model" && (
+        {pending && (
+          <div className="ts-rank-list" aria-hidden="true">
+            <span className="ts-placeholder" />
+            <span className="ts-placeholder" />
+            <span className="ts-placeholder" />
+          </div>
+        )}
+        {data && breakdownTab === "model" && (
           <div className="ts-rank-list">
             {(data?.byModel ?? []).length === 0 ? (
               <div className="ts-empty-inline">{ts.noDataInRange}</div>
@@ -645,7 +669,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
           </div>
         )}
 
-        {breakdownTab === "project" && (
+        {data && breakdownTab === "project" && (
           <div className="ts-rank-list">
             {(data?.byProject ?? []).length === 0 ? (
               <div className="ts-empty-inline">{ts.noDataInRange}</div>
@@ -684,7 +708,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats }: Prop
           </div>
         )}
 
-        {breakdownTab === "source" && (
+        {data && breakdownTab === "source" && (
           <div className="ts-rank-list">
             {(data?.bySource ?? []).length === 0 ? (
               <div className="ts-empty-inline">{ts.noDataInRange}</div>
