@@ -266,7 +266,8 @@
 .gWork textarea:focus,
 .gDialog textarea:focus,
 .gDialog input:focus {
-  border-color: var(--accent);
+  border-color: transparent;
+  box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .gPrimary {
   width: 100%;

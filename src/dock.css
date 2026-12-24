@@ -311,34 +311,12 @@
 }
 
 .fvModeSwitch {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
   margin-right: 4px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  gap: 1px;
 }
 .fvModeSwitch button {
   height: 20px;
   padding: 0 9px;
-  border-radius: 5px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--muted);
   line-height: 1;
-  transition:
-    background var(--transition-duration) ease,
-    color var(--transition-duration) ease;
-}
-.fvModeSwitch button:hover {
-  color: var(--ink);
-}
-.fvModeSwitch button.active {
-  background: var(--soft);
-  color: var(--ink);
-  font-weight: 600;
 }
 .fvIconBtn {
   display: inline-flex;
@@ -431,8 +409,9 @@
     background var(--transition-duration) ease;
 }
 .fvSearchInputWrap:focus-within {
-  border-color: var(--accent);
+  border-color: transparent;
   background: var(--bg);
+  box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .fvSearchInputWrap input {
   flex: 1;

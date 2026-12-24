@@ -471,24 +471,6 @@
 .overviewActBtn {
   padding: 3px 8px;
   font-size: 11px;
-  font-weight: 500;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--ink);
-}
-
-.overviewActBtn:hover {
-  background: var(--soft);
-}
-
-.overviewActBtn.danger {
-  color: #d14343;
-  border-color: color-mix(in srgb, #d14343 35%, var(--line));
-}
-
-.overviewActBtn.danger:hover {
-  background: color-mix(in srgb, #d14343 10%, transparent);
 }
 
 .reply details.locateFlash > summary {

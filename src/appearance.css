@@ -7,18 +7,9 @@
   padding: 4px;
   margin-bottom: 16px;
   border-radius: 11px;
-  background: var(--soft);
-  box-shadow: var(--inset-shadow);
 }
 .themeModes button {
   flex: 1;
-  justify-content: center;
-  color: var(--muted);
-}
-.themeModes button[aria-pressed="true"] {
-  background: var(--composer-bg);
-  color: var(--accent);
-  box-shadow: var(--button-shadow);
 }
 .appearance .settings-row {
   padding: 10px 16px;
@@ -77,27 +68,18 @@
 .appearance .ui-select-trigger {
   height: 32px;
   border-color: transparent;
-  border-radius: 8px;
-  box-shadow: var(--button-shadow);
-}
-.appearance .ui-select-trigger:hover {
-  background: var(--soft);
-}
-.appearance .ui-select-trigger[aria-expanded="true"],
-.appearance .ui-select-trigger:focus-visible {
-  border-color: var(--accent);
+  border-radius: var(--btn-radius, 8px);
 }
 .appearance .ui-select-menu {
   min-width: 100%;
-  border-color: transparent;
-  box-shadow: var(--menu-shadow);
   white-space: nowrap;
 }
 .appearance input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: none;
+  box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .appearance .themeHex[aria-invalid="true"] {
-  outline-color: #e36454;
+  box-shadow: var(--inset-shadow), var(--focus-ring-danger);
 }
 .appearance small {
   display: block;

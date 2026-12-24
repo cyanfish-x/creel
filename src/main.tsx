@@ -212,6 +212,13 @@ const platform: "macos" | "windows" | "web" = isTauri()
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
+    const root = document.documentElement;
+    void invoke<boolean>("window_uses_css_border")
+      .then((useCss) => {
+        if (useCss) root.dataset.winBorder = "true";
+        else delete root.dataset.winBorder;
+      })
+      .catch(() => {});
     const win = getCurrentWindow();
     let unlisten: (() => void) | undefined;
     void win.isMaximized().then(setMaximized).catch(() => {});
@@ -227,6 +234,11 @@ function WindowControls() {
       unlisten?.();
     };
   }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (maximized) root.dataset.maximized = "true";
+    else delete root.dataset.maximized;
+  }, [maximized]);
   const s = useStrings();
   const win = getCurrentWindow();
   return (
@@ -2200,7 +2212,7 @@ function App({
                   {agents.map((a) => (
                     <button
                       key={a}
-                      className={a === agent ? "selected" : ""}
+                      className={a === agent ? "choice-btn selected" : "choice-btn"}
                       onClick={() => choose(a)}
                     >
                       <Icon name={a} />
@@ -2212,7 +2224,7 @@ function App({
                       <p>{strings.main.noCliBanner}</p>
                       <button
                         type="button"
-                        className="emptyCliBtn"
+                        className="btn emptyCliBtn"
                         onClick={() => openSettings("cli")}
                       >
                         <Icon name="term" />

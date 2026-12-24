@@ -44,7 +44,7 @@
   flex-shrink: 0;
 }
 .settings-search:focus-within {
-  box-shadow: var(--inset-shadow), 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent);
+  box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .settings-search svg {
   width: 14px;
@@ -118,6 +118,8 @@
   --pane-inset: 26px;
 }
 .settings-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: 0 var(--pane-inset) 24px;
@@ -649,15 +651,6 @@
   align-items: center;
   gap: 8px;
 }
-.cli-btn {
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  color: inherit;
-  font-size: 12.5px;
-  gap: 6px;
-}
 .cli-btn svg {
   width: 14px;
   height: 14px;
@@ -669,21 +662,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-.cli-btn:hover:not(:disabled) {
-  background: var(--soft, #89929d20);
-}
-.cli-btn:disabled {
-  opacity: 0.6;
-}
-.cli-btn-primary {
-  border-color: var(--btn-primary-bg, #087969);
-  background: var(--btn-primary-bg, #087969);
-  color: var(--btn-primary-fg);
-}
-.cli-btn-primary:hover:not(:disabled) {
-  border-color: var(--btn-primary-hover, #076453);
-  background: var(--btn-primary-hover, #076453);
 }
 .cli-btn-sm {
   padding: 4px 8px;
@@ -729,24 +707,9 @@
   line-height: 1.45;
 }
 .cli-proxy-modes {
-  display: flex;
+  width: fit-content;
+  max-width: 100%;
   flex-wrap: wrap;
-  gap: 6px;
-}
-.cli-proxy-mode-btn {
-  padding: 5px 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink, inherit);
-  font-size: 12px;
-  cursor: pointer;
-}
-.cli-proxy-mode-btn.active {
-  border-color: var(--accent, #0f766e);
-  background: color-mix(in srgb, var(--accent, #0f766e) 12%, transparent);
-  color: var(--accent, #0f766e);
-  font-weight: 500;
 }
 .cli-proxy-manual-row {
   display: flex;
@@ -757,16 +720,19 @@
   flex: 1;
   min-width: 0;
   padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--btn-radius, 8px);
   background: var(--bg);
   color: var(--ink, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+  box-shadow: var(--inset-shadow);
+  transition: var(--btn-transition);
 }
 .cli-proxy-input:focus {
   outline: none;
-  border-color: var(--accent, #0f766e);
+  border-color: transparent;
+  box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .cli-proxy-note {
   font-size: 11.5px;
@@ -811,21 +777,6 @@
   align-items: center;
   gap: 8px;
   flex: none;
-}
-.storage-btn-danger-outline {
-  color: #f87171;
-  border-color: color-mix(in srgb, #dc2626 40%, var(--line));
-}
-.app:not(.dark) .storage-btn-danger-outline {
-  color: #b91c1c;
-}
-.storage-btn-danger {
-  border-color: #dc2626;
-  background: #dc2626;
-  color: #fff;
-}
-.storage-btn-danger:hover:not(:disabled) {
-  background: #b91c1c;
 }
 .workspaceShell > aside nav {
   padding-bottom: 24px;

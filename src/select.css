@@ -10,25 +10,25 @@
   gap: 10px;
   height: 34px;
   padding: 0 11px 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg);
+  border: 1px solid transparent;
+  border-radius: var(--btn-radius-lg, 9px);
+  background: var(--btn-surface, var(--bg));
   color: inherit;
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    border-color var(--transition-duration) ease,
-    background var(--transition-duration) ease;
+  box-shadow: var(--button-shadow);
+  transition: var(--btn-transition);
 }
 .ui-select-trigger:hover {
-  background: #89929d14;
+  background: var(--btn-surface-hover, var(--soft));
 }
 .ui-select-trigger[aria-expanded="true"],
 .ui-select-trigger:focus-visible {
   outline: none;
-  border-color: var(--accent);
+  border-color: transparent;
+  box-shadow: var(--button-shadow), var(--focus-ring);
 }
 .ui-select-trigger svg {
   width: 14px;
@@ -49,14 +49,19 @@
   background: transparent;
   color: var(--muted);
   font-weight: 400;
+  box-shadow: none;
 }
 .ui-select-trigger.ghost:hover {
-  background: #89929d1a;
+  background: var(--soft);
   color: inherit;
 }
 .ui-select-trigger.ghost[aria-expanded="true"] {
   border-color: transparent;
-  background: #89929d1a;
+  background: var(--soft);
+  box-shadow: none;
+}
+.ui-select-trigger.ghost:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 .ui-select-trigger.risky .ui-select-label {
   color: #f59e0b;
@@ -70,10 +75,10 @@
   z-index: 40;
   min-width: 248px;
   padding: 5px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 12px;
   background: var(--bg);
-  box-shadow: 0 14px 36px #0006;
+  box-shadow: var(--menu-shadow);
   display: flex;
   flex-direction: column;
   gap: 2px;

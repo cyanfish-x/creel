@@ -230,33 +230,6 @@
 .onboarding-btn {
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.onboarding-btn:hover:not(:disabled) {
-  background: var(--soft);
-}
-.onboarding-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.onboarding-btn-primary {
-  border-color: var(--btn-primary-bg, #087969);
-  background: var(--btn-primary-bg, #087969);
-  color: var(--btn-primary-fg);
-}
-.onboarding-btn-primary:hover:not(:disabled) {
-  border-color: var(--btn-primary-hover, #076453);
-  background: var(--btn-primary-hover, #076453);
 }
 .onboarding-subhint {
   display: flex;
@@ -321,29 +294,6 @@
 .onboarding-foot-tip {
   font-size: 12px;
   color: var(--muted);
-}
-.onboarding-start {
-  height: 34px;
-  padding: 0 18px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.onboarding-start:hover {
-  background: var(--soft);
-}
-.onboarding-start-primary {
-  border-color: var(--btn-primary-bg, #087969);
-  background: var(--btn-primary-bg, #087969);
-  color: var(--btn-primary-fg);
-}
-.onboarding-start-primary:hover {
-  border-color: var(--btn-primary-hover, #076453);
-  background: var(--btn-primary-hover, #076453);
 }
 @media (max-width: 600px) {
   .onboarding-section {

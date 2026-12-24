@@ -1,0 +1,336 @@
+/* ==========================================================================
+   Creel 全局按钮与分段控件样式（单一信源）
+   视觉语言：柔和层叠 + 微质感阴影（去硬边框）
+   说明：
+   - 调整全站按钮圆角、底色、阴影、过渡节奏时优先修改本文件。
+   - 仅依赖 theme.ts 动态注入的色彩变量与 style.css 的阴影变量，自动适配深浅色与所有预设。
+   ========================================================================== */
+
+.app {
+  --btn-radius: 8px;
+  --btn-radius-sm: 6px;
+  --btn-radius-lg: 9px;
+  --btn-seg-radius: 10px;
+  --btn-seg-item-radius: 7px;
+
+  --btn-surface: var(--composer-bg);
+  --btn-surface-hover: color-mix(in srgb, var(--ink) 5%, var(--composer-bg));
+  --btn-surface-active: var(--soft);
+
+  --btn-transition:
+    background var(--transition-duration) ease,
+    color var(--transition-duration) ease,
+    box-shadow var(--transition-duration) ease,
+    border-color var(--transition-duration) ease;
+
+  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+  --focus-ring-danger: 0 0 0 2px color-mix(in srgb, var(--negative) 38%, transparent);
+}
+
+.dark {
+  --btn-surface-hover: color-mix(in srgb, var(--ink) 7%, var(--composer-bg));
+}
+
+/* --------------------------------------------------------------------------
+   1. 常规 / 主操作 / 危险按钮（.btn 及变体）
+   -------------------------------------------------------------------------- */
+:is(
+  .btn,
+  .cli-btn,
+  .onboarding-btn,
+  .onboarding-start,
+  .cliInlineActions button,
+  .approval-actions button,
+  .overviewActBtn
+) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--btn-radius);
+  background: var(--btn-surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--button-shadow);
+  transition: var(--btn-transition);
+}
+
+:is(
+  .btn,
+  .cli-btn,
+  .onboarding-btn,
+  .onboarding-start,
+  .cliInlineActions button,
+  .approval-actions button,
+  .overviewActBtn
+):hover:where(:enabled) {
+  background: var(--btn-surface-hover);
+}
+
+:is(
+  .btn,
+  .cli-btn,
+  .onboarding-btn,
+  .onboarding-start,
+  .cliInlineActions button,
+  .approval-actions button,
+  .overviewActBtn
+):active:where(:enabled) {
+  box-shadow: var(--inset-shadow);
+}
+
+:is(
+  .btn,
+  .cli-btn,
+  .onboarding-btn,
+  .onboarding-start,
+  .cliInlineActions button,
+  .approval-actions button,
+  .overviewActBtn
+):disabled {
+  background: var(--soft);
+  color: var(--muted);
+  box-shadow: none;
+  opacity: 0.72;
+  cursor: default;
+}
+
+/* 尺寸修饰 */
+:is(.btn-sm, .cli-btn-sm, .cliInlineActions button, .overviewActBtn) {
+  padding: 4px 10px;
+  border-radius: var(--btn-radius-sm);
+  font-size: 12px;
+}
+
+:is(.btn-lg, .onboarding-start) {
+  height: 34px;
+  padding: 0 18px;
+  border-radius: var(--btn-radius-lg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 主操作按钮 */
+:is(
+  .btn-primary,
+  .cli-btn-primary,
+  .onboarding-btn-primary,
+  .onboarding-start-primary,
+  .cliInlineActions button.primary,
+  .approval-actions button.yes
+) {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: transparent;
+  box-shadow: var(--button-shadow);
+}
+
+:is(
+  .btn-primary,
+  .cli-btn-primary,
+  .onboarding-btn-primary,
+  .onboarding-start-primary,
+  .cliInlineActions button.primary,
+  .approval-actions button.yes
+):hover:where(:enabled) {
+  background: var(--btn-primary-hover);
+}
+
+:is(
+  .btn-primary,
+  .cli-btn-primary,
+  .onboarding-btn-primary,
+  .onboarding-start-primary,
+  .cliInlineActions button.primary,
+  .approval-actions button.yes
+):disabled {
+  background: var(--soft);
+  color: var(--muted);
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* 危险操作按钮 */
+:is(.btn-danger, .storage-btn-danger) {
+  background: var(--negative);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--button-shadow);
+}
+
+:is(.btn-danger, .storage-btn-danger):hover:where(:enabled) {
+  background: color-mix(in srgb, var(--negative) 88%, #000);
+}
+
+:is(
+  .btn-danger-outline,
+  .storage-btn-danger-outline,
+  .overviewActBtn.danger
+) {
+  background: color-mix(in srgb, var(--negative) 9%, var(--btn-surface));
+  color: var(--negative);
+  border-color: transparent;
+  box-shadow: var(--button-shadow);
+}
+
+:is(
+  .btn-danger-outline,
+  .storage-btn-danger-outline,
+  .overviewActBtn.danger
+):hover:where(:enabled) {
+  background: color-mix(in srgb, var(--negative) 16%, var(--btn-surface));
+}
+
+/* --------------------------------------------------------------------------
+   2. 分段单选控件（.segmented）：凹槽底 + 浮起阴影选中项
+   -------------------------------------------------------------------------- */
+:is(.segmented, .themeModes, .cli-proxy-modes, .listSeg, .ts-seg, .fvModeSwitch) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--btn-seg-radius);
+  background: var(--soft);
+  box-shadow: var(--inset-shadow);
+}
+
+:is(
+  .segmented,
+  .themeModes,
+  .cli-proxy-modes,
+  .listSeg,
+  .ts-seg,
+  .fvModeSwitch
+) > button {
+  border: 0;
+  border-radius: var(--btn-seg-item-radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  padding: 5px 11px;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: var(--btn-transition);
+}
+
+:is(
+  .segmented,
+  .themeModes,
+  .cli-proxy-modes,
+  .listSeg,
+  .ts-seg,
+  .fvModeSwitch
+) > button:hover:where(:enabled):not(.active, [aria-pressed="true"], [aria-checked="true"]) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+:is(
+  .segmented,
+  .themeModes,
+  .cli-proxy-modes,
+  .listSeg,
+  .ts-seg,
+  .fvModeSwitch
+) > button:is(.active, [aria-pressed="true"], [aria-checked="true"]),
+:is(
+  .segmented,
+  .themeModes,
+  .cli-proxy-modes,
+  .listSeg,
+  .ts-seg,
+  .fvModeSwitch
+) > button:is(.active, [aria-pressed="true"], [aria-checked="true"]):hover:where(:enabled) {
+  background: var(--btn-surface);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: var(--button-shadow);
+}
+
+:is(.segmented-sm, .ts-seg-sm, .fvModeSwitch) {
+  padding: 2px;
+  border-radius: var(--btn-radius);
+}
+
+:is(.segmented-sm, .ts-seg-sm, .fvModeSwitch) > button {
+  padding: 3px 9px;
+  border-radius: var(--btn-radius-sm);
+  font-size: 11.5px;
+}
+
+/* --------------------------------------------------------------------------
+   3. 选择卡片按钮（.choice-btn）：柔底无框，选中态凹下并轻染强调色
+   -------------------------------------------------------------------------- */
+.choice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-radius: var(--btn-radius-lg);
+  background: var(--btn-surface);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: var(--button-shadow);
+  transition: var(--btn-transition);
+}
+
+.choice-btn:hover:where(:enabled):not(.selected, [aria-pressed="true"], [aria-checked="true"]) {
+  background: var(--btn-surface-hover);
+}
+
+.choice-btn:is(.selected, [aria-pressed="true"], [aria-checked="true"]),
+.choice-btn:is(.selected, [aria-pressed="true"], [aria-checked="true"]):hover:where(:enabled) {
+  background: var(--active);
+  color: var(--accent);
+  border-color: transparent;
+  box-shadow: var(--inset-shadow);
+}
+
+/* --------------------------------------------------------------------------
+   4. 原生表单默认焦点重置与统一柔和焦点环
+   -------------------------------------------------------------------------- */
+:is(input, textarea, select):is(:focus, :focus-visible) {
+  outline: none;
+}
+
+:is(
+  .btn,
+  .cli-btn,
+  .onboarding-btn,
+  .onboarding-start,
+  .cliInlineActions button,
+  .approval-actions button,
+  .overviewActBtn,
+  .choice-btn
+):focus-visible {
+  outline: none;
+  box-shadow: var(--button-shadow), var(--focus-ring);
+}
+
+.choice-btn:is(.selected, [aria-pressed="true"], [aria-checked="true"]):focus-visible {
+  box-shadow: var(--inset-shadow), var(--focus-ring);
+}
+
+:is(.segmented, .themeModes, .cli-proxy-modes, .listSeg, .ts-seg, .fvModeSwitch)
+  > button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+:is(.segmented, .themeModes, .cli-proxy-modes, .listSeg, .ts-seg, .fvModeSwitch)
+  > button:is(.active, [aria-pressed="true"], [aria-checked="true"]):focus-visible {
+  box-shadow: var(--button-shadow), var(--focus-ring);
+}
