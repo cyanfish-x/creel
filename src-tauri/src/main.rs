@@ -531,6 +531,45 @@ fn respond_permission(
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn is_windows_11_or_later() -> bool {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        dw_os_version_info_size: u32,
+        dw_major_version: u32,
+        dw_minor_version: u32,
+        dw_build_number: u32,
+        dw_platform_id: u32,
+        sz_csd_version: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut info = OsVersionInfoW {
+        dw_os_version_info_size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        dw_major_version: 0,
+        dw_minor_version: 0,
+        dw_build_number: 0,
+        dw_platform_id: 0,
+        sz_csd_version: [0; 128],
+    };
+    let status = unsafe { RtlGetVersion(&mut info) };
+    status == 0 && info.dw_build_number >= 22000
+}
+
+#[tauri::command]
+fn window_uses_css_border() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        !is_windows_11_or_later()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
 #[tauri::command]
 fn theme(window: tauri::Window, dark: bool) -> Result<(), String> {
     window
@@ -1060,7 +1099,10 @@ fn main() {
             let config = &app.config().app.windows[0];
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
             #[cfg(target_os = "windows")]
-            let builder = builder.decorations(false).shadow(true);
+            let builder = builder
+                .decorations(false)
+                // Windows 10 下 tao 无法设顶部非客户区 inset，开启 shadow 会产生三边深灰框、顶边缺失。
+                .shadow(is_windows_11_or_later());
             #[cfg(target_os = "macos")]
             let builder = builder
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -1094,6 +1136,7 @@ fn main() {
             cli_commands::set_proxy_config,
             fs::fs,
             git::git,
+            window_uses_css_border,
             theme,
             models,
             get_usage,
