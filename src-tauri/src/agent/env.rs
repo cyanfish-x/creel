@@ -2,7 +2,9 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
-pub use stream::{extract_auth_url, redact_sensitive, strip_ansi, CliProcessOutcome};
+pub use stream::{redact_sensitive, CliProcessOutcome};
+#[cfg(test)]
+use stream::{extract_auth_url, strip_ansi};
 use stream::{compact_text, run_capture_with_timeout, run_cli_process, truncate_line};
 
 use super::{resolve_executable, CliSource, ResolveError};
