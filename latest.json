@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0-alpha.4",
-  "notes": "从 alpha.3 或更早版本升级，请手动下载安装包。安装 alpha.4 后，Creel 会在后台检查新版本，等你确认后再下载安装并重启。\n\n- 在「设置 → 版本与更新」查看更新日志、手动检查更新或反馈问题。发现新版本时，设置入口会显示红点。\n- 在 CLI 设置中安装或更新工具、查看滚动日志、配置网络代理。使用旧版 agy 时会提示升级。\n- 在会话概览中查看子 Agent 和后台命令的运行情况。\n- 历史对话补充了时间信息，鼠标悬停时可查看消息操作。修复了操作详情显示异常的问题。",
-  "pub_date": "2026-12-24T13:08:00.819Z",
+  "version": "0.1.0-alpha.5",
+  "notes": "核心更新\n- 新增外观预设与自定义配色（支持深浅色分别配置、HEX 输入与自动对比度校正）\n- 重构全局按钮、分段开关与选择卡片样式，改为柔和层叠与微阴影设计，统一全站输入框与下拉框焦点光环\n- 优化 Token 统计面板加载占位、筛选缓存与下拉选择器体验\n\n问题修复\n- 修复权限设置面板下拉菜单被容器底部裁剪的问题\n- 统一全局过渡时长，修复快速切换主题时的配色不同步\n- 修复 Windows 10 下原生窗口阴影显示异常（三边深灰框、顶边缺失）",
+  "pub_date": "2026-12-24T14:56:43.610Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdEo3aS9qd0NKOTNWYWZDc0RzcjNDZkk3OUdPejBWZGFtMllXSE5qcmV4VG1hOGpXNEtEcHorQ2NZVjZuU2orNFNZbGdYcmFDUi9tWkl6NHpkQlJSc2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE3NjgwCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuNF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYWxwaGEuNApMMnh1eForK2FJZ2w5MWJyalBNT1NWRlh0SHV5NlFmcUF5akNjL3cwT1ZjWnI1UXdNSFZEMkVYYWgrWW01b0VzTkhFVjN3N0xnNGcxcUN6Zklha0pDZz09Cg==",
-      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.4/Creel_0.1.0-alpha.4_windows_x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdEZlK1MrMjRDTTB3MzBRK1o3MHIyU3Z2eTFVbitmYU9jaTJkVS9DM0lvdGxvc3NEd1dXbTJMQWRwaDN1RitwN3ROUmNMdXF4RFdrcjRLdHdmaTR5V1FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI0MjAyCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuNV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYWxwaGEuNQo0UlRUajZ0dnU4SzdkNDJkaUFVdEs2anRVOGJTQXBDZzdpK3lxMEdjbDNkdWlKd29FSnRsQlpoNFpEeVJqQVV5MzE3T3J5VVprOHV3Sk91alUxY3dEQT09Cg==",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.5/Creel_0.1.0-alpha.5_windows_x64.exe"
     }
   }
 }
