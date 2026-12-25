@@ -43,7 +43,7 @@
   box-shadow: var(--inset-shadow);
   flex-shrink: 0;
 }
-.settings-search:focus-within {
+.settings-search:has(input:focus-visible) {
   box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .settings-search svg {
@@ -731,6 +731,8 @@
 }
 .cli-proxy-input:focus {
   outline: none;
+}
+.cli-proxy-input:focus-visible {
   border-color: transparent;
   box-shadow: var(--inset-shadow), var(--focus-ring);
 }

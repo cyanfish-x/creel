@@ -24,7 +24,9 @@
 .ui-select-trigger:hover {
   background: var(--btn-surface-hover, var(--soft));
 }
-.ui-select-trigger[aria-expanded="true"],
+.ui-select-trigger[aria-expanded="true"] {
+  background: var(--btn-surface-hover, var(--soft));
+}
 .ui-select-trigger:focus-visible {
   outline: none;
   border-color: transparent;

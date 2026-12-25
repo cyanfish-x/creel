@@ -411,6 +411,8 @@
 .fvSearchInputWrap:focus-within {
   border-color: transparent;
   background: var(--bg);
+}
+.fvSearchInputWrap:has(input:focus-visible) {
   box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .fvSearchInputWrap input {

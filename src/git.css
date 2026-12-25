@@ -263,9 +263,9 @@
   resize: vertical;
   outline: none;
 }
-.gWork textarea:focus,
-.gDialog textarea:focus,
-.gDialog input:focus {
+.gWork textarea:focus-visible,
+.gDialog textarea:focus-visible,
+.gDialog input:focus-visible {
   border-color: transparent;
   box-shadow: var(--inset-shadow), var(--focus-ring);
 }

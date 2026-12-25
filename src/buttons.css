@@ -23,8 +23,8 @@
     box-shadow var(--transition-duration) ease,
     border-color var(--transition-duration) ease;
 
-  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
-  --focus-ring-danger: 0 0 0 2px color-mix(in srgb, var(--negative) 38%, transparent);
+  --focus-ring: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+  --focus-ring-danger: 0 0 0 1.5px color-mix(in srgb, var(--negative) 60%, transparent);
 }
 
 .dark {

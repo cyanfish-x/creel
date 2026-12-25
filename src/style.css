@@ -900,10 +900,6 @@ article section {
   border-radius: 18px;
   box-shadow: var(--card-shadow);
 }
-.box:focus-within {
-  box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 28%, transparent),
-    var(--card-shadow);
-}
 textarea {
   display: block;
   resize: none;
