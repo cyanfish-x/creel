@@ -115,7 +115,7 @@
 .gTop {
   position: relative;
   gap: 6px;
-  margin: 1px 12px 10px;
+  margin: 1px 12px 8px;
   flex: none;
 }
 .gSplit {
@@ -220,7 +220,7 @@
 }
 .gCommit {
   flex: none;
-  padding: 0 12px;
+  padding: 2px 12px 0;
 }
 .gChanges {
   flex: 1;
