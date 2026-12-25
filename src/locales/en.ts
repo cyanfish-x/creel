@@ -223,6 +223,7 @@ export const en = {
       updateError: (detail: string) => `Update failed: ${detail}`,
       updateNotConfigured: "Auto-update signing key is not configured in this build.",
       linksTitle: "Links",
+      openLinkError: "Could not open the link. Copy it into your browser.",
       releaseNotesLabel: "Release notes",
       releaseNotesDesc: "GitHub Releases and changelogs",
       repoLabel: "Repository",

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ExternalLink } from "./ExternalLink";
 import { useDesktopUpdate } from "./desktopUpdate";
 import { isTauri } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
@@ -11,6 +13,7 @@ const ISSUES_URL = "https://github.com/cyanfish-x/creel/issues";
 
 export function AboutSection() {
   const { settings: { about } } = useStrings();
+  const [failedUrl, setFailedUrl] = useState<string>();
   const isDesktop = isTauri();
   const { state: updateState, check, install } = useDesktopUpdate();
   const updateDesc = formatUpdateDescription(updateState, isDesktop, about);
@@ -103,43 +106,26 @@ export function AboutSection() {
       <div className="settings-section">
         <h3>{about.linksTitle}</h3>
         <div className="settings-card">
-          <a
-            className="settings-row-link"
-            href={RELEASES_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <div className="settings-row-info">
-              <strong>{about.releaseNotesLabel}</strong>
-              <span>{about.releaseNotesDesc}</span>
-            </div>
-            <Icon name="external" />
-          </a>
-          <a
-            className="settings-row-link"
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <div className="settings-row-info">
-              <strong>{about.repoLabel}</strong>
-              <span>{about.repoDesc}</span>
-            </div>
-            <Icon name="external" />
-          </a>
-          <a
-            className="settings-row-link"
-            href={ISSUES_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <div className="settings-row-info">
-              <strong>{about.feedbackLabel}</strong>
-              <span>{about.feedbackDesc}</span>
-            </div>
-            <Icon name="external" />
-          </a>
+          {[
+            [RELEASES_URL, about.releaseNotesLabel, about.releaseNotesDesc],
+            [REPO_URL, about.repoLabel, about.repoDesc],
+            [ISSUES_URL, about.feedbackLabel, about.feedbackDesc],
+          ].map(([href, label, description]) => (
+            <ExternalLink
+              key={href}
+              className="settings-row-link"
+              href={href}
+              onErrorChange={setFailedUrl}
+            >
+              <div className="settings-row-info">
+                <strong>{label}</strong>
+                <span>{description}</span>
+              </div>
+              <Icon name="external" />
+            </ExternalLink>
+          ))}
         </div>
+        {failedUrl && <p role="alert">{about.openLinkError} {failedUrl}</p>}
       </div>
     </>
   );

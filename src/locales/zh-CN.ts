@@ -93,6 +93,7 @@ export const zhCN: Strings = {
       updateError: (detail: string) => `更新失败：${detail}`,
       updateNotConfigured: "当前构建尚未配置自动更新签名公钥。",
       linksTitle: "相关链接",
+      openLinkError: "无法打开链接，请复制到浏览器中访问。",
       releaseNotesLabel: "发布说明",
       releaseNotesDesc: "发行页面与历史版本",
       repoLabel: "项目仓库",

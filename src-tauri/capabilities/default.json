@@ -10,6 +10,14 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-is-maximized",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/cyanfish-x/creel/releases" },
+        { "url": "https://github.com/cyanfish-x/creel" },
+        { "url": "https://github.com/cyanfish-x/creel/issues" }
+      ]
+    },
     "updater:default",
     "process:allow-restart"
   ]

@@ -4,6 +4,7 @@ import { I18nProvider } from "../src/i18n";
 import { zhCN } from "../src/locales/zh-CN";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { SettingsDialog } from "../src/SettingsDialog";
+import capabilities from "../src-tauri/capabilities/default.json";
 import {
   computeDownloadPercent,
   formatUpdateDescription,
@@ -87,10 +88,16 @@ describe("SettingsDialog about section", () => {
     expect(html).toContain("版本与更新");
     expect(html).toContain("Creel");
     expect(html).toContain("相关链接");
-    expect(html).toContain("https://github.com/cyanfish-x/creel/releases");
-    expect(html).toContain("https://github.com/cyanfish-x/creel");
+    const repo = "https://github.com/cyanfish-x/creel";
+    const urls = [repo + "/releases", repo, repo + "/issues"];
+    const links = Array.from(html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>/g));
+    expect(links.map((match) => match[1])).toEqual(urls);
+    for (const [tag] of links) expect(tag).toContain('target="_blank"');
+    const opener = capabilities.permissions.find(
+      (permission) => typeof permission === "object" && permission.identifier === "opener:allow-open-url",
+    );
+    expect(opener?.allow.map(({ url }) => url).sort()).toEqual(urls.sort());
     expect(html).toContain("问题反馈");
-    expect(html).toContain("https://github.com/cyanfish-x/creel/issues");
     expect(html).not.toContain("软件更新");
   });
 });
