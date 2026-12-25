@@ -424,6 +424,9 @@
 }
 
 .overviewStatusText.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--accent);
   font-weight: 500;
 }

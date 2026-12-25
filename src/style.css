@@ -2069,22 +2069,23 @@ button:focus-visible {
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
-.live:before,
 .unread {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   color: var(--accent);
 }
-.live:before {
+:is(.turnProcess > summary, .progress, .overviewStatusText).live::before {
   content: "";
+  flex: none;
+  color: var(--accent);
   width: 7px;
   height: 7px;
   background: currentColor;
   border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .live:before {
+  :is(.turnProcess > summary, .progress, .overviewStatusText).live::before {
     animation: pulse 1.5s ease-in-out infinite;
   }
 }
