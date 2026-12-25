@@ -1,7 +1,8 @@
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifacts, endpoint, manifest, repo } from "./make-latest-json";
+import { artifacts, endpoint, manifest } from "./make-latest-json";
+import { prependRelease, releaseNotes, repo } from "./changelog";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const bun = process.execPath;
@@ -110,39 +111,52 @@ async function release() {
   if (originals.some(s => !s.includes(`Creel_${current}_windows_x64.exe`))) {
     throw new Error("中英文 README 下载版本与当前版本不符，请先核对上一版发布状态");
   }
-  const notes = notesFile ? read(notesFile).trim() : "";
+  const paths = [...versions, "CHANGELOG.md"];
+  const history = read("CHANGELOG.md");
+  let notes;
+  if (notesFile) {
+    const log = prependRelease(history, current, version, read(notesFile));
+    original.push(history);
+    updated.push(log);
+    notes = releaseNotes(log, version);
+    console.log(notes.markdown);
+  }
   console.log(`${dry ? "预检" : "发布"} ${repo} ${current} → ${tag}`);
   preflight(tag, key);
   if (dry) return console.log("预检通过，未签名或发布。实际发版需要 --notes-file 和可用的签名密码（如有）。");
   if (!notes) throw new Error("请用 --notes-file 指定更新日志");
   const dir = mkdtempSync(join(tmpdir(), "creel-release-"));
   try {
+    const releaseFile = join(dir, "notes.md");
+    writeFileSync(releaseFile, notes.markdown);
+    if (paths.some((file, i) => read(file) !== original[i])) throw new Error("预检期间版本或更新日志已变动");
     let output;
     try {
-      updated.forEach((data, i) => writeFileSync(versions[i], data));
+      updated.forEach((data, i) => writeFileSync(paths[i], data));
       build(key);
       output = artifacts(version);
       run(["cargo", "run", ...cargoArgs, "--example", "verify_update", "--", output.installer], true);
     } catch (error) {
       // 仅回收仍与脚本写入内容相同的版本变更，保留并发编辑。
-      versions.forEach((file, i) => {
+      paths.forEach((file, i) => {
         if (read(file) === updated[i]) writeFileSync(file, original[i]);
       });
       throw error;
     }
     const { installer, filename, signature } = output;
-    const json = manifest(version, notes, filename, signature);
+    const json = manifest(version, notes.plain, filename, signature);
     const exe = join(dir, filename);
     const sums = join(dir, "SHA256SUMS.txt");
     copyFileSync(installer, exe);
     const digest = (data: Uint8Array) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
     const hash = digest(readFileSync(exe));
     writeFileSync(sums, hash + "  " + filename + "\n");
-    commit(versions, `chore(release): 升级版本至 ${version}`);
+    if (paths.some((file, i) => read(file) !== updated[i])) throw new Error("发版期间版本或更新日志已变动");
+    commit(paths, `chore(release): 升级版本至 ${version}`);
     git("tag", tag);
     git("push", "--atomic", "origin", "main", "refs/tags/" + tag);
     console.log(gh("release", "create", tag, exe, sums, "--repo", repo, "--verify-tag",
-      "--title", "Creel " + tag, "--notes-file", notesFile!, ...(version.includes("-") ? ["--prerelease"] : [])));
+      "--title", "Creel " + tag, "--notes-file", releaseFile, ...(version.includes("-") ? ["--prerelease"] : [])));
     if (digest(await download(json.platforms["windows-x86_64"].url)) !== hash)
       throw new Error("线上安装包校验失败，未更新清单");
     if (docs.some((file, i) => read(file) !== originals[i])) throw new Error("发版期间 README 已变动");

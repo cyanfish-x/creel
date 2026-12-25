@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const repo = "cyanfish-x/creel";
+import { releaseNotes, repo } from "./changelog";
 export const endpoint = `https://raw.githubusercontent.com/${repo}/main/latest.json`;
 
 export function artifacts(version: string) {
@@ -34,6 +34,7 @@ export function manifest(version: string, notes: string, filename: string, signa
 if (import.meta.main) {
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   const { filename, signature } = artifacts(version);
-  const json = manifest(version, process.argv.slice(2).join(" ") || "Creel v" + version, filename, signature);
+  const notes = releaseNotes(readFileSync("CHANGELOG.md", "utf8"), version);
+  const json = manifest(version, notes.plain, filename, signature);
   writeFileSync("latest.json", JSON.stringify(json, null, 2) + "\n");
 }
