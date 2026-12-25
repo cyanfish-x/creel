@@ -8,6 +8,13 @@ import {
 } from "../src/fs";
 import { en } from "../src/locales/en";
 import { MarkdownPreview } from "../src/MarkdownPreview";
+import {
+  clampImageScale,
+  computeDoubleClickZoomState,
+  computeZoomState,
+  MAX_IMAGE_SCALE,
+  MIN_IMAGE_SCALE,
+} from "../src/useImagePanZoom";
 
 test("文件类型判定准确区分 Markdown、SVG 和位图图片", () => {
   expect(isMarkdownFile("README.md")).toBe(true);
@@ -99,4 +106,32 @@ test("MarkdownPreview 渲染 GFM 语法与安全 HTML（如居中标题/logo/锚
   expect(html).toContain("本地图");
   expect(html).toContain("外链图");
   expect(html).not.toMatch(/<script|onerror|<img|<a /);
+});
+
+test("图片缩放与拖动辅助函数正确钳制比例、锚点缩放和双击重置", () => {
+  expect(clampImageScale(0.05)).toBe(MIN_IMAGE_SCALE);
+  expect(clampImageScale(20)).toBe(MAX_IMAGE_SCALE);
+  expect(clampImageScale(1.5)).toBe(1.5);
+
+  const zoomed = computeZoomState(1, { x: 0, y: 0 }, 2, 100, -50);
+  expect(zoomed.scale).toBe(2);
+  expect(zoomed.offset).toEqual({ x: -100, y: 50 });
+
+  const unchanged = computeZoomState(
+    MAX_IMAGE_SCALE,
+    { x: 12, y: -8 },
+    MAX_IMAGE_SCALE + 2,
+    40,
+    40,
+  );
+  expect(unchanged).toEqual({
+    scale: MAX_IMAGE_SCALE,
+    offset: { x: 12, y: -8 },
+  });
+
+  const dblIn = computeDoubleClickZoomState(1, { x: 0, y: 0 }, 50, -30);
+  expect(dblIn).toEqual({ scale: 2, offset: { x: -50, y: 30 } });
+
+  const dblReset = computeDoubleClickZoomState(2, { x: -50, y: 30 }, 50, -30);
+  expect(dblReset).toEqual({ scale: 1, offset: { x: 0, y: 0 } });
 });

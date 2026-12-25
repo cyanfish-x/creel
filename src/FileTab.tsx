@@ -22,8 +22,129 @@ import {
   type ReadImageResult,
 } from "./fs";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { useImagePanZoom } from "./useImagePanZoom";
 
 import type { FileJumpTarget } from "./dock";
+
+type FileImageStageProps = {
+  active: boolean;
+  img: ReadImageResult;
+  alt: string;
+  imageDim: { width: number; height: number } | null;
+  onImageLoad: (width: number, height: number) => void;
+};
+
+function FileImageStage({
+  active,
+  img,
+  alt,
+  imageDim,
+  onImageLoad,
+}: FileImageStageProps) {
+  const s = useStrings();
+  const stageRef = useRef<HTMLDivElement>(null);
+  const {
+    scale,
+    dragging,
+    reset,
+    zoomIn,
+    zoomOut,
+    transform,
+    canZoomIn,
+    canZoomOut,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerEnd,
+    handleDoubleClick,
+  } = useImagePanZoom({
+    src: img.dataUrl ?? "",
+    stageRef,
+    active,
+  });
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "0" && (e.ctrlKey || e.metaKey)) {
+        const target = e.target as Element | null;
+        if (target?.closest("dialog, input, textarea, [contenteditable='true']")) {
+          return;
+        }
+        e.preventDefault();
+        reset();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, reset]);
+
+  return (
+    <div className="fvImageStage">
+      <div
+        ref={stageRef}
+        className={dragging ? "fvImageViewport dragging" : "fvImageViewport"}
+      >
+        <img
+          src={img.dataUrl ?? undefined}
+          alt={alt}
+          draggable={false}
+          style={{ transform }}
+          onLoad={(e) => {
+            const el = e.currentTarget;
+            if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+              onImageLoad(el.naturalWidth, el.naturalHeight);
+            }
+          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onDoubleClick={handleDoubleClick}
+        />
+      </div>
+      <div className="fvImageFooter">
+        <div className="fvImageMeta">
+          {imageDim && (
+            <span>
+              {imageDim.width} × {imageDim.height}
+            </span>
+          )}
+          <span>{formatBytes(img.size)}</span>
+          <span>{img.mime}</span>
+        </div>
+        <div className="fvImageZoomBar" role="group" aria-label={s.lightbox.label}>
+          <button
+            type="button"
+            title={s.lightbox.zoomOut}
+            aria-label={s.lightbox.zoomOut}
+            disabled={!canZoomOut}
+            onClick={zoomOut}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="fvImageZoomPct"
+            title={s.lightbox.reset}
+            aria-label={s.lightbox.reset}
+            onClick={reset}
+          >
+            {Math.round(scale * 100)}%
+          </button>
+          <button
+            type="button"
+            title={s.lightbox.zoomIn}
+            aria-label={s.lightbox.zoomIn}
+            disabled={!canZoomIn}
+            onClick={zoomIn}
+          >
+            +
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 type Props = {
   active: boolean;
@@ -353,29 +474,14 @@ export function FileTab({
       );
     }
     return (
-      <div className="fvImageStage">
-        <div className="fvImageWrap">
-          <img
-            src={img.dataUrl}
-            alt={segments.at(-1) ?? path}
-            onLoad={(e) => {
-              const el = e.currentTarget;
-              if (el.naturalWidth > 0 && el.naturalHeight > 0) {
-                setImageDim({ width: el.naturalWidth, height: el.naturalHeight });
-              }
-            }}
-          />
-        </div>
-        <div className="fvImageMeta">
-          {imageDim && (
-            <span>
-              {imageDim.width} × {imageDim.height}
-            </span>
-          )}
-          <span>{formatBytes(img.size)}</span>
-          <span>{img.mime}</span>
-        </div>
-      </div>
+      <FileImageStage
+        key={path}
+        active={active}
+        img={img}
+        alt={segments.at(-1) ?? path}
+        imageDim={imageDim}
+        onImageLoad={(width, height) => setImageDim({ width, height })}
+      />
     );
   }
 
