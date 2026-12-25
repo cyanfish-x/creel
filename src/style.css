@@ -2311,6 +2311,7 @@ button.fileOpDiff:hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
 }
 .chatScrollWrap::before,
 .chatScrollWrap::after {

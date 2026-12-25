@@ -959,6 +959,12 @@ export const zhCN: Strings = {
     fileTreeAria: "项目文件树",
     refreshTree: "刷新文件树",
   },
+  turnIndicator: {
+    navAria: "会话轮次",
+    emptyQuestion: "消息",
+    jumpAria: (index: number, total: number, title: string) =>
+      `跳转到第 ${index} / ${total} 轮：${title}`,
+  },
   errors: {
     CLI_NOT_FOUND: (arg?: string) =>
       `找不到 ${agentLabel(arg)}，请检查 CLI 安装路径`,

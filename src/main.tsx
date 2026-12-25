@@ -23,6 +23,7 @@ import { BranchPicker } from "./BranchPicker";
 import { git, type Status } from "./git";
 import { MessageActions } from "./MessageActions";
 import { Reply } from "./Reply";
+import { TurnIndicator } from "./TurnIndicator";
 import { ModelPicker } from "./ModelPicker";
 import { UsagePopover } from "./UsagePopover";
 import type { UsageSnapshot } from "./usage";
@@ -3023,6 +3024,29 @@ function App({
             ))}
           </div>
         </article>
+        <TurnIndicator
+          turns={turns}
+          scrollRef={stream}
+          activeKey={active}
+          onJump={(index) => {
+            const el = stream.current;
+            if (!el) return;
+            const target = el.querySelector<HTMLElement>(
+              `section[data-turn-index="${index}"]`,
+            );
+            if (!target) return;
+            follow.current = false;
+            setAway(true);
+            const nextTop = Math.max(
+              0,
+              el.scrollTop +
+                (target.getBoundingClientRect().top -
+                  el.getBoundingClientRect().top) -
+                16,
+            );
+            el.scrollTop = nextTop;
+          }}
+        />
         </div>
         <div className="wrap composer">
           {away && (

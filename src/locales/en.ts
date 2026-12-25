@@ -1104,6 +1104,12 @@ export const en = {
     fileTreeAria: "Project file tree",
     refreshTree: "Refresh file tree",
   },
+  turnIndicator: {
+    navAria: "Conversation turns",
+    emptyQuestion: "Message",
+    jumpAria: (index: number, total: number, title: string) =>
+      `Jump to turn ${index} of ${total}: ${title}`,
+  },
   errors: {
     CLI_NOT_FOUND: (arg?: string) =>
       `${agentLabel(arg)} CLI not found. Check your CLI installation or locate it manually.`,
