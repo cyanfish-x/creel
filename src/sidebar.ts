@@ -18,10 +18,15 @@ export type ReadState = {
   baseline: number;
   /** 仅记录晚于 baseline 阅读过的会话（key -> 最后阅读毫秒时间戳）。 */
   readAt: Record<string, number>;
+  /** 用户手动标记为未读的会话 key 列表。 */
+  unreadKeys?: string[];
 };
 
 const PREFS_KEY = "creel.listPrefs.v1";
 const READ_KEY = "creel.readState.v1";
+const PINNED_KEY = "creel.pinnedChats.v1";
+const PINNED_PROJECTS_KEY = "creel.pinnedProjects.v1";
+const HIDDEN_PROJECTS_KEY = "creel.hiddenProjects.v1";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -203,11 +208,13 @@ export function isChatUnread(
   state: ReadState,
   activeId?: string,
 ): boolean {
+  const key = chatKey(c);
+  if (state.unreadKeys?.includes(key)) return true;
   if (activeId && c.id === activeId) return false;
   if (c.unread) return true;
   const updated = chatUpdatedAt(c);
   if (updated <= 0) return false;
-  const lastRead = Math.max(state.baseline, state.readAt[chatKey(c)] ?? 0);
+  const lastRead = Math.max(state.baseline, state.readAt[key] ?? 0);
   return updated > lastRead;
 }
 
@@ -229,7 +236,18 @@ function pruneReadState(state: ReadState): ReadState {
       readAt[k] = ts;
     }
   }
-  return { baseline: state.baseline, readAt };
+  const unreadKeys = Array.isArray(state.unreadKeys)
+    ? Array.from(
+        new Set(
+          state.unreadKeys.filter(
+            (k): k is string => typeof k === "string" && k.length > 0,
+          ),
+        ),
+      )
+    : [];
+  return unreadKeys.length
+    ? { baseline: state.baseline, readAt, unreadKeys }
+    : { baseline: state.baseline, readAt };
 }
 
 export function markChatRead(
@@ -237,13 +255,33 @@ export function markChatRead(
   c: Pick<Chat, "id" | "agent" | "nativeId" | "updatedAt" | "turns">,
   now = Date.now(),
 ): ReadState {
-  const ts = Math.max(now, chatUpdatedAt(c));
-  if (ts <= state.baseline) return state;
   const key = chatKey(c);
-  if ((state.readAt[key] ?? 0) >= ts) return state;
+  const hasManual = Boolean(state.unreadKeys?.includes(key));
+  const nextUnread = hasManual
+    ? state.unreadKeys!.filter((k) => k !== key)
+    : state.unreadKeys;
+  const ts = Math.max(now, chatUpdatedAt(c));
+  const needsReadAt = ts > state.baseline && (state.readAt[key] ?? 0) < ts;
+  if (!hasManual && !needsReadAt) return state;
+  const next: ReadState = {
+    baseline: state.baseline,
+    readAt: needsReadAt ? { ...state.readAt, [key]: ts } : state.readAt,
+  };
+  if (nextUnread?.length) next.unreadKeys = nextUnread;
+  return next;
+}
+
+export function markChatUnread(
+  state: ReadState,
+  c: Pick<Chat, "id" | "agent" | "nativeId" | "updatedAt" | "turns">,
+): ReadState {
+  const key = chatKey(c);
+  if (state.unreadKeys?.includes(key)) return state;
+  const unreadKeys = [...(state.unreadKeys ?? []), key];
   return {
     baseline: state.baseline,
-    readAt: { ...state.readAt, [key]: ts },
+    readAt: state.readAt,
+    unreadKeys,
   };
 }
 
@@ -258,6 +296,108 @@ export function markAllRead(
     if (ts > baseline) baseline = ts;
   }
   return { baseline, readAt: {} };
+}
+
+export function isChatPinned(
+  pinnedKeys: readonly string[],
+  c: Pick<Chat, "id" | "agent" | "nativeId">,
+): boolean {
+  return pinnedKeys.includes(chatKey(c));
+}
+
+export function togglePinnedChat(
+  pinnedKeys: readonly string[],
+  c: Pick<Chat, "id" | "agent" | "nativeId">,
+): string[] {
+  return togglePinnedKey(pinnedKeys, chatKey(c));
+}
+
+export function loadPinnedChats(): string[] {
+  return loadStringList(PINNED_KEY);
+}
+
+export function savePinnedChats(keys: readonly string[]): void {
+  saveStringList(PINNED_KEY, keys);
+}
+
+export function isProjectPinned(
+  pinnedKeys: readonly string[],
+  key: string,
+): boolean {
+  return pinnedKeys.includes(key);
+}
+
+export function togglePinnedKey(
+  keys: readonly string[],
+  key: string,
+): string[] {
+  if (!key) return [...keys];
+  if (keys.includes(key)) {
+    return keys.filter((k) => k !== key);
+  }
+  return [key, ...keys];
+}
+
+export function orderPinnedProjects<P>(
+  projects: P[],
+  pinnedKeys: readonly string[],
+  getKey: (p: P) => string,
+): P[] {
+  if (!pinnedKeys.length) return projects;
+  const pinnedOrder = new Map(pinnedKeys.map((k, i) => [k, i]));
+  const pinned: P[] = [];
+  const rest: P[] = [];
+  for (const p of projects) {
+    if (pinnedOrder.has(getKey(p))) pinned.push(p);
+    else rest.push(p);
+  }
+  pinned.sort(
+    (a, b) =>
+      (pinnedOrder.get(getKey(a)) ?? 0) - (pinnedOrder.get(getKey(b)) ?? 0),
+  );
+  return [...pinned, ...rest];
+}
+
+function loadStringList(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(
+        parsed.filter(
+          (k): k is string => typeof k === "string" && k.length > 0,
+        ),
+      ),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveStringList(key: string, values: readonly string[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(new Set(values))));
+  } catch {
+    // 忽略受限环境下的存储写入失败
+  }
+}
+
+export function loadPinnedProjects(): string[] {
+  return loadStringList(PINNED_PROJECTS_KEY);
+}
+
+export function savePinnedProjects(keys: readonly string[]): void {
+  saveStringList(PINNED_PROJECTS_KEY, keys);
+}
+
+export function loadHiddenProjects(): string[] {
+  return loadStringList(HIDDEN_PROJECTS_KEY);
+}
+
+export function saveHiddenProjects(keys: readonly string[]): void {
+  saveStringList(HIDDEN_PROJECTS_KEY, keys);
 }
 
 export function loadListPrefs(): ListPrefs {
@@ -308,7 +448,10 @@ export function loadReadState(now = Date.now()): ReadState {
         : now;
     const readAt =
       parsed.readAt && typeof parsed.readAt === "object" ? parsed.readAt : {};
-    return pruneReadState({ baseline, readAt });
+    const unreadKeys = Array.isArray(parsed.unreadKeys)
+      ? parsed.unreadKeys
+      : undefined;
+    return pruneReadState({ baseline, readAt, unreadKeys });
   } catch {
     return { baseline: now, readAt: {} };
   }

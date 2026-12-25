@@ -11,11 +11,17 @@ import {
   formatSessionTime,
   hasActiveFilters,
   hasUnreadChats,
+  isChatPinned,
   isChatUnread,
+  isProjectPinned,
   markAllRead,
   markChatRead,
+  markChatUnread,
+  orderPinnedProjects,
   orderProjects,
   shortTime,
+  togglePinnedChat,
+  togglePinnedKey,
   type ReadState,
 } from "../src/sidebar";
 
@@ -205,4 +211,70 @@ test("左侧边栏宽度限制在最小与最大值之间，并兼顾视口余�
   expect(clampSidebarWidth(420, 700)).toBe(340);
   expect(clampSidebarWidth(420, 500)).toBe(SIDEBAR_MIN_WIDTH);
   expect(clampSidebarWidth(Number.NaN, 1280)).toBe(SIDEBAR_MIN_WIDTH);
+});
+
+test("手动标记未读优先于水位与当前激活态，已读与全部已读会清除", () => {
+  const oldChat = makeChat("old", "codex", 900);
+  let state: ReadState = { baseline: 1000, readAt: {} };
+  expect(isChatUnread(oldChat, state, oldChat.id)).toBe(false);
+
+  state = markChatUnread(state, oldChat);
+  expect(isChatUnread(oldChat, state, oldChat.id)).toBe(true);
+  expect(hasUnreadChats([oldChat], state, oldChat.id)).toBe(true);
+
+  // 即使更新时间戳早于 baseline，显式标为已读仍应清除手动未读
+  state = markChatRead(state, oldChat, 950);
+  expect(isChatUnread(oldChat, state)).toBe(false);
+  expect(state.unreadKeys).toBeUndefined();
+
+  // 全部已读同样清空手动未读
+  state = markChatUnread(state, oldChat);
+  state = markAllRead(state, [oldChat], 1200);
+  expect(isChatUnread(oldChat, state)).toBe(false);
+  expect(state.unreadKeys).toBeUndefined();
+});
+
+test("会话置顶按 chatKey 切换，新置顶排在前面", () => {
+  const c1 = makeChat("c1", "codex", 1000);
+  const c2 = makeChat("c2", "agy", 2000);
+  let pinned: string[] = [];
+
+  expect(isChatPinned(pinned, c1)).toBe(false);
+  pinned = togglePinnedChat(pinned, c1);
+  pinned = togglePinnedChat(pinned, c2);
+  expect(pinned).toEqual(["agy:n-c2", "codex:n-c1"]);
+  expect(isChatPinned(pinned, c1)).toBe(true);
+
+  pinned = togglePinnedChat(pinned, c1);
+  expect(pinned).toEqual(["agy:n-c2"]);
+  expect(isChatPinned(pinned, c1)).toBe(false);
+});
+
+test("项目置顶按置顶顺序提前，且保留未置顶项目的原有顺序", () => {
+  const items = [
+    { key: "p1" },
+    { key: "p2" },
+    { key: "p3" },
+    { key: "p4" },
+  ];
+  let pinned: string[] = [];
+  pinned = togglePinnedKey(pinned, "p3");
+  pinned = togglePinnedKey(pinned, "p2");
+  expect(isProjectPinned(pinned, "p2")).toBe(true);
+  expect(isProjectPinned(pinned, "p1")).toBe(false);
+
+  expect(orderPinnedProjects(items, pinned, (p) => p.key).map((p) => p.key)).toEqual([
+    "p2",
+    "p3",
+    "p1",
+    "p4",
+  ]);
+
+  pinned = togglePinnedKey(pinned, "p2");
+  expect(orderPinnedProjects(items, pinned, (p) => p.key).map((p) => p.key)).toEqual([
+    "p3",
+    "p1",
+    "p2",
+    "p4",
+  ]);
 });

@@ -113,7 +113,7 @@
   cursor: pointer;
 }
 .ui-select-option:hover {
-  background: #89929d1c;
+  background: var(--row-hover);
 }
 .ui-select-option[aria-selected="true"] {
   background: #89929d16;

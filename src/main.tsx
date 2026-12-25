@@ -108,6 +108,7 @@ import {
   type Event,
 } from "./chat";
 import {
+  chatKey,
   chatUpdatedAt,
   clampSidebarWidth,
   defaultListPrefs,
@@ -116,17 +117,29 @@ import {
   formatSessionTime,
   hasActiveFilters,
   hasUnreadChats,
+  isChatPinned,
   isChatUnread,
+  isProjectPinned,
+  loadHiddenProjects,
   loadListPrefs,
+  loadPinnedChats,
+  loadPinnedProjects,
   loadReadState,
   loadSidebarWidth,
   markAllRead,
   markChatRead,
+  markChatUnread,
+  orderPinnedProjects,
   orderProjects,
+  saveHiddenProjects,
   saveListPrefs,
+  savePinnedChats,
+  savePinnedProjects,
   saveReadState,
   saveSidebarWidth,
   shortTime,
+  togglePinnedChat,
+  togglePinnedKey,
   type AgentFilter,
   type GroupMode,
   type ListPrefs,
@@ -547,9 +560,33 @@ function App({
     {},
   );
   const [foldedPaths, setFoldedPaths] = useState<string[]>(savedLayout.foldedPaths);
+  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
+  const [navHasMoreBelow, setNavHasMoreBelow] = useState(false);
+  const [listMenuPos, setListMenuPos] = useState<{ top: number; left: number }>({
+    top: 80,
+    left: 260,
+  });
+  const navRef = useRef<HTMLElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [listPrefs, setListPrefs] = useState<ListPrefs>(loadListPrefs);
   const [readState, setReadState] = useState(() => loadReadState());
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>(() => loadPinnedChats());
+  const [pinnedProjects, setPinnedProjects] = useState<string[]>(() =>
+    loadPinnedProjects(),
+  );
+  const [hiddenProjects, setHiddenProjects] = useState<string[]>(() =>
+    loadHiddenProjects(),
+  );
+  const [chatMenu, setChatMenu] = useState<{
+    chat: Chat;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [projectMenu, setProjectMenu] = useState<{
+    project: Project;
+    top: number;
+    left: number;
+  } | null>(null);
   const positions = useRef(new Map<string, number>());
   const stream = useRef<HTMLElement>(null);
   const input = useRef<ComposerInputHandle>(null);
@@ -634,18 +671,38 @@ function App({
     ).values(),
   ];
 
+  const hiddenProjectSet = new Set(hiddenProjects);
+  const visibleProjects = projects.filter(
+    (p) => !hiddenProjectSet.has(projectKey(p)),
+  );
   const { catalog, loading, problem } = current;
-  const history = chatHistory(chats, "", strings);
+  const history = chatHistory(chats, "", strings).filter(
+    (c) => !hiddenProjectSet.has(projectKey(normalizeProject(c.project))),
+  );
   const filteredHistory = filterAndSortChats(history, listPrefs);
   const filtering = listPrefs.agent !== "all" || listPrefs.time !== "all";
   const filtersActive = hasActiveFilters(listPrefs);
   const unreadCount = history.filter((c) =>
     isChatUnread(c, readState, active),
   ).length;
-  const visible = orderProjects(
-    projects,
-    filteredHistory,
-    !filtering,
+  const pinnedByKey = new Map<string, Chat>();
+  for (const c of filteredHistory) pinnedByKey.set(chatKey(c), c);
+  const pinnedChats = pinnedKeys
+    .map((k) => pinnedByKey.get(k))
+    .filter((c): c is Chat => Boolean(c));
+  const pinnedIdSet = new Set(pinnedChats.map((c) => c.id));
+  const unpinnedHistory = filteredHistory.filter((c) => !pinnedIdSet.has(c.id));
+  const standaloneChats = unpinnedHistory.filter((c) =>
+    isNoProject(normalizeProject(c.project)),
+  );
+  const projectHistory = unpinnedHistory.filter(
+    (c) => !isNoProject(normalizeProject(c.project)),
+  );
+  const visibleRealProjects = visibleProjects.filter((p) => !isNoProject(p));
+  const visible = orderPinnedProjects(
+    orderProjects(visibleRealProjects, projectHistory, !filtering),
+    pinnedProjects,
+    (p) => projectKey(p),
   );
   const localSearchHits = chatHistory(chats, search, strings).map((c) => ({
     key: c.id,
@@ -1079,6 +1136,44 @@ function App({
     saveReadState(readState);
   }, [readState]);
   useEffect(() => {
+    savePinnedChats(pinnedKeys);
+  }, [pinnedKeys]);
+  useEffect(() => {
+    savePinnedProjects(pinnedProjects);
+  }, [pinnedProjects]);
+  useEffect(() => {
+    saveHiddenProjects(hiddenProjects);
+  }, [hiddenProjects]);
+  useEffect(() => {
+    function onContextMenu(e: MouseEvent) {
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest('input, textarea, [contenteditable="true"]'))
+      ) {
+        return;
+      }
+      if (window.getSelection()?.toString().trim()) return;
+      e.preventDefault();
+    }
+    document.addEventListener("contextmenu", onContextMenu);
+    return () => document.removeEventListener("contextmenu", onContextMenu);
+  }, []);
+  useEffect(() => {
+    if (!chatMenu && !projectMenu) return;
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as Element | null;
+      if (target?.closest(".threadMenu, .threadMoreBtn, .folderMoreBtn")) {
+        return;
+      }
+      setChatMenu(null);
+      setProjectMenu(null);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [chatMenu, projectMenu]);
+  useEffect(() => {
     saveLayout({ side, dock, dockWidth, foldedPaths });
   }, [side, dock, dockWidth, foldedPaths]);
   useEffect(() => {
@@ -1204,6 +1299,11 @@ function App({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        if (chatMenu || projectMenu) {
+          setChatMenu(null);
+          setProjectMenu(null);
+          return;
+        }
         if (searchOpen) {
           setSearchOpen(false);
           return;
@@ -1343,6 +1443,260 @@ function App({
     input.current?.focus();
     if (native) loadHistory(id, s.project, s.agent, s.nativeId);
   }
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const update = () => {
+      setNavHasMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    const onTransitionEnd = (e: TransitionEvent) => {
+      if (e.propertyName === "grid-template-rows") update();
+    };
+    el.addEventListener("transitionend", onTransitionEnd);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("transitionend", onTransitionEnd);
+    };
+  }, [
+    visible.length,
+    standaloneChats.length,
+    pinnedChats.length,
+    foldedPaths,
+    collapsedSections,
+    listPrefs.group,
+    chats.length,
+  ]);
+  const toggleSection = (id: string) =>
+    setCollapsedSections((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  const renderListTools = () => (
+    <div className="navHeadActions">
+      <button
+        type="button"
+        className={refreshing ? "navFilterBtn spinning" : "navFilterBtn"}
+        title={strings.main.refreshSessions}
+        aria-label={strings.main.refreshSessions}
+        disabled={!native || refreshing}
+        onClick={(e) => {
+          e.stopPropagation();
+          refreshSessions();
+        }}
+      >
+        <Icon name="refresh" />
+      </button>
+      <button
+        type="button"
+        className="navFilterBtn"
+        title={strings.main.sortAndFilter}
+        aria-label={strings.main.sortAndFilter}
+        aria-expanded={menu === "list"}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (menu === "list") {
+            setMenu("");
+            return;
+          }
+          const rect = e.currentTarget.getBoundingClientRect();
+          const menuWidth = 280;
+          const left = Math.min(
+            rect.right + 10,
+            window.innerWidth - menuWidth - 8,
+          );
+          const top = Math.min(
+            Math.max(8, rect.top - 4),
+            window.innerHeight - 260,
+          );
+          setListMenuPos({ top, left });
+          setMenu("list");
+        }}
+      >
+        <Icon name="sliders" />
+        {filtersActive && <span className="navFilterDot" aria-hidden="true" />}
+      </button>
+    </div>
+  );
+  function positionMenuFromTrigger(
+    trigger: HTMLElement,
+    menuWidth = 160,
+    menuHeight = 84,
+  ) {
+    const rect = trigger.getBoundingClientRect();
+    const left = Math.min(
+      Math.max(8, rect.right - menuWidth),
+      window.innerWidth - menuWidth - 8,
+    );
+    const top =
+      rect.bottom + 4 + menuHeight > window.innerHeight - 8
+        ? Math.max(8, rect.top - menuHeight - 4)
+        : rect.bottom + 4;
+    return { top, left };
+  }
+  function positionMenuFromPoint(
+    clientX: number,
+    clientY: number,
+    menuWidth = 160,
+    menuHeight = 84,
+  ) {
+    const left = Math.min(
+      Math.max(8, clientX),
+      window.innerWidth - menuWidth - 8,
+    );
+    const top =
+      clientY + menuHeight > window.innerHeight - 8
+        ? Math.max(8, clientY - menuHeight)
+        : clientY;
+    return { top, left };
+  }
+  function openChatMenu(c: Chat, trigger: HTMLElement) {
+    clearHoverCard();
+    setProjectMenu(null);
+    if (chatMenu?.chat.id === c.id) {
+      setChatMenu(null);
+      return;
+    }
+    setChatMenu({ chat: c, ...positionMenuFromTrigger(trigger) });
+  }
+  function openChatContextMenu(c: Chat, clientX: number, clientY: number) {
+    clearHoverCard();
+    setProjectMenu(null);
+    setChatMenu({ chat: c, ...positionMenuFromPoint(clientX, clientY) });
+  }
+  function openProjectMenu(p: Project, trigger: HTMLElement) {
+    clearHoverCard();
+    setChatMenu(null);
+    if (projectMenu?.project.id === p.id) {
+      setProjectMenu(null);
+      return;
+    }
+    const menuHeight = isNoProject(p) ? 48 : 84;
+    setProjectMenu({
+      project: p,
+      ...positionMenuFromTrigger(trigger, 160, menuHeight),
+    });
+  }
+  function openProjectContextMenu(p: Project, clientX: number, clientY: number) {
+    clearHoverCard();
+    setChatMenu(null);
+    const menuHeight = isNoProject(p) ? 48 : 84;
+    setProjectMenu({
+      project: p,
+      ...positionMenuFromPoint(clientX, clientY, 160, menuHeight),
+    });
+  }
+  function removeProject(target: Project) {
+    if (isNoProject(target)) return;
+    const key = projectKey(target);
+    setHiddenProjects((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setPinnedProjects((prev) => prev.filter((k) => k !== key));
+    setFoldedPaths((prev) => prev.filter((k) => k !== key));
+    openedFoldersRef.current = openedFoldersRef.current.filter(
+      (x) => normalizeProjectPath(x) !== key,
+    );
+    const nextFallbackProject =
+      visibleProjects.find((p) => projectKey(p) !== key) ??
+      (noProject ? { ...noProject, isNoProject: true } : undefined);
+    saveWorkspace({
+      folders: openedFoldersRef.current,
+      activeProject: nextFallbackProject ? projectKey(nextFallbackProject) : undefined,
+    });
+    if (projectKey(project) === key && nextFallbackProject) {
+      openDraft(nextFallbackProject);
+    }
+    setProjectMenu(null);
+  }
+  function renderThreadRow(c: Chat, flat: boolean) {
+    const unread = isChatUnread(c, readState, active);
+    const updatedAt = chatUpdatedAt(c);
+    const timeText = formatSessionTime(
+      updatedAt,
+      nowTick,
+      c.turns.at(-1)?.time,
+      strings,
+    );
+    const isMenuOpen = chatMenu?.chat.id === c.id;
+    const rowClasses = [
+      "threadRow",
+      flat && "flat",
+      active === c.id && "selected",
+      isMenuOpen && "menuOpen",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      <div
+        key={c.id}
+        className={rowClasses}
+        onMouseEnter={(e) => {
+          if (!chatMenu) scheduleHoverCard(c, e.currentTarget);
+        }}
+        onMouseLeave={clearHoverCard}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openChatContextMenu(c, e.clientX, e.clientY);
+        }}
+      >
+        <button
+          type="button"
+          className={flat ? "thread flat" : "thread"}
+          onClick={() => {
+            clearHoverCard();
+            setChatMenu(null);
+            select(c.id);
+          }}
+        >
+          <Icon name={c.agent} />
+          <span className="clip">{chatTitle(c, strings)}</span>
+        </button>
+        <div className="threadEnd">
+          <small className="threadTime">
+            {c.status === "waiting_approval" ? (
+              <span className="waiting">
+                {strings.phases.waiting_approval}
+              </span>
+            ) : (
+              (c.status
+                ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
+                : "") ||
+              (unread ? (
+                <span className="unread">
+                  <UnreadDot />
+                  {c.unread
+                    ? (() => {
+                        const o = c.turns.at(-1)?.outcome;
+                        return o
+                          ? (strings.outcomes[o as TurnOutcomeKey] ?? o)
+                          : "";
+                      })()
+                    : timeText}
+                </span>
+              ) : (
+                timeText
+              ))
+            )}
+          </small>
+          <button
+            type="button"
+            className="threadMoreBtn"
+            title={strings.main.chatActions}
+            aria-label={strings.main.chatActions}
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              openChatMenu(c, e.currentTarget);
+            }}
+          >
+            <Icon name="more" />
+          </button>
+        </div>
+      </div>
+    );
+  }
   function openNewChat() {
     openDraft(project);
   }
@@ -1358,6 +1712,7 @@ function App({
     });
   }, []);
   function openDraft(target: Project, requestedAgent?: Agent) {
+    setChatMenu(null);
     const saved = newChatDraft(chats, target);
     const nextAgentForBlank = requestedAgent ?? agent;
     const next =
@@ -1395,6 +1750,7 @@ function App({
     });
     if (!p) return;
     const norm = normalizeProjectPath(p.path);
+    setHiddenProjects((prev) => prev.filter((k) => k !== norm));
     if (!openedFoldersRef.current.some((x) => normalizeProjectPath(x) === norm)) {
       openedFoldersRef.current = [...openedFoldersRef.current, p.path];
       saveWorkspace({
@@ -1813,48 +2169,22 @@ function App({
           .filter(Boolean)
           .join(" ")}
       >
-      <aside aria-hidden={!side}>
+      <aside
+        className={navHasMoreBelow ? "navScrollMore" : undefined}
+        aria-hidden={!side}
+      >
           <button className="new" onClick={openNewChat}>
             <Icon name="plus" />
             {strings.chat.newChat}<kbd className="push">Ctrl K</kbd>
           </button>
-          <div className="navHead">
-            <small className="navLabel">{strings.main.sessionsLabel}</small>
-            <div className="navHeadActions">
-              <button
-                className={
-                  refreshing ? "navFilterBtn spinning" : "navFilterBtn"
-                }
-                title={strings.main.refreshSessions}
-                aria-label={strings.main.refreshSessions}
-                disabled={!native || refreshing}
-                onClick={refreshSessions}
-              >
-                <Icon name="refresh" />
-              </button>
-              <button
-                className="navFilterBtn"
-                title={strings.main.sortAndFilter}
-                aria-label={strings.main.sortAndFilter}
-                aria-expanded={menu === "list"}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenu((m) => (m === "list" ? "" : "list"));
-                }}
-              >
-                <Icon name="sliders" />
-                {filtersActive && (
-                  <span className="navFilterDot" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-            {menu === "list" && (
-              <div
-                className="menu listMenu"
-                role="dialog"
-                aria-label={strings.main.sortAndFilter}
-                onClick={(e) => e.stopPropagation()}
-              >
+          {menu === "list" && (
+            <div
+              className="menu listMenu"
+              style={{ top: listMenuPos.top, left: listMenuPos.left }}
+              role="dialog"
+              aria-label={strings.main.sortAndFilter}
+              onClick={(e) => e.stopPropagation()}
+            >
                 <div className="listMenuRow">
                   <span className="listMenuLabel">{strings.main.groupLabel}</span>
                   <div className="listSeg">
@@ -1964,165 +2294,435 @@ function App({
                 </div>
               </div>
             )}
-          </div>
-          <nav onScroll={clearHoverCard}>
+          <nav
+            ref={navRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              setNavHasMoreBelow(
+                el.scrollHeight - el.scrollTop - el.clientHeight > 2,
+              );
+              clearHoverCard();
+              if (chatMenu) setChatMenu(null);
+              if (projectMenu) setProjectMenu(null);
+            }}
+          >
+            {pinnedChats.length > 0 && (() => {
+              const isCollapsed = collapsedSections.includes("pinned");
+              return (
+                <section
+                  className={
+                    isCollapsed
+                      ? "rootSection pinnedSection folded"
+                      : "rootSection pinnedSection"
+                  }
+                >
+                  <div className="navSectionHead">
+                    <button
+                      type="button"
+                      className="navSectionToggle"
+                      aria-expanded={!isCollapsed}
+                      onClick={() => toggleSection("pinned")}
+                    >
+                      <span>{strings.main.pinnedLabel}</span>
+                      <span className="navSectionChevron" aria-hidden="true">
+                        <Icon name="down" />
+                      </span>
+                    </button>
+                  </div>
+                  <div
+                    className="folderBody"
+                    aria-hidden={isCollapsed}
+                    {...(isCollapsed ? { inert: true } : {})}
+                  >
+                    <div className="folderBodyInner">
+                      {pinnedChats.map((c) => renderThreadRow(c, true))}
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
             {listPrefs.group === "project" ? (
-              visible.length ? (
-                visible.map((p) => {
-                  const pKey = projectKey(p);
-                  const isFolded = foldedPaths.includes(pKey);
-                  const projectChats = filteredHistory.filter(
-                    (c) => c.project.id === p.id,
-                  );
-                  const hasUnread = hasUnreadChats(
-                    projectChats,
-                    readState,
-                    active,
-                  );
-                  return (
-                    <section key={p.id}>
-                      <button
-                        className="folder"
-                        title={p.path}
-                        onClick={() =>
-                          setFoldedPaths((f) =>
-                            f.includes(pKey)
-                              ? f.filter((x) => x !== pKey)
-                              : [...f, pKey],
-                          )
+              visible.length || standaloneChats.length ? (
+                <>
+                  {visible.length > 0 && (() => {
+                    const isCollapsed = collapsedSections.includes("projects");
+                    return (
+                      <section
+                        className={
+                          isCollapsed
+                            ? "rootSection projectsSection folded"
+                            : "rootSection projectsSection"
                         }
                       >
-                        <Icon name="folder" />
-                        <span className="clip">{projectName(p, strings.main.noProject)}</span>
-                        <span className="push">
-                          {hasUnread && <UnreadDot title={strings.main.hasUnread} />}
-                          <Icon name={isFolded ? "right" : "down"} />
-                        </span>
-                      </button>
-                      {!isFolded &&
-                        projectChats.map((c) => {
-                          const unread = isChatUnread(c, readState, active);
-                          const updatedAt = chatUpdatedAt(c);
-                          const timeText = formatSessionTime(
-                            updatedAt,
-                            nowTick,
-                            c.turns.at(-1)?.time,
-                            strings,
-                          );
-                          return (
-                            <button
-                              key={c.id}
-                              className={
-                                active === c.id ? "thread selected" : "thread"
-                              }
-                              onMouseEnter={(e) =>
-                                scheduleHoverCard(c, e.currentTarget)
-                              }
-                              onMouseLeave={clearHoverCard}
-                              onClick={() => {
-                                clearHoverCard();
-                                select(c.id);
-                              }}
+                        <div className="navSectionHead">
+                          <button
+                            type="button"
+                            className="navSectionToggle"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleSection("projects")}
+                          >
+                            <span>{strings.main.projectsSectionLabel}</span>
+                            <span
+                              className="navSectionChevron"
+                              aria-hidden="true"
                             >
-                              <Icon name={c.agent} />
-                              <span className="clip">{chatTitle(c, strings)}</span>
-                              <small className="push threadTime">
-                                {c.status === "waiting_approval" ? (
-                                  <span className="waiting">
-                                    {strings.phases.waiting_approval}
-                                  </span>
-                                ) : (
-                                  (c.status
-                                    ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
-                                    : "") ||
-                                  (unread ? (
-                                    <span className="unread">
-                                      <UnreadDot />
-                                      {c.unread
-                                        ? (() => {
-                                            const o = c.turns.at(-1)?.outcome;
-                                            return o
-                                              ? (strings.outcomes[o as TurnOutcomeKey] ?? o)
-                                              : "";
-                                          })()
-                                        : timeText}
-                                    </span>
-                                  ) : (
-                                    timeText
-                                  ))
-                                )}
-                              </small>
-                            </button>
-                          );
-                        })}
-                    </section>
-                  );
-                })
+                              <Icon name="down" />
+                            </span>
+                          </button>
+                          {renderListTools()}
+                        </div>
+                        <div
+                          className="folderBody"
+                          aria-hidden={isCollapsed}
+                          {...(isCollapsed ? { inert: true } : {})}
+                        >
+                          <div className="folderBodyInner">
+                            {visible.map((p) => {
+                              const pKey = projectKey(p);
+                              const pName = projectName(
+                                p,
+                                strings.main.noProject,
+                              );
+                              const isFolded = foldedPaths.includes(pKey);
+                              const isPinnedProj = isProjectPinned(
+                                pinnedProjects,
+                                pKey,
+                              );
+                              const isProjMenuOpen =
+                                projectMenu?.project.id === p.id;
+                              const projectChats = projectHistory.filter(
+                                (c) => c.project.id === p.id,
+                              );
+                              const hasUnread = hasUnreadChats(
+                                projectChats,
+                                readState,
+                                active,
+                              );
+                              return (
+                                <section
+                                  key={p.id}
+                                  className={
+                                    isFolded
+                                      ? "folderGroup folded"
+                                      : "folderGroup"
+                                  }
+                                >
+                                  <div
+                                    className={
+                                      isProjMenuOpen
+                                        ? "folderRow menuOpen"
+                                        : "folderRow"
+                                    }
+                                    onContextMenu={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      openProjectContextMenu(
+                                        normalizeProject(p),
+                                        e.clientX,
+                                        e.clientY,
+                                      );
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="folder"
+                                      title={p.path}
+                                      aria-expanded={!isFolded}
+                                      onClick={() =>
+                                        setFoldedPaths((f) =>
+                                          f.includes(pKey)
+                                            ? f.filter((x) => x !== pKey)
+                                            : [...f, pKey],
+                                        )
+                                      }
+                                    >
+                                      <Icon name="folder" />
+                                      <span className="clip">{pName}</span>
+                                      {isPinnedProj && (
+                                        <span
+                                          className="folderPin"
+                                          aria-hidden="true"
+                                        >
+                                          <Icon name="pin" />
+                                        </span>
+                                      )}
+                                    </button>
+                                    <div className="folderEnd">
+                                      {hasUnread && (
+                                        <UnreadDot
+                                          title={strings.main.hasUnread}
+                                        />
+                                      )}
+                                      <div className="folderActions">
+                                        <button
+                                          type="button"
+                                          className="folderMoreBtn"
+                                          title={strings.main.projectActions}
+                                          aria-label={
+                                            strings.main.projectActions
+                                          }
+                                          aria-haspopup="menu"
+                                          aria-expanded={isProjMenuOpen}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openProjectMenu(
+                                              normalizeProject(p),
+                                              e.currentTarget,
+                                            );
+                                          }}
+                                        >
+                                          <Icon name="more" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="folderAddBtn"
+                                          title={strings.main.newChatInProject(
+                                            pName,
+                                          )}
+                                          aria-label={strings.main.newChatInProject(
+                                            pName,
+                                          )}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openDraft(normalizeProject(p));
+                                          }}
+                                        >
+                                          <Icon name="plus" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div
+                                    className="folderBody"
+                                    aria-hidden={isFolded}
+                                    {...(isFolded ? { inert: true } : {})}
+                                  >
+                                    <div className="folderBodyInner">
+                                      {projectChats.map((c) =>
+                                        renderThreadRow(c, false),
+                                      )}
+                                    </div>
+                                  </div>
+                                </section>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </section>
+                    );
+                  })()}
+                  {standaloneChats.length > 0 && (() => {
+                    const isCollapsed =
+                      collapsedSections.includes("standalone");
+                    return (
+                      <section
+                        className={
+                          isCollapsed
+                            ? "rootSection standaloneSection folded"
+                            : "rootSection standaloneSection"
+                        }
+                      >
+                        <div className="navSectionHead">
+                          <button
+                            type="button"
+                            className="navSectionToggle"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleSection("standalone")}
+                          >
+                            <span>{strings.main.chatsSectionLabel}</span>
+                            <span
+                              className="navSectionChevron"
+                              aria-hidden="true"
+                            >
+                              <Icon name="down" />
+                            </span>
+                          </button>
+                          <div className="navHeadActions">
+                            {visible.length === 0 && renderListTools()}
+                            {noProject && (
+                              <button
+                                type="button"
+                                className="navFilterBtn"
+                                title={strings.main.newStandaloneChat}
+                                aria-label={strings.main.newStandaloneChat}
+                                onClick={() =>
+                                  openDraft({ ...noProject, isNoProject: true })
+                                }
+                              >
+                                <Icon name="plus" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div
+                          className="folderBody"
+                          aria-hidden={isCollapsed}
+                          {...(isCollapsed ? { inert: true } : {})}
+                        >
+                          <div className="folderBodyInner">
+                            {standaloneChats.map((c) =>
+                              renderThreadRow(c, true),
+                            )}
+                          </div>
+                        </div>
+                      </section>
+                    );
+                  })()}
+                </>
               ) : (
-                <div className="navEmpty">{strings.main.noMatchingChats}</div>
+                <>
+                  <div className="navSectionHead">
+                    <span className="navSectionLabel">
+                      {strings.main.projectsSectionLabel}
+                    </span>
+                    {renderListTools()}
+                  </div>
+                  {pinnedChats.length === 0 && (
+                    <div className="navEmpty">
+                      {strings.main.noMatchingChats}
+                    </div>
+                  )}
+                </>
               )
-            ) : filteredHistory.length ? (
-              filteredHistory.map((c) => {
-                const unread = isChatUnread(c, readState, active);
-                const updatedAt = chatUpdatedAt(c);
-                const timeText = formatSessionTime(
-                  updatedAt,
-                  nowTick,
-                  c.turns.at(-1)?.time,
-                  strings,
-                );
-                return (
+            ) : (() => {
+              const isCollapsed = collapsedSections.includes("flat");
+              return (
+                <section
+                  className={
+                    isCollapsed
+                      ? "rootSection flatSection folded"
+                      : "rootSection flatSection"
+                  }
+                >
+                  <div className="navSectionHead">
+                    <button
+                      type="button"
+                      className="navSectionToggle"
+                      aria-expanded={!isCollapsed}
+                      onClick={() => toggleSection("flat")}
+                    >
+                      <span>{strings.main.chatsSectionLabel}</span>
+                      <span className="navSectionChevron" aria-hidden="true">
+                        <Icon name="down" />
+                      </span>
+                    </button>
+                    {renderListTools()}
+                  </div>
+                  <div
+                    className="folderBody"
+                    aria-hidden={isCollapsed}
+                    {...(isCollapsed ? { inert: true } : {})}
+                  >
+                    <div className="folderBodyInner">
+                      {unpinnedHistory.length ? (
+                        unpinnedHistory.map((c) => renderThreadRow(c, true))
+                      ) : pinnedChats.length === 0 ? (
+                        <div className="navEmpty">
+                          {strings.main.noMatchingChats}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
+          </nav>
+          {chatMenu &&
+            (() => {
+              const target =
+                chats.find((c) => c.id === chatMenu.chat.id) ?? chatMenu.chat;
+              const pinned = isChatPinned(pinnedKeys, target);
+              const unread = isChatUnread(target, readState, active);
+              return (
+                <div
+                  className="menu threadMenu"
+                  style={{ top: chatMenu.top, left: chatMenu.left }}
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
-                    key={c.id}
-                    className={
-                      active === c.id
-                        ? "thread flat selected"
-                        : "thread flat"
-                    }
-                    onMouseEnter={(e) =>
-                      scheduleHoverCard(c, e.currentTarget)
-                    }
-                    onMouseLeave={clearHoverCard}
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
-                      clearHoverCard();
-                      select(c.id);
+                      setPinnedKeys((prev) => togglePinnedChat(prev, target));
+                      setChatMenu(null);
                     }}
                   >
-                    <Icon name={c.agent} />
-                    <span className="clip">{chatTitle(c, strings)}</span>
-                    <small className="push threadTime">
-                      {c.status === "waiting_approval" ? (
-                        <span className="waiting">
-                          {strings.phases.waiting_approval}
-                        </span>
-                      ) : (
-                        (c.status
-                          ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
-                          : "") ||
-                        (unread ? (
-                          <span className="unread">
-                            <UnreadDot />
-                            {c.unread
-                              ? (() => {
-                                  const o = c.turns.at(-1)?.outcome;
-                                  return o
-                                    ? (strings.outcomes[o as TurnOutcomeKey] ?? o)
-                                    : "";
-                                })()
-                              : timeText}
-                          </span>
-                        ) : (
-                          timeText
-                        ))
-                      )}
-                    </small>
+                    <Icon name="pin" />
+                    <span>
+                      {pinned ? strings.main.unpinChat : strings.main.pinChat}
+                    </span>
                   </button>
-                );
-              })
-            ) : (
-              <div className="navEmpty">{strings.main.noMatchingChats}</div>
-            )}
-          </nav>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      if (unread) {
+                        setReadState((prev) => markChatRead(prev, target));
+                        if (target.unread) {
+                          patch(target.id, (prev) => ({
+                            ...prev,
+                            unread: false,
+                          }));
+                        }
+                      } else {
+                        setReadState((prev) => markChatUnread(prev, target));
+                      }
+                      setChatMenu(null);
+                    }}
+                  >
+                    <Icon name={unread ? "check" : "chat"} />
+                    <span>
+                      {unread
+                        ? strings.main.markRead
+                        : strings.main.markUnread}
+                    </span>
+                  </button>
+                </div>
+              );
+            })()}
+          {projectMenu &&
+            (() => {
+              const target = projectMenu.project;
+              const pKey = projectKey(target);
+              const pinned = isProjectPinned(pinnedProjects, pKey);
+              const canRemove = !isNoProject(target);
+              return (
+                <div
+                  className="menu threadMenu projectMenu"
+                  style={{ top: projectMenu.top, left: projectMenu.left }}
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPinnedProjects((prev) => togglePinnedKey(prev, pKey));
+                      setProjectMenu(null);
+                    }}
+                  >
+                    <Icon name="pin" />
+                    <span>
+                      {pinned
+                        ? strings.main.unpinProject
+                        : strings.main.pinProject}
+                    </span>
+                  </button>
+                  {canRemove && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="menuItemDanger"
+                      onClick={() => removeProject(target)}
+                    >
+                      <Icon name="trash" />
+                      <span>{strings.main.removeProject}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           {hoverCard && (
             <div
               className="threadHoverCard"

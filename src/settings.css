@@ -101,7 +101,7 @@
   flex-shrink: 0;
 }
 .settings-nav-item:hover {
-  background: var(--soft);
+  background: var(--row-hover);
   color: inherit;
 }
 .settings-nav-item.active {
@@ -155,7 +155,7 @@
   flex-shrink: 0;
 }
 .settings-close:hover {
-  background: #89929d20;
+  background: var(--row-hover);
   color: inherit;
 }
 .settings-close svg {
@@ -252,7 +252,7 @@
   transition: background var(--transition-duration) ease;
 }
 .settings-row-link:hover {
-  background: var(--soft, #89929d18);
+  background: var(--row-hover);
 }
 .settings-row-link:first-child {
   border-radius: 12px 12px 0 0;
@@ -802,6 +802,11 @@
   background: var(--panel);
   mask-image: var(--scroll-fade-bottom);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--transition-duration) ease;
+}
+.workspaceShell > aside.navScrollMore footer.sidebar-foot::before {
+  opacity: 1;
 }
 .settings-trigger {
   width: 100%;
@@ -816,7 +821,7 @@
   text-align: left;
 }
 .settings-trigger:hover {
-  background: #89929d20;
+  background: var(--row-hover);
   color: inherit;
 }
 .settings-trigger svg {

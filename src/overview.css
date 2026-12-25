@@ -70,8 +70,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .overviewPopover {
     transition:
-      opacity var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
-      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) var(--transition-ease),
+      transform var(--transition-duration) var(--transition-ease),
       visibility var(--transition-duration);
   }
 }
@@ -145,8 +145,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .overviewMenu {
     transition:
-      opacity var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
-      transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--transition-duration) var(--transition-ease),
+      transform var(--transition-duration) var(--transition-ease),
       visibility var(--transition-duration);
   }
 }
@@ -160,7 +160,7 @@
 }
 
 .overviewMenu button:hover:not(:disabled) {
-  background: var(--soft);
+  background: var(--row-hover);
 }
 
 .overviewMenu button:disabled {
@@ -197,7 +197,7 @@
 }
 
 .overviewNavItem:hover:not(:disabled) {
-  background: var(--soft);
+  background: var(--row-hover);
 }
 
 .overviewNavItem:disabled {
@@ -284,12 +284,12 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .overviewChevron {
-    transition: transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--transition-duration) var(--transition-ease);
   }
   .overviewCollapse {
     transition:
-      grid-template-rows var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
-      opacity var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      grid-template-rows var(--transition-duration) var(--transition-ease),
+      opacity var(--transition-duration) var(--transition-ease),
       visibility var(--transition-duration);
   }
 }
@@ -364,7 +364,7 @@
 }
 
 .overviewTaskRow:hover {
-  background: var(--soft);
+  background: var(--row-hover);
 }
 
 .overviewTaskRow > svg {

@@ -206,7 +206,7 @@
   transition: background var(--transition-duration) ease;
 }
 .dockLauncherItem:hover {
-  background: var(--soft);
+  background: var(--row-hover);
 }
 .dockLauncherItem svg {
   width: 18px;
@@ -724,22 +724,22 @@
 @media (prefers-reduced-motion: no-preference) {
   .fvTree {
     transition:
-      flex-basis var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
-      width var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      flex-basis var(--transition-duration) var(--transition-ease),
+      width var(--transition-duration) var(--transition-ease),
       opacity var(--transition-duration) ease,
       border-left-color var(--transition-duration) ease,
       visibility 0s linear 0s;
   }
   .fvBody:not(.treeOpen) > .fvTree {
     transition:
-      flex-basis var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
-      width var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1),
+      flex-basis var(--transition-duration) var(--transition-ease),
+      width var(--transition-duration) var(--transition-ease),
       opacity var(--transition-duration) ease,
       border-left-color var(--transition-duration) ease,
       visibility 0s linear var(--transition-duration);
   }
   .fvTreeInner {
-    transition: transform var(--transition-duration) cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--transition-duration) var(--transition-ease);
   }
 }
 
@@ -782,7 +782,7 @@
   flex: none;
 }
 .fvTreeRow:hover {
-  background: var(--soft);
+  background: var(--row-hover);
 }
 .fvTreeRow.active {
   background: var(--active);
