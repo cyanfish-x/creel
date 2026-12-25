@@ -2175,6 +2175,7 @@ function App({
       )}
       <div className="stageCard">
       <main>
+        <div className="chatScrollWrap">
         <article
           ref={stream}
           onClickCapture={(e) => {
@@ -2317,6 +2318,7 @@ function App({
             ))}
           </div>
         </article>
+        </div>
         <div className="wrap composer">
           {away && (
             <button
@@ -2484,7 +2486,7 @@ function App({
                         title={strings.main.removeImage}
                         onClick={() => removeAttachment(active, img.id)}
                       >
-                        ×
+                        <Icon name="x" />
                       </button>
                     </div>
                   );

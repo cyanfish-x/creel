@@ -59,6 +59,11 @@ dialog::backdrop {
   --delete-bg: color-mix(in srgb, var(--negative) 12%, var(--bg));
   --scroll-thumb: color-mix(in srgb, var(--muted) 35%, transparent);
   --scroll-thumb-hover: color-mix(in srgb, var(--muted) 60%, transparent);
+  --scroll-fade-size: 36px;
+  --scroll-fade-bottom: linear-gradient(transparent, black);
+  --scroll-fade-chat-size: 22px;
+  --scroll-fade-chat-top: linear-gradient(rgb(0 0 0 / 70%), transparent);
+  --scroll-fade-chat-bottom: linear-gradient(transparent, rgb(0 0 0 / 75%));
   --highlight: inset 0 1px 2px #ffffff38;
   --button-shadow: var(--highlight), 0 1px 2px #10233714, 0 3px 8px #10233708;
   --card-shadow: var(--highlight), 0 2px 5px #1023370d, 0 8px 24px #10233712;
@@ -741,14 +746,16 @@ article section {
 .composerAttachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 2px 4px 10px;
+  gap: 6px;
+  padding: 0 4px 6px;
+  margin: -4px 0 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .attThumb {
   position: relative;
-  width: 64px;
-  height: 64px;
-  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--soft);
   overflow: hidden;
@@ -771,20 +778,24 @@ article section {
 }
 .attRemove {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 18px;
-  height: 18px;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border-radius: 50%;
   border: 0;
   background: rgba(20, 24, 23, 0.72);
   color: #fff;
-  font-size: 12px;
-  line-height: 1;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+}
+.attRemove svg {
+  width: 10px;
+  height: 10px;
+  display: block;
 }
 .attRemove:hover {
   background: rgba(20, 24, 23, 0.92);
@@ -873,7 +884,7 @@ article section {
   color: var(--negative);
 }
 .composer {
-  padding: 10px 0 16px;
+  padding: 0 0 16px;
 }
 .context {
   position: relative;
@@ -1604,7 +1615,7 @@ button:focus-visible {
 .jump {
   position: absolute;
   left: 50%;
-  top: -36px;
+  top: -46px;
   transform: translateX(-50%);
   background: var(--bg);
   border: 1px solid var(--line);
@@ -1792,6 +1803,35 @@ button.fileOpDiff:hover {
   margin-top: 2px;
   padding-left: 10px;
   border-left: 2px solid color-mix(in srgb, #cc6e44 45%, var(--line));
+}
+.chatScrollWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chatScrollWrap::before,
+.chatScrollWrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--scroll-fade-chat-size);
+  background: var(--bg);
+  pointer-events: none;
+  z-index: 1;
+}
+.chatScrollWrap::before {
+  top: 0;
+  mask-image: var(--scroll-fade-chat-top);
+}
+.chatScrollWrap::after {
+  bottom: 0;
+  mask-image: var(--scroll-fade-chat-bottom);
+}
+.chatScrollWrap > article {
+  padding-bottom: 24px;
 }
 article {
   scrollbar-gutter: stable;

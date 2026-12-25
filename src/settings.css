@@ -798,9 +798,9 @@
   left: 0;
   right: 0;
   bottom: 100%;
-  height: 36px;
+  height: var(--scroll-fade-size);
   background: var(--panel);
-  mask-image: linear-gradient(transparent, black);
+  mask-image: var(--scroll-fade-bottom);
   pointer-events: none;
 }
 .settings-trigger {
