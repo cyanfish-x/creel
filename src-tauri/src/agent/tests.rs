@@ -1744,6 +1744,123 @@ async fn codex_subagent_stream_routes_without_completing_parent_turn() {
 }
 
 #[test]
+fn parses_codex_and_agy_step_plans_and_replays_latest_snapshot() {
+    let codex_ev = activity(&json!({
+        "method": "turn/plan/updated",
+        "params": {
+            "threadId": "t1",
+            "turnId": "u1",
+            "explanation": "按顺序排查",
+            "plan": [
+                {"step": "检查配置", "status": "completed"},
+                {"step": "运行测试", "status": "inProgress"},
+                {"step": "   ", "status": "pending"},
+                {"step": "汇报结果", "status": "pending"}
+            ]
+        }
+    }))
+    .expect("codex plan event");
+    assert_eq!(
+        codex_ev,
+        json!({
+            "plan": {
+                "explanation": "按顺序排查",
+                "steps": [
+                    {"title": "检查配置", "status": "completed"},
+                    {"title": "运行测试", "status": "in_progress"},
+                    {"title": "汇报结果", "status": "pending"}
+                ]
+            }
+        })
+    );
+
+    let agy_ev = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_step_1",
+                "name": "update_steps",
+                "rawInput": {
+                    "steps": [
+                        {"title": "读协议", "status": "completed"},
+                        {"title": "补测试", "status": "skipped"},
+                        {"title": "构建", "status": "failed"}
+                    ]
+                }
+            }
+        }
+    }))
+    .expect("agy update_steps event");
+    assert_eq!(
+        agy_ev,
+        json!({
+            "plan": {
+                "steps": [
+                    {"title": "读协议", "status": "completed"},
+                    {"title": "补测试", "status": "skipped"},
+                    {"title": "构建", "status": "failed"}
+                ]
+            }
+        })
+    );
+
+    let mut replay = history::AgyReplay::new();
+    replay.push(&json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "执行步骤"}
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_step_1",
+        "name": "update_steps",
+        "rawInput": {"steps": [{"title": "第一步", "status": "in_progress"}]}
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_work_1",
+        "name": "run_command",
+        "kind": "execute",
+        "title": "Run step 1",
+        "status": "completed"
+    }));
+    // 后续无 name/steps 的 tool_call_update 不得污染 blocks 或清空 plan
+    replay.push(&json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_step_1",
+        "status": "completed"
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_step_2",
+        "name": "update_steps",
+        "rawInput": {"steps": [
+            {"title": "第一步", "status": "completed"},
+            {"title": "第二步", "status": "in_progress"}
+        ]}
+    }));
+    replay.push(&json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": {"type": "text", "text": "完成"}
+    }));
+    let loaded = replay.finish(&json!({}));
+    let turns = loaded["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0]["blocks"].as_array().unwrap().len(), 2);
+    assert_eq!(turns[0]["blocks"][0]["id"], "call_work_1");
+    assert_eq!(turns[0]["blocks"][1], "完成");
+    assert_eq!(
+        turns[0]["plan"],
+        json!({
+            "steps": [
+                {"title": "第一步", "status": "completed", "anchorId": "call_work_1"},
+                {"title": "第二步", "status": "completed"}
+            ]
+        })
+    );
+}
+
+#[test]
 fn agy_skill_discovery_and_enrichment_respects_priority() {
     assert_eq!(
         skills::parse_frontmatter_name("---\nname: \"plan-review\"\ndescription: test\n---\n# body"),

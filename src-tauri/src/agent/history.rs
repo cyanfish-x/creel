@@ -498,6 +498,8 @@ pub(super) struct AgyReplay {
     turns: Vec<Value>,
     current_question: String,
     current_blocks: Vec<Value>,
+    current_plan: Option<Value>,
+    step_tool_ids: std::collections::HashSet<String>,
     current_has_output: bool,
     thought_seq: u64,
     thought_open: Option<String>,
@@ -509,6 +511,8 @@ impl AgyReplay {
             turns: Vec::new(),
             current_question: String::new(),
             current_blocks: Vec::new(),
+            current_plan: None,
+            step_tool_ids: std::collections::HashSet::new(),
             current_has_output: false,
             thought_seq: 0,
             thought_open: None,
@@ -529,7 +533,10 @@ impl AgyReplay {
 
     fn flush(&mut self) {
         self.close_thought();
-        if self.current_question.is_empty() && self.current_blocks.is_empty() {
+        if self.current_question.is_empty()
+            && self.current_blocks.is_empty()
+            && self.current_plan.is_none()
+        {
             return;
         }
         let reply = self
@@ -547,13 +554,26 @@ impl AgyReplay {
                 }
             }
         }
-        self.turns.push(json!({
+        let mut turn = json!({
             "question": std::mem::take(&mut self.current_question),
             "reply": reply,
             "notice": "",
             "outcome": "completed",
             "blocks": std::mem::take(&mut self.current_blocks),
-        }));
+        });
+        if let Some(mut plan) = self.current_plan.take() {
+            if let Some(steps) = plan["steps"].as_array_mut() {
+                for step in steps.iter_mut() {
+                    if step["status"].as_str() == Some("in_progress") {
+                        step["status"] = json!("completed");
+                    }
+                }
+                if !steps.is_empty() {
+                    turn["plan"] = plan;
+                }
+            }
+        }
+        self.turns.push(turn);
         self.current_has_output = false;
     }
 
@@ -612,10 +632,76 @@ impl AgyReplay {
             }
             "tool_call" | "tool_call_update" => {
                 self.close_thought();
+                let tcid = update["toolCallId"].as_str().filter(|s| !s.is_empty());
+                let is_step_tool = if update["name"].as_str() == Some("update_steps") {
+                    if let Some(id) = tcid {
+                        self.step_tool_ids.insert(id.to_owned());
+                    }
+                    true
+                } else {
+                    tcid.is_some_and(|id| self.step_tool_ids.contains(id))
+                };
+                if is_step_tool {
+                    if let Some(act) = activity(&json!({"method":"session/update","params":{"update":update}})) {
+                        if let Some(plan) = act.get("plan") {
+                            self.current_has_output = true;
+                            let empty = plan["steps"].as_array().is_none_or(|a| a.is_empty());
+                            if empty {
+                                self.current_plan = None;
+                            } else {
+                                let mut prev_anchors: HashMap<String, String> = HashMap::new();
+                                if let Some(prev_steps) =
+                                    self.current_plan.as_ref().and_then(|p| p["steps"].as_array())
+                                {
+                                    for st in prev_steps {
+                                        if let (Some(title), Some(aid)) = (
+                                            st["title"].as_str(),
+                                            st["anchorId"].as_str(),
+                                        ) {
+                                            prev_anchors.insert(title.to_owned(), aid.to_owned());
+                                        }
+                                    }
+                                }
+                                let mut next_plan = plan.clone();
+                                if let Some(steps) = next_plan["steps"].as_array_mut() {
+                                    for st in steps.iter_mut() {
+                                        if st["anchorId"].is_null() {
+                                            if let Some(title) = st["title"].as_str() {
+                                                if let Some(aid) = prev_anchors.get(title) {
+                                                    st["anchorId"] = json!(aid);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                self.current_plan = Some(next_plan);
+                            }
+                        }
+                    }
+                    return;
+                }
                 if let Some(act) = activity(&json!({"method":"session/update","params":{"update":update}})) {
                     if let Some(item) = act.get("activity") {
                         self.current_has_output = true;
-                        if let Some(id) = item["id"].as_str() {
+                        let item_id = item["id"].as_str().filter(|s| !s.is_empty());
+                        let item_kind = item["kind"].as_str().unwrap_or_default();
+                        if let Some(aid) = item_id {
+                            if item_kind != "reasoning" && item_kind != "approval" {
+                                if let Some(steps) = self
+                                    .current_plan
+                                    .as_mut()
+                                    .and_then(|p| p["steps"].as_array_mut())
+                                {
+                                    if let Some(st) = steps.iter_mut().find(|st| {
+                                        st["status"].as_str() == Some("in_progress")
+                                            && st["anchorId"].is_null()
+                                    }) {
+                                        st["anchorId"] = json!(aid);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(id) = item_id {
                             if let Some(existing) = self
                                 .current_blocks
                                 .iter_mut()

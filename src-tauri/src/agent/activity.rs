@@ -535,6 +535,62 @@ fn parse_acp_tool_call(u: &Value) -> Value {
     json!({"activity": a})
 }
 
+fn normalize_step_status(raw: &str) -> &'static str {
+    match raw {
+        "inProgress" | "in_progress" | "running" => "in_progress",
+        "completed" | "done" => "completed",
+        "failed" | "error" | "errored" => "failed",
+        "skipped" | "cancelled" => "skipped",
+        "stopped" | "interrupted" => "stopped",
+        _ => "pending",
+    }
+}
+
+fn parse_codex_turn_plan(params: &Value) -> Option<Value> {
+    let raw_steps = params["plan"].as_array()?;
+    let steps: Vec<Value> = raw_steps
+        .iter()
+        .filter_map(|item| {
+            let title = item["step"].as_str()?.trim();
+            if title.is_empty() {
+                return None;
+            }
+            let status = normalize_step_status(item["status"].as_str().unwrap_or("pending"));
+            Some(json!({ "title": title, "status": status }))
+        })
+        .collect();
+    let mut plan = json!({ "steps": steps });
+    if let Some(exp) = params["explanation"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        plan["explanation"] = json!(exp);
+    }
+    Some(json!({ "plan": plan }))
+}
+
+fn parse_acp_update_steps(u: &Value) -> Option<Value> {
+    let input = if !u["rawInput"].is_null() {
+        &u["rawInput"]
+    } else {
+        &u["args"]
+    };
+    let raw_steps = input["steps"].as_array()?;
+    let steps: Vec<Value> = raw_steps
+        .iter()
+        .filter_map(|item| {
+            let title = item["title"].as_str()?.trim();
+            if title.is_empty() {
+                return None;
+            }
+            let status = normalize_step_status(item["status"].as_str().unwrap_or("pending"));
+            Some(json!({ "title": title, "status": status }))
+        })
+        .collect();
+    Some(json!({ "plan": { "steps": steps } }))
+}
+
 pub(super) fn parse_activity(msg: &Value) -> Option<Value> {
     let p = &msg["params"];
     let u = &p["update"];
@@ -544,6 +600,7 @@ pub(super) fn parse_activity(msg: &Value) -> Option<Value> {
             "phase": if p["willRetry"] == true { "retrying" } else { "error" },
             "notice": p["error"]["message"]
         })),
+        "turn/plan/updated" => parse_codex_turn_plan(p),
         "item/reasoning/summaryPartAdded" => {
             if p["summaryIndex"].as_i64().unwrap_or(0) > 0 {
                 if let Some(id) = p["itemId"].as_str().filter(|s| !s.is_empty()) {
@@ -596,7 +653,11 @@ pub(super) fn parse_activity(msg: &Value) -> Option<Value> {
                 Some("tool_call" | "tool_call_update")
             ) =>
         {
-            Some(parse_acp_tool_call(u))
+            if u["name"].as_str() == Some("update_steps") {
+                parse_acp_update_steps(u)
+            } else {
+                Some(parse_acp_tool_call(u))
+            }
         }
         _ => None,
     }

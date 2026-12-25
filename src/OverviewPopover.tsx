@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
-import type { Chat } from "./chat";
+import type { Chat, StepStatus } from "./chat";
 import type { Status } from "./git";
 import {
   collectOverviewTasks,
   countActiveOverviewTasks,
+  latestStepPlan,
+  readOverviewPrefs,
+  writeOverviewPrefs,
+  type OverviewPrefs,
   type OverviewSummary,
   type OverviewTask,
 } from "./overview";
@@ -21,6 +25,7 @@ type Props = {
   onOpenGit: () => void;
   onOpenFiles: () => void;
   onLocateActivity: (activityId: string) => void;
+  onLocateTurn?: (turnIndex: number) => void;
 };
 
 function formatElapsed(ms: number, s: ReturnType<typeof useStrings>): string {
@@ -66,6 +71,22 @@ function statusTone(status: string, active: boolean): string {
   return "done";
 }
 
+function stepStatusIcon(status: StepStatus) {
+  switch (status) {
+    case "completed":
+      return <Icon name="check" />;
+    case "in_progress":
+      return <span className="overviewStepDot active" aria-hidden="true" />;
+    case "failed":
+      return <Icon name="x" />;
+    case "skipped":
+    case "stopped":
+      return <Icon name="minus" />;
+    default:
+      return <span className="overviewStepDot" aria-hidden="true" />;
+  }
+}
+
 export function OverviewPopover({
   chat,
   gitStatus,
@@ -75,22 +96,26 @@ export function OverviewPopover({
   onOpenGit,
   onOpenFiles,
   onLocateActivity,
+  onLocateTurn,
 }: Props) {
   const s = useStrings();
   const [open, setOpen] = useState(false);
-  const [tasksOpen, setTasksOpen] = useState(true);
+  const [prefs, setPrefs] = useState<OverviewPrefs>(() => readOverviewPrefs());
+  const [autoExpandedTasks, setAutoExpandedTasks] = useState(false);
   const [onlyActive, setOnlyActive] = useState(false);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [hiddenByChat, setHiddenByChat] = useState<Record<string, string[]>>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoOpenedPlanKeysRef = useRef<Set<string>>(new Set());
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const chatId = chat?.id ?? "";
   useEffect(() => {
     setExpandedKey(null);
     setMenuOpen(false);
+    setAutoExpandedTasks(false);
   }, [chatId]);
 
   useEffect(() => {
@@ -103,6 +128,7 @@ export function OverviewPopover({
     () => new Set(hiddenByChat[chatId] ?? []),
     [hiddenByChat, chatId],
   );
+  const stepInfo = useMemo(() => latestStepPlan(chat), [chat]);
   const summary = useMemo<OverviewSummary>(() => {
     if (!open) {
       return {
@@ -119,17 +145,49 @@ export function OverviewPopover({
   const finishedCount = summary.tasks.length - summary.activeCount;
   const gitFileCount = gitStatus?.files.length ?? 0;
   const gitHasConflicts = Boolean(gitStatus?.files.some((f) => f.conflict));
+  const stepsOpen = prefs.stepsOpen ?? true;
+  const tasksOpen = prefs.tasksOpen ?? autoExpandedTasks;
 
+  // 当前前台实时轮次首次出现多步骤清单时自动打开概览面板一次，手动关闭后本轮不再复弹。
+  useEffect(() => {
+    if (!chatId || !stepInfo || !stepInfo.live) return;
+    const key = `${chatId}:${stepInfo.turnIndex}`;
+    if (autoOpenedPlanKeysRef.current.has(key)) return;
+    autoOpenedPlanKeysRef.current.add(key);
+    setOpen(true);
+  }, [chatId, stepInfo]);
+
+  // 概览打开且存在活跃后台任务时，若用户未显式保存偏好则自动展开后台任务分区一次。
+  useEffect(() => {
+    if (!open || prefs.tasksOpen !== undefined) return;
+    if (summary.activeCount > 0 && !autoExpandedTasks) {
+      setAutoExpandedTasks(true);
+    }
+  }, [open, prefs.tasksOpen, summary.activeCount, autoExpandedTasks]);
+
+  const toggleSteps = () => {
+    setPrefs((prev) => {
+      const next = { ...prev, stepsOpen: !(prev.stepsOpen ?? true) };
+      writeOverviewPrefs(next);
+      return next;
+    });
+  };
+
+  const toggleTasks = () => {
+    setPrefs((prev) => {
+      const current = prev.tasksOpen ?? autoExpandedTasks;
+      const next = { ...prev, tasksOpen: !current };
+      writeOverviewPrefs(next);
+      return next;
+    });
+  };
+
+  // 非模态：不因点击外部关闭，仅支持手动切换、导航跳转或按 Esc 关闭。
   useEffect(() => {
     if (!open) {
       setMenuOpen(false);
       return;
     }
-    const onPointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -137,10 +195,8 @@ export function OverviewPopover({
         else setOpen(false);
       }
     };
-    document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open, menuOpen]);
@@ -185,12 +241,18 @@ export function OverviewPopover({
 
   const hasHidden = (hiddenByChat[chatId]?.length ?? 0) > 0;
   const badgeCount = summary.activeCount > 0 ? summary.activeCount : 0;
+  const hasLiveSteps = Boolean(
+    stepInfo?.live && stepInfo.plan.steps.some((st) => st.status === "in_progress"),
+  );
+  const doneSteps = stepInfo
+    ? stepInfo.plan.steps.filter((st) => st.status === "completed").length
+    : 0;
 
   return (
     <div className="overviewWrap" ref={wrapRef}>
       <button
         type="button"
-        className={`tbIcon overviewTrigger${badgeCount > 0 ? " hasLive" : ""}`}
+        className={`tbIcon overviewTrigger${badgeCount > 0 || hasLiveSteps ? " hasLive" : ""}`}
         title={s.overview.title}
         aria-label={
           badgeCount > 0
@@ -299,12 +361,68 @@ export function OverviewPopover({
             </button>
           </div>
 
+          {stepInfo && (
+            <div className="overviewSection">
+              <button
+                type="button"
+                className="overviewSectionToggle"
+                aria-expanded={stepsOpen}
+                onClick={toggleSteps}
+              >
+                <span className="overviewSectionLabel">{s.overview.steps}</span>
+                <span className={`overviewCount${hasLiveSteps ? " live" : ""}`}>
+                  {doneSteps}/{stepInfo.plan.steps.length}
+                </span>
+                <span className={`overviewChevron${stepsOpen ? " open" : ""}`}>
+                  <Icon name="right" />
+                </span>
+              </button>
+
+              <div
+                className={`overviewCollapse${stepsOpen ? " open" : ""}`}
+                aria-hidden={!stepsOpen}
+              >
+                <div className="overviewCollapseInner">
+                  <div className="overviewStepList">
+                    {stepInfo.plan.explanation && (
+                      <div className="overviewStepExplanation">
+                        {stepInfo.plan.explanation}
+                      </div>
+                    )}
+                    <ol className="overviewSteps">
+                      {stepInfo.plan.steps.map((st, idx) => (
+                        <li key={idx} className={`overviewStepItem ${st.status}`}>
+                          <button
+                            type="button"
+                            className="overviewStepBtn"
+                            onClick={() => {
+                              if (st.anchorId) {
+                                onLocateActivity(st.anchorId);
+                              } else {
+                                onLocateTurn?.(stepInfo.turnIndex);
+                              }
+                            }}
+                          >
+                            <span className="overviewStepIcon">
+                              {stepStatusIcon(st.status)}
+                            </span>
+                            <span className="overviewStepTitle">{st.title}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="overviewSection">
             <button
               type="button"
               className="overviewSectionToggle"
               aria-expanded={tasksOpen}
-              onClick={() => setTasksOpen((v) => !v)}
+              onClick={toggleTasks}
             >
               <span className="overviewSectionLabel">{s.overview.tasks}</span>
               <span

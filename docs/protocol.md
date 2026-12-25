@@ -92,4 +92,11 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **Agy 一键更新**：`agy update` 在无黑框管道模式下会实时输出进度文本（如 `Downloading update...`），Creel 通过固定高度全量滚动日志框展示（支持 `\r` 原地刷新、ANSI 清理与缩进保留）。
 - **官方安装脚本与代理**：双端 Windows 官方脚本分别为 `irm https://chatgpt.com/codex/install.ps1 | iex` 与 `irm https://antigravity.google/cli/install.ps1 | iex`（Codex 兜底附带 `npm install -g @openai/codex`）。PowerShell 5.1 的 `irm` 不原生支持 `socks5://` 代理，开启代理时仅注入子进程并保护 `localhost,127.0.0.1,::1`；安装完成后通过 `.NET Environment` API（UTF-8）回读用户与系统 `PATH` 以规避旧进程环境与非 UTF-8 用户名路径损坏。
 
+### 步骤清单（Plan / update_steps）实测
+
+2026-12-25，Windows x64，Codex CLI 0.179.0、Antigravity CLI 1.6.4。全程只读未发送提示。
+
+- **Codex 步骤清单**：本机 `codex app-server generate-json-schema` 确认实时推送 `turn/plan/updated`（`TurnPlanUpdatedNotification`），字段为 `threadId`、`turnId`、可选 `explanation` 与 `plan: [{ step, status }]`，状态枚举为 `pending`、`inProgress`、`completed`，语义为整表快照覆盖。另一通知 `item/plan/delta` 与 `ThreadItem.plan`（`PlanThreadItem`）属于 Plan 模式文档正文流，并非步骤清单。历史查询 `thread/read(includeTurns: true)` 的 `Turn` schema **不含**步骤清单字段，因此历史轮次不回放 Codex 步骤清单。
+- **Agy 步骤清单**：通过 `agy acp` 对已有含 `update_steps` 的会话执行只读 `session/load`，回放事件为 `sessionUpdate: "tool_call"`（非独立 `sessionUpdate: "plan"`），含 `toolCallId`、`name: "update_steps"`、`kind: "other"`、`rawInput: { steps: [{ title, status }] }`（与 `args` 同步）。状态值为 `pending`、`in_progress`、`completed`、`skipped`、`failed`，语义同为整表快照覆盖。因走 `tool_call` 通道，历史回放可逐次取最新快照；适配器需按 `toolCallId` 拦截后续无 `name`/`steps` 的 `tool_call_update`，避免在工具时间线里渲染空行。
+
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。2026-12-25 核对本机 Codex `ReasoningThreadItem` 含 `id`、`summary: string[]`、`content: string[]`（无 `durationMs`/`text`），增量含 `summaryPartAdded`、`summaryTextDelta`、`textDelta`；适配器已按 `kind: "reasoning"` 归一化实时流与历史回放（摘要优先、双通道隔离，无文本不渲染空块）。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。

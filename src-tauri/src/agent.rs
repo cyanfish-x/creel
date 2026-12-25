@@ -489,6 +489,7 @@ async fn exchange_with_images(
     let mut turn = None;
     let mut agy_thought_seq: u64 = 0;
     let mut agy_thought_open: Option<String> = None;
+    let mut agy_step_tool_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut stopping = false;
     let mut stop = stop;
     let mut interrupted = false;
@@ -722,7 +723,26 @@ async fn exchange_with_images(
                                         }))?;
                                     }
                                 }
-                                if let Some(event) = activity(&msg) {
+                                let is_step_tool_update = if matches!(su, "tool_call" | "tool_call_update") {
+                                    let tcid = p["update"]["toolCallId"].as_str().filter(|s| !s.is_empty());
+                                    if p["update"]["name"].as_str() == Some("update_steps") {
+                                        if let Some(id) = tcid {
+                                            agy_step_tool_ids.insert(id.to_owned());
+                                        }
+                                        true
+                                    } else {
+                                        tcid.is_some_and(|id| agy_step_tool_ids.contains(id))
+                                    }
+                                } else {
+                                    false
+                                };
+                                if is_step_tool_update {
+                                    if let Some(event) = activity(&msg) {
+                                        if event.get("plan").is_some() {
+                                            emit(event)?;
+                                        }
+                                    }
+                                } else if let Some(event) = activity(&msg) {
                                     emit(event)?;
                                 }
                             }

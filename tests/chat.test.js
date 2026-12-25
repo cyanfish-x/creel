@@ -262,3 +262,103 @@ test("mergeRemoteSessions 保留远端会话的 isNoProject 标记", () => {
     isNoProject: true,
   });
 });
+
+test("receive 处理步骤清单整表覆盖、清空与终态收口", () => {
+  let state = [
+    {
+      id: "c1",
+      project: { id: 1, path: "demo" },
+      agent: "codex",
+      status: "running",
+      draft: "",
+      turns: [{ question: "执行", reply: "", notice: "", blocks: [] }],
+    },
+  ];
+  state = receive(state, "c1", 0, {
+    plan: {
+      explanation: "先读再改",
+      steps: [
+        { title: "读文件", status: "completed" },
+        { title: "改代码", status: "in_progress" },
+      ],
+    },
+  });
+  expect(state[0].turns[0].plan?.explanation).toBe("先读再改");
+  expect(state[0].turns[0].plan?.steps).toEqual([
+    { title: "读文件", status: "completed" },
+    { title: "改代码", status: "in_progress" },
+  ]);
+
+  // 整表覆盖
+  state = receive(state, "c1", 0, {
+    plan: {
+      steps: [
+        { title: "读文件", status: "completed" },
+        { title: "改代码", status: "in_progress" },
+        { title: "跑测试", status: "pending" },
+      ],
+    },
+  });
+  expect(state[0].turns[0].plan?.explanation).toBeUndefined();
+  expect(state[0].turns[0].plan?.steps).toHaveLength(3);
+
+  // 停止终态收口 in_progress -> stopped
+  state = receive(state, "c1", 0, { finished: true, stopped: true });
+  expect(state[0].turns[0].plan?.steps[1].status).toBe("stopped");
+  expect(state[0].turns[0].plan?.steps[2].status).toBe("pending");
+
+  // 空 steps 清空清单
+  state = [{ ...state[0], status: "running" }];
+  state = receive(state, "c1", 0, { plan: { steps: [] } });
+  expect(state[0].turns[0].plan).toBeUndefined();
+});
+
+test("receive 为进入 in_progress 的步骤自动绑定后续 activity 锚点并跨更新保留", () => {
+  let state = [
+    {
+      id: "c1",
+      project: { id: 1, path: "demo" },
+      agent: "agy",
+      status: "running",
+      draft: "",
+      turns: [{ question: "执行", reply: "", notice: "", blocks: [] }],
+    },
+  ];
+  state = receive(state, "c1", 0, {
+    plan: {
+      steps: [
+        { title: "第一步", status: "in_progress" },
+        { title: "第二步", status: "pending" },
+      ],
+    },
+  });
+  // reasoning 块不作为定位锚点
+  state = receive(state, "c1", 0, {
+    activity: { id: "thought:1", kind: "reasoning", status: "in_progress", detail: "思考" },
+  });
+  expect(state[0].turns[0].plan?.steps[0].anchorId).toBeUndefined();
+
+  // 紧随的普通工具调用绑定到第一个未绑定的 in_progress 步骤
+  state = receive(state, "c1", 0, {
+    activity: { id: "call-1", kind: "execute", status: "in_progress", label: "run" },
+  });
+  expect(state[0].turns[0].plan?.steps[0].anchorId).toBe("call-1");
+
+  // 后续更新计划快照，按 title 保留已绑定 anchorId
+  state = receive(state, "c1", 0, {
+    plan: {
+      steps: [
+        { title: "第一步", status: "completed" },
+        { title: "第二步", status: "in_progress" },
+      ],
+    },
+  });
+  expect(state[0].turns[0].plan?.steps[0].anchorId).toBe("call-1");
+  expect(state[0].turns[0].plan?.steps[1].anchorId).toBeUndefined();
+
+  state = receive(state, "c1", 0, {
+    activity: { id: "call-2", kind: "read", status: "completed", label: "read" },
+  });
+  expect(state[0].turns[0].plan?.steps[0].anchorId).toBe("call-1");
+  expect(state[0].turns[0].plan?.steps[1].anchorId).toBe("call-2");
+});

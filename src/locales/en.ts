@@ -374,6 +374,7 @@ export const en = {
     files: "Files",
     gitChanges: (count: number) => `${count} changed`,
     gitConflicts: "Conflicts",
+    steps: "Steps",
     tasks: "Background tasks",
     activeOnlyBadge: "Active",
     onlyActiveTasks: "Show active only",

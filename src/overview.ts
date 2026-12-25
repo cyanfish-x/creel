@@ -1,4 +1,61 @@
-import { running, type Activity, type Chat } from "./chat";
+import { running, type Activity, type Chat, type StepPlan } from "./chat";
+
+const OVERVIEW_PREFS_KEY = "creel.overview.v1";
+
+export type OverviewPrefs = {
+  stepsOpen?: boolean;
+  tasksOpen?: boolean;
+};
+
+export function readOverviewPrefs(): OverviewPrefs {
+  try {
+    const raw = globalThis.localStorage?.getItem(OVERVIEW_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: OverviewPrefs = {};
+    if (typeof (parsed as OverviewPrefs).stepsOpen === "boolean") {
+      out.stepsOpen = (parsed as OverviewPrefs).stepsOpen;
+    }
+    if (typeof (parsed as OverviewPrefs).tasksOpen === "boolean") {
+      out.tasksOpen = (parsed as OverviewPrefs).tasksOpen;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writeOverviewPrefs(prefs: OverviewPrefs): void {
+  try {
+    globalThis.localStorage?.setItem(OVERVIEW_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or restricted context errors
+  }
+}
+
+export type LatestStepPlan = {
+  plan: StepPlan;
+  turnIndex: number;
+  live: boolean;
+};
+
+/** 返回当前会话最新一个包含步骤的轮次计划。 */
+export function latestStepPlan(chat: Chat | undefined): LatestStepPlan | null {
+  if (!chat?.turns.length) return null;
+  const lastIdx = chat.turns.length - 1;
+  for (let i = lastIdx; i >= 0; i--) {
+    const plan = chat.turns[i].plan;
+    if (plan && plan.steps.length > 0) {
+      return {
+        plan,
+        turnIndex: i,
+        live: Boolean(chat.status) && i === lastIdx,
+      };
+    }
+  }
+  return null;
+}
 
 export type OverviewTaskCategory = "subAgent" | "command" | "wait";
 

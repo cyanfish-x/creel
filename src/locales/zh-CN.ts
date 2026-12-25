@@ -244,6 +244,7 @@ export const zhCN: Strings = {
     files: "文件",
     gitChanges: (count: number) => `${count} 项变更`,
     gitConflicts: "有冲突",
+    steps: "步骤",
     tasks: "后台任务",
     activeOnlyBadge: "仅进行中",
     onlyActiveTasks: "仅看进行中",

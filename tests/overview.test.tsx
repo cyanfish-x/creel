@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { receive, running, type Chat } from "../src/chat";
-import { collectOverviewTasks, countActiveOverviewTasks } from "../src/overview";
+import {
+  collectOverviewTasks,
+  countActiveOverviewTasks,
+  latestStepPlan,
+} from "../src/overview";
 import { OverviewPopover } from "../src/OverviewPopover";
 import { I18nProvider } from "../src/i18n";
 import { zhCN } from "../src/locales/zh-CN";
@@ -212,4 +216,65 @@ test("OverviewPopover 触发器显示进行中任务角标并使用本地化文�
   expect(html).toContain(zhCN.overview.triggerActiveAria(1));
   expect(html).toContain('class="overviewPopover"');
   expect(html).toContain('aria-hidden="true"');
+});
+
+test("latestStepPlan 返回最新含步骤轮次并在 OverviewPopover 默认展开步骤、默认折叠后台任务", () => {
+  const chat = baseChat({
+    status: "running",
+    turns: [
+      {
+        question: "old",
+        reply: "",
+        notice: "",
+        plan: { steps: [{ title: "旧步骤", status: "completed" }] },
+      },
+      {
+        question: "current",
+        reply: "",
+        notice: "",
+        plan: {
+          explanation: "执行中",
+          steps: [
+            { title: "第一步", status: "completed" },
+            { title: "第二步", status: "in_progress" },
+          ],
+        },
+      },
+    ],
+  });
+  const info = latestStepPlan(chat);
+  expect(info?.turnIndex).toBe(1);
+  expect(info?.live).toBe(true);
+  expect(info?.plan.steps).toHaveLength(2);
+
+  const html = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <OverviewPopover
+        chat={chat}
+        gitStatus={null}
+        noProject={false}
+        canStopTurn={true}
+        onStopTurn={() => {}}
+        onOpenGit={() => {}}
+        onOpenFiles={() => {}}
+        onLocateActivity={() => {}}
+      />
+    </I18nProvider>,
+  );
+  expect(html).toContain(zhCN.overview.steps);
+  expect(html).toContain("1/2");
+  expect(html).toContain("执行中");
+  expect(html).toContain("第一步");
+  expect(html).toContain("第二步");
+  // 步骤分区默认展开，后台任务分区默认折叠
+  const stepsToggle = html.indexOf(`>${zhCN.overview.steps}<`);
+  const tasksToggle = html.indexOf(`>${zhCN.overview.tasks}<`);
+  expect(stepsToggle).toBeGreaterThan(-1);
+  expect(tasksToggle).toBeGreaterThan(stepsToggle);
+  expect(html.slice(Math.max(0, stepsToggle - 120), stepsToggle)).toContain(
+    'aria-expanded="true"',
+  );
+  expect(html.slice(Math.max(0, tasksToggle - 120), tasksToggle)).toContain(
+    'aria-expanded="false"',
+  );
 });

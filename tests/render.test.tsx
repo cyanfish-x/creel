@@ -595,3 +595,30 @@ test("Reply 结构化渲染子 Agent、协作等待与 sleep 卡片", () => {
   expect(html).toContain("等待");
   expect(html).toContain("4 秒");
 });
+
+test("Reply 不再内嵌步骤清单卡片", () => {
+  const html = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        status="running"
+        turn={{
+          question: "重构",
+          reply: "",
+          notice: "",
+          plan: {
+            explanation: "先核对再修改",
+            steps: [
+              { title: "检查协议", status: "completed" },
+              { title: "更新适配器", status: "in_progress" },
+            ],
+          },
+          blocks: [
+            { id: "c1", kind: "commandExecution", status: "completed", command: "echo ok" },
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  expect(html).not.toContain("stepPlan");
+  expect(html).toContain("turnProcess");
+});

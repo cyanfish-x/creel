@@ -2144,6 +2144,26 @@ function App({
                 }, 1400),
               };
             }}
+            onLocateTurn={(turnIndex) => {
+              const el = document.querySelector<HTMLElement>(
+                `[data-turn-index="${turnIndex}"]`,
+              );
+              if (!el) return;
+              el.scrollIntoView({ behavior: "smooth", block: "start" });
+              if (locateFlashRef.current.timer != null) {
+                clearTimeout(locateFlashRef.current.timer);
+              }
+              locateFlashRef.current.el?.classList.remove("locateFlash");
+              void el.offsetWidth;
+              el.classList.add("locateFlash");
+              locateFlashRef.current = {
+                el,
+                timer: setTimeout(() => {
+                  el.classList.remove("locateFlash");
+                  locateFlashRef.current = { el: null, timer: null };
+                }, 1400),
+              };
+            }}
           />
           {dock && (
             <button
@@ -2891,7 +2911,7 @@ function App({
                 </div>
               )}
             {turns.map((t, i) => (
-              <section key={`${active}-${i}`}>
+              <section key={`${active}-${i}`} data-turn-index={i}>
                 <div className="questionBlock">
                   <div className="question">
                     {t.images && t.images.length > 0 && (

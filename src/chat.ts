@@ -67,6 +67,23 @@ export type Activity = {
   files?: ActivityFile[];
   subAgent?: SubAgentInfo;
 };
+export type StepStatus =
+  | "pending"
+  | "in_progress"
+  | "completed"
+  | "failed"
+  | "skipped"
+  | "stopped";
+export type StepItem = {
+  title: string;
+  status: StepStatus;
+  anchorId?: string;
+};
+export type StepPlan = {
+  explanation?: string;
+  steps: StepItem[];
+  updatedAt?: number;
+};
 export type TurnNoticeCode = "approval_denied";
 export type Turn = {
   started?: number;
@@ -81,6 +98,7 @@ export type Turn = {
   error?: string;
   time?: string;
   blocks?: (string | Activity)[];
+  plan?: StepPlan;
 };
 export type Chat = {
   id: string;
@@ -137,6 +155,7 @@ export type Event = {
   approval?: Approval;
   approvalResolved?: ApprovalResolved;
   boundary?: boolean;
+  plan?: StepPlan;
   contextUsage?: import("./usage").ContextUsage;
   contextCompacted?: boolean;
   rateLimits?: import("./usage").UsageSnapshot;
@@ -306,7 +325,7 @@ export function receive(
   }
   const t = chat.turns[index],
     blocks = [...(t.blocks ?? [])];
-  let { messages, reply, notice, noticeCode, error, outcome } = t;
+  let { messages, reply, notice, noticeCode, error, outcome, plan } = t;
   let phase = event.phase;
   if (phase === "generating") {
     if (
@@ -365,6 +384,44 @@ export function receive(
           };
         }
       }
+    if (plan?.steps.some((st) => st.status === "in_progress")) {
+      const nextStepStatus: StepStatus =
+        outcome === "stopped"
+          ? "stopped"
+          : outcome === "failed"
+            ? "failed"
+            : "completed";
+      plan = {
+        ...plan,
+        steps: plan.steps.map((st) =>
+          st.status === "in_progress" ? { ...st, status: nextStepStatus } : st,
+        ),
+        updatedAt: now,
+      };
+    }
+  } else if (event.plan) {
+    if (event.plan.steps.length) {
+      const prevAnchors = new Map<string, string>();
+      for (const prev of plan?.steps ?? []) {
+        if (prev.anchorId) prevAnchors.set(prev.title, prev.anchorId);
+      }
+      plan = {
+        ...(event.plan.explanation
+          ? { explanation: event.plan.explanation }
+          : {}),
+        steps: event.plan.steps.map((st) => {
+          const anchorId = st.anchorId ?? prevAnchors.get(st.title);
+          return {
+            title: st.title,
+            status: st.status,
+            ...(anchorId ? { anchorId } : {}),
+          };
+        }),
+        updatedAt: now,
+      };
+    } else {
+      plan = undefined;
+    }
   } else if (event.approval) {
     const a = event.approval;
     blocks.push({
@@ -432,6 +489,24 @@ export function receive(
     else if (prev.start != null && next.duration == null)
       next.duration = now - prev.start;
     blocks[i < 0 ? blocks.length : i] = next;
+    if (
+      next.id &&
+      next.kind !== "reasoning" &&
+      next.kind !== "approval" &&
+      plan?.steps.some((st) => st.status === "in_progress" && !st.anchorId)
+    ) {
+      let bound = false;
+      plan = {
+        ...plan,
+        steps: plan.steps.map((st) => {
+          if (!bound && st.status === "in_progress" && !st.anchorId) {
+            bound = true;
+            return { ...st, anchorId: next.id };
+          }
+          return st;
+        }),
+      };
+    }
     phase = next.kind === "reasoning" && running(next) ? "thinking" : "generating";
   } else if (event.boundary) {
     if (typeof blocks.at(-1) === "string" && blocks.at(-1)) blocks.push("");
@@ -495,6 +570,7 @@ export function receive(
     notice,
     ...(noticeCode ? { noticeCode } : {}),
     ...(error ? { error } : {}),
+    ...(plan ? { plan } : t.plan ? { plan: undefined } : {}),
     outcome,
     ended: event.finished ? now : undefined,
   };
