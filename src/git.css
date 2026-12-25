@@ -5,13 +5,14 @@
   width: var(--dock-w);
   display: flex;
   flex-direction: column;
+  border-left: 1px solid var(--divider);
   background: var(--bg);
   font-size: 13px;
   min-height: 0;
 }
 .gGrip {
   position: absolute;
-  left: -6px;
+  left: -4px;
   width: 8px;
   top: 0;
   bottom: 0;
@@ -733,6 +734,7 @@
 }
 .workspaceShell.dockClosed .stageCard > .gitDock {
   margin-right: calc(var(--dock-w) * -1);
+  border-left-color: transparent;
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
@@ -759,6 +761,7 @@
   position: static;
   flex-grow: 1;
   max-width: none;
+  border-left-color: transparent;
   z-index: auto;
 }
 .workspaceShell.dockMax .gGrip {
