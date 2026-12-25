@@ -209,6 +209,42 @@ const platform: "macos" | "windows" | "web" = isTauri()
     : "windows"
   : "web";
 
+function QuestionImage({
+  src,
+  alt,
+  missing,
+  missingLabel,
+  clickZoomTitle,
+  onPreview,
+}: {
+  src: string | null | undefined;
+  alt: string;
+  missing?: boolean;
+  missingLabel: string;
+  clickZoomTitle: string;
+  onPreview: (src: string) => void;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (missing || !src || failedSrc === src) {
+    return (
+      <span className="questionImgMissing">
+        <Icon name="file" />
+        <span>{missingLabel}</span>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="questionImgBtn"
+      title={clickZoomTitle}
+      onClick={() => onPreview(src)}
+    >
+      <img src={src} alt={alt} onError={() => setFailedSrc(src)} />
+    </button>
+  );
+}
+
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
@@ -2241,28 +2277,17 @@ function App({
                   <div className="question">
                     {t.images && t.images.length > 0 && (
                       <div className="questionImages">
-                        {t.images.map((img) => {
-                          const src = imageSrc(img);
-                          if (img.missing || !src) {
-                            return (
-                              <span key={img.id} className="questionImgMissing">
-                                <Icon name="file" />
-                                {strings.main.imageMissing}
-                              </span>
-                            );
-                          }
-                          return (
-                            <button
-                              key={img.id}
-                              type="button"
-                              className="questionImgBtn"
-                              title={strings.main.clickZoom}
-                              onClick={() => setPreviewImg(src)}
-                            >
-                              <img src={src} alt={img.name || strings.main.attachedImageAlt} />
-                            </button>
-                          );
-                        })}
+                        {t.images.map((img) => (
+                          <QuestionImage
+                            key={img.id}
+                            src={imageSrc(img)}
+                            alt={img.name || strings.main.attachedImageAlt}
+                            missing={img.missing}
+                            missingLabel={strings.main.imageMissing}
+                            clickZoomTitle={strings.main.clickZoom}
+                            onPreview={setPreviewImg}
+                          />
+                        ))}
                       </div>
                     )}
                     {t.question && (
