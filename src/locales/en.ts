@@ -38,7 +38,8 @@ export type ActivityKindKey =
   | "subAgent"
   | "collabAgentToolCall"
   | "sleep"
-  | "execute";
+  | "execute"
+  | "reasoning";
 
 export type ActivityStatusKey =
   | "pending"
@@ -332,6 +333,7 @@ export const en = {
     collabAgentToolCall: "Agent coordination",
     sleep: "Waiting",
     execute: "Command",
+    reasoning: "Thinking",
   } satisfies Record<ActivityKindKey, string>,
   subAgentTools: {
     spawnAgent: "Spawn sub-agent",
@@ -775,8 +777,13 @@ export const en = {
   },
   reply: {
     underOneSec: "< 1s",
+    durationHour: (hours: number) => `${hours}h`,
+    durationMin: (mins: number) => `${mins}m`,
     durationMinSec: (mins: number, secs: number) => `${mins}m ${secs}s`,
     durationSec: (secs: number) => `${secs}s`,
+    tookDuration: (duration: string) => `Took ${duration}`,
+    reasoningActive: "Thinking",
+    reasoningDone: "Thought",
     fileVerbs: {
       readActive: "Reading",
       readDone: "Read",

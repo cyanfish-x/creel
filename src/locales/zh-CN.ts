@@ -203,6 +203,7 @@ export const zhCN: Strings = {
     collabAgentToolCall: "子 Agent 协作",
     sleep: "等待",
     execute: "命令",
+    reasoning: "思考",
   },
   subAgentTools: {
     spawnAgent: "启动子 Agent",
@@ -634,8 +635,13 @@ export const zhCN: Strings = {
   },
   reply: {
     underOneSec: "不足 1 秒",
+    durationHour: (hours: number) => `${hours} 小时`,
+    durationMin: (mins: number) => `${mins} 分`,
     durationMinSec: (mins: number, secs: number) => `${mins} 分 ${secs} 秒`,
     durationSec: (secs: number) => `${secs} 秒`,
+    tookDuration: (duration: string) => `用时 ${duration}`,
+    reasoningActive: "思考中",
+    reasoningDone: "已思考",
     fileVerbs: {
       readActive: "正在读取",
       readDone: "已读取",

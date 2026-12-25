@@ -92,4 +92,4 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **Agy 一键更新**：`agy update` 在无黑框管道模式下会实时输出进度文本（如 `Downloading update...`），Creel 通过固定高度全量滚动日志框展示（支持 `\r` 原地刷新、ANSI 清理与缩进保留）。
 - **官方安装脚本与代理**：双端 Windows 官方脚本分别为 `irm https://chatgpt.com/codex/install.ps1 | iex` 与 `irm https://antigravity.google/cli/install.ps1 | iex`（Codex 兜底附带 `npm install -g @openai/codex`）。PowerShell 5.1 的 `irm` 不原生支持 `socks5://` 代理，开启代理时仅注入子进程并保护 `localhost,127.0.0.1,::1`；安装完成后通过 `.NET Environment` API（UTF-8）回读用户与系统 `PATH` 以规避旧进程环境与非 UTF-8 用户名路径损坏。
 
-升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。
+升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。2026-12-25 核对本机 Codex `ReasoningThreadItem` 含 `id`、`summary: string[]`、`content: string[]`（无 `durationMs`/`text`），增量含 `summaryPartAdded`、`summaryTextDelta`、`textDelta`；适配器已按 `kind: "reasoning"` 归一化实时流与历史回放（摘要优先、双通道隔离，无文本不渲染空块）。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。

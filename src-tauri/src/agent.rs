@@ -486,6 +486,8 @@ async fn exchange_with_images(
     write(&mut input, initialize(agy)).await?;
     let mut sent = false;
     let mut turn = None;
+    let mut agy_thought_seq: u64 = 0;
+    let mut agy_thought_open: Option<String> = None;
     let mut stopping = false;
     let mut stop = stop;
     let mut interrupted = false;
@@ -684,7 +686,46 @@ async fn exchange_with_images(
                                 }
                             }
                         }
-                        if let Some(event) = activity(&msg) {
+                        if agy && method == "session/update" {
+                            let su = p["update"]["sessionUpdate"].as_str().unwrap_or_default();
+                            if su == "agent_thought_chunk" {
+                                let text = p["update"]["content"]["text"].as_str().unwrap_or_default();
+                                if !text.is_empty() {
+                                    let tid = agy_thought_open.get_or_insert_with(|| {
+                                        agy_thought_seq += 1;
+                                        format!("thought:{agy_thought_seq}")
+                                    });
+                                    emit(json!({
+                                        "activity": {
+                                            "id": tid,
+                                            "kind": "reasoning",
+                                            "status": "in_progress",
+                                            "append": text,
+                                        }
+                                    }))?;
+                                } else {
+                                    emit(json!({"phase": "thinking"}))?;
+                                }
+                            } else {
+                                if matches!(
+                                    su,
+                                    "tool_call" | "tool_call_update" | "agent_message_chunk"
+                                ) {
+                                    if let Some(tid) = agy_thought_open.take() {
+                                        emit(json!({
+                                            "activity": {
+                                                "id": tid,
+                                                "kind": "reasoning",
+                                                "status": "completed",
+                                            }
+                                        }))?;
+                                    }
+                                }
+                                if let Some(event) = activity(&msg) {
+                                    emit(event)?;
+                                }
+                            }
+                        } else if let Some(event) = activity(&msg) {
                             emit(event)?;
                         }
                         if method == "thread/tokenUsage/updated" {
@@ -748,6 +789,15 @@ async fn exchange_with_images(
             interrupted = true;
         }
     };
+    if let Some(tid) = agy_thought_open.take() {
+        let _ = emit(json!({
+            "activity": {
+                "id": tid,
+                "kind": "reasoning",
+                "status": "completed",
+            }
+        }));
+    }
     for (aid, _) in pending.drain() {
         let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"Expired"}}));
     }

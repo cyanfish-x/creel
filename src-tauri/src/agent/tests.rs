@@ -324,6 +324,30 @@ fn progress_is_separate_from_the_answer() {
         assert!(delta(&e).is_none());
     }
     assert_eq!(
+        activity(&json!({"method":"item/started","params":{"item":{"id":"r1","type":"reasoning"}}})),
+        Some(json!({"activity":{"id":"r1","kind":"reasoning","status":"in_progress"}}))
+    );
+    assert_eq!(
+        activity(&json!({"method":"item/reasoning/summaryTextDelta","params":{"itemId":"r1","summaryIndex":0,"delta":"先检查"}})),
+        Some(json!({"activity":{"id":"r1","kind":"reasoning","status":"in_progress","append":"先检查"}}))
+    );
+    assert_eq!(
+        activity(&json!({"method":"item/reasoning/summaryPartAdded","params":{"itemId":"r1","summaryIndex":1}})),
+        Some(json!({"activity":{"id":"r1","kind":"reasoning","status":"in_progress","append":"\n\n"}}))
+    );
+    assert_eq!(
+        activity(&json!({"method":"item/reasoning/textDelta","params":{"itemId":"r1","contentIndex":0,"delta":"raw"}})),
+        Some(json!({"phase":"thinking"}))
+    );
+    assert_eq!(
+        activity(&json!({"method":"item/completed","params":{"item":{"id":"r1","type":"reasoning","summary":["摘要一","摘要二"],"content":["原始正文"]}}})),
+        Some(json!({"activity":{"id":"r1","kind":"reasoning","status":"completed","detail":"摘要一\n\n摘要二"}}))
+    );
+    assert_eq!(
+        activity(&json!({"method":"item/completed","params":{"item":{"id":"r2","type":"reasoning","summary":[],"content":["兜底正文"]}}})),
+        Some(json!({"activity":{"id":"r2","kind":"reasoning","status":"completed","detail":"兜底正文"}}))
+    );
+    assert_eq!(
         activity(
             &json!({"method":"item/commandExecution/outputDelta","params":{"itemId":"a","delta":"ok"}})
         ),
@@ -400,7 +424,7 @@ fn history_load_codex_and_agy_replay() {
                     "completedAt": 105,
                     "items": [
                         {"type": "userMessage", "content": [{"text": "问题一"}]},
-                        {"type": "reasoning", "text": "内部思考"},
+                        {"type": "reasoning", "id": "r1", "summary": ["内部思考"]},
                         {"type": "commandExecution", "id": "c1", "command": "echo hi", "aggregatedOutput": "hi", "status": "completed"},
                         {"type": "agentMessage", "text": "部分答复"}
                     ]
@@ -412,13 +436,16 @@ fn history_load_codex_and_agy_replay() {
     assert_eq!(codex["turns"][0]["question"], "问题一");
     assert_eq!(codex["turns"][0]["outcome"], "stopped");
     assert_eq!(codex["turns"][0]["reply"], "部分答复");
-    assert_eq!(codex["turns"][0]["blocks"].as_array().unwrap().len(), 2);
+    assert_eq!(codex["turns"][0]["blocks"].as_array().unwrap().len(), 3);
+    assert_eq!(codex["turns"][0]["blocks"][0]["kind"], "reasoning");
+    assert_eq!(codex["turns"][0]["blocks"][0]["detail"], "内部思考");
 
     let mut replay = history::AgyReplay::new();
     for u in [
         json!({"sessionUpdate":"user_message_chunk","content":{"text":"第一问"}}),
         json!({"sessionUpdate":"tool_call","toolCallId":"t1","title":"读文件","status":"completed","rawOutput":"ok"}),
-        json!({"sessionUpdate":"agent_thought_chunk","content":{"text":"隐藏思考"}}),
+        json!({"sessionUpdate":"agent_thought_chunk","content":{"text":"思考A"}}),
+        json!({"sessionUpdate":"agent_thought_chunk","content":{"text":"思考B"}}),
         json!({"sessionUpdate":"agent_message_chunk","content":{"text":"你好"}}),
         json!({"sessionUpdate":"agent_message_chunk","content":{"text":"世界"}}),
         json!({"sessionUpdate":"user_message_chunk","content":{"text":"第二问"}}),
@@ -433,6 +460,9 @@ fn history_load_codex_and_agy_replay() {
         ]
     }));
     assert_eq!(agy["model"], "gemini-4-neon");
+    assert_eq!(agy["turns"][0]["blocks"][1]["kind"], "reasoning");
+    assert_eq!(agy["turns"][0]["blocks"][1]["status"], "completed");
+    assert_eq!(agy["turns"][0]["blocks"][1]["detail"], "思考A思考B");
     assert_eq!(agy["effort"], "medium");
     assert_eq!(agy["turns"].as_array().unwrap().len(), 2);
     assert_eq!(agy["turns"][0]["question"], "第一问");

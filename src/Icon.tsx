@@ -40,6 +40,7 @@ const paths: Record<string, string> = {
   clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",
   chart: "M4 20h16M7 16v-5M12 16V7M17 16v-8",
   overview: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM7.5 9h9M7.5 13h9M7.5 17h5",
+  think: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z",
   subagent: "M6 4v10a4 4 0 0 0 4 4h4M6 7a2.5 2.5 0 1 0 .01 0M16 18a2.5 2.5 0 1 0 .01 0M14 9h4M16 7v4",
 };
 paths.agy =

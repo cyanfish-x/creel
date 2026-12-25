@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -305,10 +306,15 @@ export function pieces(text: string) {
 }
 function elapsed(ms: number, s: ReturnType<typeof useStrings>) {
   if (ms < 1000) return s.reply.underOneSec;
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return seconds >= 60
-    ? s.reply.durationMinSec(Math.floor(seconds / 60), seconds % 60)
-    : s.reply.durationSec(seconds);
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(s.reply.durationHour(hours));
+  if (mins > 0) parts.push(s.reply.durationMin(mins));
+  if (secs > 0 || parts.length === 0) parts.push(s.reply.durationSec(secs));
+  return parts.join(" ");
 }
 function Clock({ start, end }: { start: number; end?: number }) {
   const s = useStrings();
@@ -382,6 +388,7 @@ function resolveActivityFiles(
 }
 
 function activityIcon(kind?: string): string {
+  if (kind === "reasoning") return "think";
   if (kind && FILE_OP_KINDS.has(kind)) return "file";
   if (kind === "search" || kind === "webSearch") return "search";
   if (kind === "subAgent" || kind === "collabAgentToolCall") return "subagent";
@@ -545,6 +552,8 @@ const Operation = memo(function Operation({
       knownKind === "sleep")
   ) {
     label = s.activityKinds[knownKind];
+  } else if (knownKind === "reasoning") {
+    label = running(item) ? s.reply.reasoningActive : s.reply.reasoningDone;
   } else if (knownKind === "collabAgentToolCall") {
     const toolKey = item.toolName || item.label || "";
     label =
@@ -558,11 +567,14 @@ const Operation = memo(function Operation({
   } else if (knownKind === "execute" && item.label) {
     label = item.label;
   }
-  const statusText = subState
-    ? (s.activityStatuses[subState as ActivityStatusKey] ?? subState)
-    : item.status
-      ? (s.activityStatuses[item.status as ActivityStatusKey] ?? item.status)
-      : "";
+  const statusText =
+    knownKind === "reasoning"
+      ? ""
+      : subState
+        ? (s.activityStatuses[subState as ActivityStatusKey] ?? subState)
+        : item.status
+          ? (s.activityStatuses[item.status as ActivityStatusKey] ?? item.status)
+          : "";
   const subMetaParts = [
     item.subAgent?.typeName && item.subAgent.role ? item.subAgent.typeName : "",
     item.subAgent?.model ?? "",
@@ -587,7 +599,10 @@ const Operation = memo(function Operation({
     item.status === "declined" ||
     subState === "errored";
   return (
-    <details data-activity-id={item.id ?? fallbackKey}>
+    <details
+      className={knownKind === "reasoning" ? "reasoningOp" : undefined}
+      data-activity-id={item.id ?? fallbackKey}
+    >
       <summary className={isError ? "error" : ""}>
         <Icon name={activityIcon(item.kind)} />
         <span className="clip" title={label}>
@@ -699,7 +714,7 @@ function timeline(blocks: (string | Activity)[]) {
       if (b) groups.push(b);
       continue;
     }
-    if (b.kind === "approval") {
+    if (b.kind === "approval" || b.kind === "reasoning") {
       groups.push([b]);
       continue;
     }
@@ -784,6 +799,95 @@ const Message = memo(function Message({
     </>
   );
 });
+function isEmptyReasoning(b: string | Activity): boolean {
+  return (
+    typeof b !== "string" &&
+    b.kind === "reasoning" &&
+    !(b.detail && b.detail.trim())
+  );
+}
+
+function renderGroups(
+  groups: (string | Activity[])[],
+  keyPrefix: string,
+  live: boolean,
+  s: ReturnType<typeof useStrings>,
+  onApprove?: (approvalId: string, optionId: string) => Promise<void> | void,
+  projectPath?: string,
+  onOpenFile?: OpenFileFn,
+  onOpenDiff?: OpenDiffFn,
+) {
+  return groups.map((g, i) => {
+    if (typeof g === "string")
+      return (
+        <Message
+          key={`${keyPrefix}-${i}`}
+          text={g}
+          live={live && i === groups.length - 1}
+          projectPath={projectPath}
+          onOpenFile={onOpenFile}
+        />
+      );
+    if (g.length === 1)
+      return g[0].kind === "approval" && g[0].approval ? (
+        <ApprovalCard
+          key={g[0].id ?? `${keyPrefix}-${i}`}
+          approval={g[0].approval}
+          onApprove={onApprove}
+        />
+      ) : (
+        <Operation
+          key={`${keyPrefix}-${i}`}
+          item={g[0]}
+          fallbackKey={`${keyPrefix}-g${i}`}
+          projectPath={projectPath}
+          onOpenFile={onOpenFile}
+          onOpenDiff={onOpenDiff}
+        />
+      );
+    const count = g.filter(running).length;
+    const failed = g.filter(
+      (b) => b.status === "failed" || b.status === "declined",
+    ).length;
+    const gk = groupKind(g[0].kind);
+    return (
+      <details key={`${keyPrefix}-${i}`} className="group">
+        <summary>
+          <Icon name={activityIcon(gk)} />
+          {s.reply.groupCount(
+            g.length,
+            (
+              {
+                commandExecution: s.reply.groupNouns.commandExecution,
+                read: s.reply.groupNouns.read,
+                search: s.reply.groupNouns.search,
+                edit: s.reply.groupNouns.edit,
+              } as Record<string, string>
+            )[gk!] ??
+              g[0].label ??
+              s.reply.groupNouns.other,
+          )}
+          {count > 0 && <span>{s.reply.groupRunning(count)}</span>}
+          {failed > 0 && (
+            <span className="error">{s.reply.groupFailed(failed)}</span>
+          )}
+          <Icon name="right" />
+        </summary>
+        {g.map((item, j) => (
+          <Operation
+            key={j}
+            item={item}
+            fallbackKey={`${keyPrefix}-g${i}-${j}`}
+            projectPath={projectPath}
+            onOpenFile={onOpenFile}
+            onOpenDiff={onOpenDiff}
+          />
+        ))}
+      </details>
+    );
+  });
+}
+
 export const Reply = memo(function Reply({
   turn,
   status = "",
@@ -800,89 +904,116 @@ export const Reply = memo(function Reply({
   onOpenDiff?: OpenDiffFn;
 }) {
   const s = useStrings();
-  const groups = timeline(turn.blocks ?? [turn.reply]);
+  const isLive = !!status;
+  const processRef = useRef<HTMLDetailsElement>(null);
+  const prevLiveRef = useRef(isLive);
+  useEffect(() => {
+    if (prevLiveRef.current && !isLive && processRef.current) {
+      processRef.current.open = false;
+    }
+    prevLiveRef.current = isLive;
+  }, [isLive]);
+
+  const rawBlocks = (turn.blocks ?? [turn.reply]).filter(
+    (b) => !isEmptyReasoning(b),
+  );
+  let lastVisibleProcessIdx = -1;
+  for (let i = rawBlocks.length - 1; i >= 0; i--) {
+    const b = rawBlocks[i];
+    if (typeof b !== "string" && b.kind !== "approval") {
+      lastVisibleProcessIdx = i;
+      break;
+    }
+  }
+  const hasProcessFold = lastVisibleProcessIdx >= 0;
+  const processBlocks = hasProcessFold
+    ? rawBlocks
+        .slice(0, lastVisibleProcessIdx + 1)
+        .filter((b) => typeof b === "string" || b.kind !== "approval")
+    : [];
+  const outerApprovals = hasProcessFold
+    ? rawBlocks
+        .slice(0, lastVisibleProcessIdx + 1)
+        .filter((b): b is Activity => typeof b !== "string" && b.kind === "approval")
+    : [];
+  const tailBlocks = hasProcessFold
+    ? rawBlocks.slice(lastVisibleProcessIdx + 1)
+    : rawBlocks;
+  const processGroups = hasProcessFold ? timeline(processBlocks) : [];
+  const tailGroups = timeline(tailBlocks);
+
+  const outcomeLabel = status
+    ? (s.phases[status as ChatPhaseKey] ?? status)
+    : turn.outcome && turn.outcome !== "completed"
+      ? (s.outcomes[turn.outcome as TurnOutcomeKey] ?? turn.outcome)
+      : "";
   const replyTs = turn.ended ?? turn.started;
+  const statusContent = outcomeLabel ? (
+    <>
+      {outcomeLabel}
+      {turn.started != null && (
+        <>
+          {" "}
+          · <Clock start={turn.started} end={turn.ended} />
+        </>
+      )}
+    </>
+  ) : turn.started != null ? (
+    s.reply.tookDuration(elapsed((turn.ended ?? Date.now()) - turn.started, s))
+  ) : hasProcessFold ? (
+    s.outcomes.completed
+  ) : null;
+
   return (
     <>
       <div className="reply">
-        {groups.map((g, i) => {
-          if (typeof g === "string")
-            return (
-              <Message
-                key={i}
-                text={g}
-                live={!!status && i === groups.length - 1}
-                projectPath={projectPath}
-                onOpenFile={onOpenFile}
-              />
-            );
-          if (g.length === 1)
-            return g[0].kind === "approval" && g[0].approval ? (
-              <ApprovalCard
-                key={g[0].id ?? i}
-                approval={g[0].approval}
-                onApprove={onApprove}
-              />
-            ) : (
-              <Operation
-                key={i}
-                item={g[0]}
-                fallbackKey={`g${i}`}
-                projectPath={projectPath}
-                onOpenFile={onOpenFile}
-                onOpenDiff={onOpenDiff}
-              />
-            );
-          const count = g.filter(running).length;
-          const failed = g.filter(
-            (b) => b.status === "failed" || b.status === "declined",
-          ).length;
-          const gk = groupKind(g[0].kind);
-          return (
-            <details key={i} className="group">
-              <summary>
-                <Icon name={activityIcon(gk)} />
-                {s.reply.groupCount(
-                  g.length,
-                  (
-                    {
-                      commandExecution: s.reply.groupNouns.commandExecution,
-                      read: s.reply.groupNouns.read,
-                      search: s.reply.groupNouns.search,
-                      edit: s.reply.groupNouns.edit,
-                    } as Record<string, string>
-                  )[gk!] ??
-                    g[0].label ??
-                    s.reply.groupNouns.other,
-                )}
-                {count > 0 && <span>{s.reply.groupRunning(count)}</span>}
-                {failed > 0 && (
-                  <span className="error">{s.reply.groupFailed(failed)}</span>
-                )}
-                <Icon name="right" />
-              </summary>
-              {g.map((item, j) => (
-                <Operation
-                  key={j}
-                  item={item}
-                  fallbackKey={`g${i}-${j}`}
-                  projectPath={projectPath}
-                  onOpenFile={onOpenFile}
-                  onOpenDiff={onOpenDiff}
-                />
-              ))}
-            </details>
-          );
-        })}
+        {hasProcessFold && (
+          <details
+            ref={processRef}
+            className={"turnProcess " + (isLive ? "live" : "")}
+            open={isLive ? true : undefined}
+          >
+            <summary>
+              <span className="turnProcessLabel">{statusContent}</span>
+              <Icon name="right" />
+            </summary>
+            <div className="turnProcessBody">
+              {renderGroups(
+                processGroups,
+                "p",
+                isLive && tailGroups.length === 0,
+                s,
+                onApprove,
+                projectPath,
+                onOpenFile,
+                onOpenDiff,
+              )}
+            </div>
+          </details>
+        )}
+        {outerApprovals.map((item, i) =>
+          item.approval ? (
+            <ApprovalCard
+              key={item.id ?? `oa-${i}`}
+              approval={item.approval}
+              onApprove={onApprove}
+            />
+          ) : null,
+        )}
+        {renderGroups(
+          tailGroups,
+          "t",
+          isLive,
+          s,
+          onApprove,
+          projectPath,
+          onOpenFile,
+          onOpenDiff,
+        )}
       </div>
-      {turn.started != null && (
-        <small className={"progress " + (status ? "live" : "")}>
-          {(status
-            ? (s.phases[status as ChatPhaseKey] ?? status)
-            : turn.outcome
-              ? (s.outcomes[turn.outcome as TurnOutcomeKey] ?? turn.outcome)
-              : "")}{" "}
-          · <Clock start={turn.started} end={turn.ended} />
+      {!hasProcessFold && turn.started != null && (
+        <small className={"progress " + (isLive ? "live" : "")}>
+          {statusContent}
         </small>
       )}
       {(turn.noticeCode || turn.notice || turn.error) && (

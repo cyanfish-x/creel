@@ -2326,10 +2326,6 @@ function App({
                   />
                 </div>
                 <div className="answerBlock">
-                  <strong className="by">
-                    <Icon name={agent} />
-                    {names[agent]}
-                  </strong>
                   <Reply
                     turn={t}
                     status={i === turns.length - 1 ? status : ""}

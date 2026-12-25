@@ -159,6 +159,30 @@ pub(super) fn subagent_stream_event(
     }
 }
 
+fn join_non_empty_strings(v: &Value) -> String {
+    v.as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        })
+        .unwrap_or_default()
+}
+
+fn reasoning_text(item: &Value) -> String {
+    let summary = join_non_empty_strings(&item["summary"]);
+    if !summary.is_empty() {
+        return summary;
+    }
+    let content = join_non_empty_strings(&item["content"]);
+    if !content.is_empty() {
+        return content;
+    }
+    item["text"].as_str().unwrap_or_default().to_owned()
+}
+
 fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
     let start = method == "item/started";
     let kind = item["type"].as_str()?;
@@ -183,7 +207,23 @@ fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
             return Some(json!({"messageId": item["id"], "snapshot": item["text"].as_str()?}))
         }
         "reasoning" => {
-            return Some(json!({"phase": if start { "thinking" } else { "generating" }}))
+            let id = item["id"].as_str().filter(|s| !s.is_empty());
+            let Some(id) = id else {
+                return Some(json!({"phase": if start { "thinking" } else { "generating" }}));
+            };
+            let text = reasoning_text(item);
+            let mut a = json!({
+                "id": id,
+                "kind": "reasoning",
+                "status": if start { "in_progress" } else { "completed" },
+            });
+            if !text.is_empty() {
+                a["detail"] = json!(text);
+            }
+            if !duration.is_null() {
+                a["duration"] = duration;
+            }
+            return Some(json!({"activity": a}));
         }
         "commandExecution" => {
             if item["source"].as_str() == Some("unifiedExecStartup") {
@@ -504,7 +544,40 @@ pub(super) fn parse_activity(msg: &Value) -> Option<Value> {
             "phase": if p["willRetry"] == true { "retrying" } else { "error" },
             "notice": p["error"]["message"]
         })),
-        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+        "item/reasoning/summaryPartAdded" => {
+            if p["summaryIndex"].as_i64().unwrap_or(0) > 0 {
+                if let Some(id) = p["itemId"].as_str().filter(|s| !s.is_empty()) {
+                    return Some(json!({
+                        "activity": {
+                            "id": id,
+                            "kind": "reasoning",
+                            "status": "in_progress",
+                            "append": "\n\n"
+                        }
+                    }));
+                }
+            }
+            Some(json!({"phase": "thinking"}))
+        }
+        "item/reasoning/summaryTextDelta" => {
+            if let (Some(id), Some(delta)) = (
+                p["itemId"].as_str().filter(|s| !s.is_empty()),
+                p["delta"].as_str().filter(|s| !s.is_empty()),
+            ) {
+                Some(json!({
+                    "activity": {
+                        "id": id,
+                        "kind": "reasoning",
+                        "status": "in_progress",
+                        "append": delta
+                    }
+                }))
+            } else {
+                Some(json!({"phase": "thinking"}))
+            }
+        }
+        "item/reasoning/textDelta" => {
+            // 避免与 summaryTextDelta 混拼进同一 detail；仅维持 thinking 状态，完成帧按 summary 优先 / content 兜底覆盖。
             Some(json!({"phase": "thinking"}))
         }
         "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {

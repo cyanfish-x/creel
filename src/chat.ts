@@ -432,7 +432,7 @@ export function receive(
     else if (prev.start != null && next.duration == null)
       next.duration = now - prev.start;
     blocks[i < 0 ? blocks.length : i] = next;
-    phase = "generating";
+    phase = next.kind === "reasoning" && running(next) ? "thinking" : "generating";
   } else if (event.boundary) {
     if (typeof blocks.at(-1) === "string" && blocks.at(-1)) blocks.push("");
     phase = "generating";
@@ -458,17 +458,30 @@ export function receive(
   if (event.notice && event.phase !== "retrying")
     notice = event.notice;
   if (
-    phase === "generating" &&
+    (phase === "generating" || phase === "thinking") &&
     blocks.some(
       (b) => typeof b !== "string" && b.kind === "approval" && running(b),
     )
   )
     phase = "waiting_approval";
   else if (
-    phase === "generating" &&
-    blocks.some((b) => typeof b !== "string" && running(b))
+    (phase === "generating" || phase === "thinking") &&
+    blocks.some(
+      (b) =>
+        typeof b !== "string" &&
+        b.kind !== "approval" &&
+        b.kind !== "reasoning" &&
+        running(b),
+    )
   )
     phase = "running";
+  else if (
+    phase === "generating" &&
+    blocks.some(
+      (b) => typeof b !== "string" && b.kind === "reasoning" && running(b),
+    )
+  )
+    phase = "thinking";
   const status = event.finished
     ? ""
     : chat.status === "stopping"

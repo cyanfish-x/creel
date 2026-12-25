@@ -1649,6 +1649,52 @@ button:focus-visible {
   align-items: center;
   margin-top: 8px;
 }
+.turnProcess {
+  margin: 0 0 8px;
+}
+.turnProcess > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  padding: 2px 0;
+}
+.turnProcess > summary::-webkit-details-marker {
+  display: none;
+}
+.turnProcess > summary:hover {
+  color: var(--ink);
+}
+.turnProcess > summary svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s ease;
+}
+.turnProcess[open] > summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.turnProcess.live > summary {
+  gap: 6px;
+}
+.turnProcessBody {
+  margin: 4px 0 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.reasoningOp > pre {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  background: transparent;
+  border: 0;
+  padding: 4px 0 6px 22px;
+}
 .replyActions {
   display: flex;
   align-items: center;

@@ -351,7 +351,25 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                         }
                     }
                 }
-                "reasoning" => {}
+                "reasoning" => {
+                    if let Some(act) = activity(&json!({"method":"item/completed","params":{"item":item}})) {
+                        if let Some(a) = act.get("activity") {
+                            let has_detail = a["detail"].as_str().is_some_and(|s| !s.is_empty());
+                            if has_detail {
+                                if let Some(id) = a["id"].as_str() {
+                                    if let Some(existing) = blocks
+                                        .iter_mut()
+                                        .find(|b| b.is_object() && b["id"].as_str() == Some(id))
+                                    {
+                                        merge_activity_object(existing, a);
+                                        continue;
+                                    }
+                                }
+                                blocks.push(a.clone());
+                            }
+                        }
+                    }
+                }
                 _ => {
                     if let Some(act) = activity(&json!({"method":"item/completed","params":{"item":item}})) {
                         if let Some(a) = act.get("activity") {
@@ -481,6 +499,8 @@ pub(super) struct AgyReplay {
     current_question: String,
     current_blocks: Vec<Value>,
     current_has_output: bool,
+    thought_seq: u64,
+    thought_open: Option<String>,
 }
 
 impl AgyReplay {
@@ -490,10 +510,25 @@ impl AgyReplay {
             current_question: String::new(),
             current_blocks: Vec::new(),
             current_has_output: false,
+            thought_seq: 0,
+            thought_open: None,
+        }
+    }
+
+    fn close_thought(&mut self) {
+        if let Some(tid) = self.thought_open.take() {
+            if let Some(existing) = self
+                .current_blocks
+                .iter_mut()
+                .find(|b| b.is_object() && b["id"].as_str() == Some(tid.as_str()))
+            {
+                existing["status"] = json!("completed");
+            }
         }
     }
 
     fn flush(&mut self) {
+        self.close_thought();
         if self.current_question.is_empty() && self.current_blocks.is_empty() {
             return;
         }
@@ -533,7 +568,37 @@ impl AgyReplay {
                     self.current_question.push_str(&text);
                 }
             }
+            "agent_thought_chunk" => {
+                let text = text_from_content(&update["content"]);
+                if text.is_empty() {
+                    return;
+                }
+                self.current_has_output = true;
+                let tid = self
+                    .thought_open
+                    .get_or_insert_with(|| {
+                        self.thought_seq += 1;
+                        format!("thought:{}", self.thought_seq)
+                    })
+                    .clone();
+                if let Some(existing) = self
+                    .current_blocks
+                    .iter_mut()
+                    .find(|b| b.is_object() && b["id"].as_str() == Some(tid.as_str()))
+                {
+                    let prev = existing["detail"].as_str().unwrap_or_default();
+                    existing["detail"] = json!(format!("{prev}{text}"));
+                } else {
+                    self.current_blocks.push(json!({
+                        "id": tid,
+                        "kind": "reasoning",
+                        "status": "in_progress",
+                        "detail": text,
+                    }));
+                }
+            }
             "agent_message_chunk" => {
+                self.close_thought();
                 let text = text_from_content(&update["content"]);
                 if text.is_empty() {
                     return;
@@ -546,6 +611,7 @@ impl AgyReplay {
                 }
             }
             "tool_call" | "tool_call_update" => {
+                self.close_thought();
                 if let Some(act) = activity(&json!({"method":"session/update","params":{"update":update}})) {
                     if let Some(item) = act.get("activity") {
                         self.current_has_output = true;

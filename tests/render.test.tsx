@@ -470,11 +470,57 @@ test("Reply 操作栏独立成行并展示完成时间（回退开始时间与�
   const actionsIdx = html.indexOf('class="replyActions"');
   expect(progressIdx).toBeGreaterThan(-1);
   expect(actionsIdx).toBeGreaterThan(progressIdx);
+  expect(html).toContain("用时 10 秒");
   expect(html).toContain("</small><div class=\"replyActions\">");
   expect(html).toContain('class="copy"');
   expect(html).toContain('class="replyTime"');
   expect(html).toContain("10月10日 18:07");
   expect(html).toContain(`dateTime="${new Date(sameYearTs).toISOString()}"`);
+
+  const processHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        turn={{
+          question: "hi",
+          reply: "最终结论",
+          notice: "",
+          outcome: "completed",
+          started: 0,
+          ended: 3_723_000,
+          blocks: [
+            { id: "r1", kind: "reasoning", status: "completed", detail: "先排查配置" },
+            { id: "c1", kind: "commandExecution", status: "completed", command: "echo ok" },
+            "最终结论",
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  const foldIdx = processHtml.indexOf("turnProcess");
+  const finalIdx = processHtml.indexOf("最终结论");
+  expect(foldIdx).toBeGreaterThan(-1);
+  expect(finalIdx).toBeGreaterThan(foldIdx);
+  expect(processHtml).toContain("用时 1 小时 2 分 3 秒");
+  expect(processHtml).toContain("先排查配置");
+  expect(processHtml).not.toContain('class="progress ');
+
+  const hourOnlyHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        turn={{
+          question: "hi",
+          reply: "完成",
+          notice: "",
+          outcome: "completed",
+          started: 0,
+          ended: 3_600_000,
+          blocks: [{ id: "r-empty", kind: "reasoning", status: "completed" }, "完成"],
+        }}
+      />
+    </I18nProvider>,
+  );
+  expect(hourOnlyHtml).not.toContain("turnProcess");
+  expect(hourOnlyHtml).toContain("用时 1 小时");
 
   const userHtml = renderToStaticMarkup(
     <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
