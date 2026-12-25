@@ -1,6 +1,6 @@
 // 与 prototype/index.html 共用图形路径。
 
-const paths: Record<string, string> = {
+export const ICON_PATHS: Record<string, string> = {
   git: "M6 3v12m0 0a3 3 0 1 0 .01 0M18 3a3 3 0 1 0 .01 0M18 9q0 9-9 9",
   minus: "M5 12h14",
   refresh: "M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6M4 13a8 8 0 0 0 14 4l3-3m0 6v-6h-6",
@@ -16,6 +16,16 @@ const paths: Record<string, string> = {
   up: "M12 20V4m-7 7 7-7 7 7",
   screen: "M2 4h20v13H2zM12 17v4m-5 0h10",
   file: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6",
+  skill: "M12 3 4 7.5v9L12 21l8-4.5v-9L12 3ZM4 7.5 12 12l8-4.5M12 12v9",
+  command: "M15 4 9 20M5 7h4m6 10h4",
+  goal: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z",
+  compact: "M4 8h16M4 16h16M9 4l3 3 3-3M9 20l3-3 3 3",
+  schedule: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 9v4l2.5 2M9 2h6",
+  browser: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c2.5 2.7 4 5.8 4 9s-1.5 6.3-4 9c-2.5-2.7-4-5.8-4-9s1.5-6.3 4-9Z",
+  plan: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2",
+  review: "M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15ZM16 16l5 5M8 10.5l1.8 1.8L13.5 8.5",
+  learn: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20",
+  spark: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8L19 17Z",
   diff: "M12 4v16M5 9h4M7 7v4M15 15h4M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1Z",
   term: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
   check: "M4 12l5 5L20 6",
@@ -44,10 +54,10 @@ const paths: Record<string, string> = {
   think: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z",
   subagent: "M6 4v10a4 4 0 0 0 4 4h4M6 7a2.5 2.5 0 1 0 .01 0M16 18a2.5 2.5 0 1 0 .01 0M14 9h4M16 7v4",
 };
-paths.agy =
+ICON_PATHS.agy =
   "M12 0C13.5 8 16 10.5 24 12 16 13.5 13.5 16 12 24 10.5 16 8 13.5 0 12 8 10.5 10.5 8 12 0";
-paths.moon = "M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z";
-paths.sun =
+ICON_PATHS.moon = "M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z";
+ICON_PATHS.sun =
   "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4";
 export function Icon({ name }: { name: string }) {
   return (
@@ -70,7 +80,7 @@ export function Icon({ name }: { name: string }) {
         ))
       ) : name === "panelOpen" ? (
         <>
-          <path d={paths.panel} />
+          <path d={ICON_PATHS.panel} />
           <path
             d="M4 4h5v16H4q-2 0-2-2V6q0-2 2-2Z"
             fill="currentColor"
@@ -79,7 +89,7 @@ export function Icon({ name }: { name: string }) {
         </>
       ) : (
         <path
-          d={paths[name]}
+          d={ICON_PATHS[name] ?? ICON_PATHS.command}
           {...(name === "agy" ? { fill: "#4775ee", stroke: "none" } : {})}
         />
       )}

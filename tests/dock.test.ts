@@ -145,5 +145,19 @@ describe("dock tab registry & scope isolation", () => {
     );
     expect(extTab?.kind === "file" ? extTab.payload.jumpTo?.line : undefined).toBe(12);
     expect(state.recentFiles[1]).toEqual(["src/style.css"]);
+
+    // Windows 盘符大小写 / 斜杠方向不同时应去重到同一外部标签
+    const deduped = openFileTab(
+      state,
+      ctxA,
+      "c:\\other\\verify.mjs",
+      24,
+      true,
+    );
+    const extTabs = visibleTabs(deduped, ctxA).filter(
+      (t) => t.kind === "file" && t.payload.external,
+    );
+    expect(extTabs.length).toBe(1);
+    expect(extTabs[0].kind === "file" ? extTabs[0].payload.jumpTo?.line : undefined).toBe(24);
   });
 });

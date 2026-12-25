@@ -79,6 +79,53 @@
   white-space: nowrap;
 }
 
+/* 行内 Skill / 内置命令胶囊（跟随主题色推导，默认无边框） */
+.skillPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 1.48em;
+  padding: 0 4px;
+  margin: 0 1px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.96em;
+  font-weight: 500;
+  line-height: 1.2;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background var(--transition-duration) ease;
+}
+
+.skillPill:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.skillPill.isCommand {
+  cursor: default;
+}
+
+.skillPill.isCommand:hover {
+  background: transparent;
+}
+
+.skillPill svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  opacity: 0.92;
+}
+
+.skillPillText {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* AI 回复中的可点击文件链接与行内代码路径 */
 .fileRefLink {
   display: inline;

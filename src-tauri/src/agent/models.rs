@@ -103,6 +103,8 @@ pub(super) fn extract_codex_skills(result: &Value) -> Vec<Value> {
             let mut item = json!({
                 "name": name,
                 "description": description,
+                "kind": "skill",
+                "source": "protocol",
             });
             if let Some(display_name) = iface["displayName"].as_str().filter(|s| !s.is_empty()) {
                 item["displayName"] = json!(display_name);
@@ -230,6 +232,32 @@ pub(super) fn apply_cached_model(catalog: &Value, requested: Option<&str>) -> Op
     Some(out)
 }
 
+pub(super) fn is_markdown_skill_path(raw: &str) -> bool {
+    let p = Path::new(raw);
+    p.is_absolute()
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+}
+
+/// 仅将 catalog 中声明为 skill 且指向绝对 `.md` 文件的路径登记进外部只读白名单。
+pub(super) fn register_catalog_skill_paths(catalog: &Value) {
+    let Some(commands) = catalog["commands"].as_array() else {
+        return;
+    };
+    for cmd in commands {
+        if cmd["kind"].as_str() == Some("command") {
+            continue;
+        }
+        let Some(path) = cmd["path"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if is_markdown_skill_path(path) {
+            crate::fs::allow_external_file(path);
+        }
+    }
+}
+
 pub(super) fn is_valid_catalog(catalog: &Value) -> bool {
     catalog["models"]
         .as_array()
@@ -352,6 +380,11 @@ pub(super) async fn query_catalog(
             }
         }
 
+        let enriched_commands = skills::enrich_agy_commands(
+            commands.unwrap_or_default(),
+            &skills::discover_agy_skills(cwd),
+        );
+
         Ok(json!({
             "models": models,
             "model": out_model,
@@ -359,7 +392,7 @@ pub(super) async fn query_catalog(
             "effort": out_effort,
             "modes": approval::agy_modes(),
             "mode": "ask",
-            "commands": commands.unwrap_or_default()
+            "commands": enriched_commands
         }))
     } else {
         write(&mut input, json!({"method":"initialized"})).await?;
@@ -479,9 +512,13 @@ fn with_stale(mut catalog: Value, stale: bool) -> Value {
 }
 
 fn is_entry_stale(agent: &str, entry: &CacheEntry, now: i64) -> bool {
+    let missing_command_kind = entry.catalog["commands"]
+        .as_array()
+        .is_some_and(|cmds| cmds.iter().any(|c| c.get("kind").is_none()));
     entry.from_disk
         || now.saturating_sub(entry.fetched_at) >= FRESH_TTL_MS
         || !entry.catalog["commands"].is_array()
+        || missing_command_kind
         || (agent == "agy" && !is_agy_fully_probed(&entry.catalog))
 }
 
@@ -504,6 +541,7 @@ impl ModelCache {
         if let Some(entry) = state.entries.get(&project_key(agent, cwd_key)) {
             if is_valid_catalog(&entry.catalog) {
                 if let Some(selected) = apply_cached_model(&entry.catalog, model) {
+                    register_catalog_skill_paths(&selected);
                     return Some(with_stale(selected, is_entry_stale(agent, entry, now)));
                 }
             }
@@ -526,6 +564,7 @@ impl ModelCache {
         if !is_valid_catalog(catalog) {
             return;
         }
+        register_catalog_skill_paths(catalog);
         let clean = with_stale(catalog.clone(), false);
         let entry = CacheEntry {
             catalog: clean,

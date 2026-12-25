@@ -147,7 +147,12 @@ import {
   type TimeFilter,
 } from "./sidebar";
 
-import { extractSelectedSkills } from "./slashCommand";
+import {
+  commandIconName,
+  extractSelectedSkills,
+  isSkillCommand,
+  splitSlashCommands,
+} from "./slashCommand";
 const names = { codex: "Codex", agy: "Antigravity" };
 const agents = Object.keys(names) as Agent[];
 const projectName = (p: Project, noProjectLabel = "No project") =>
@@ -522,6 +527,7 @@ function App({
   const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
+  const autoOpenedGitRef = useRef<Set<number>>(new Set());
   const [gitSync, setGitSync] = useState(0);
   const [dockState, setDockState] = useState(() =>
     initialDockState(initial.id),
@@ -1045,7 +1051,20 @@ function App({
     const load = () => {
       git<Status>(project.id, "status")
         .then((data) => {
-          if (alive) setGitStatus((prev) => ({ ...prev, [project.id]: data }));
+          if (!alive) return;
+          setGitStatus((prev) => ({ ...prev, [project.id]: data }));
+          // 契约：项目检测到 Git 仓库时自动创建一次 Git 标签；无 Git 项目或无项目会话不自动创建。
+          if (!autoOpenedGitRef.current.has(project.id)) {
+            autoOpenedGitRef.current.add(project.id);
+            setDockState((prev) => {
+              const hasGitTab = prev.tabs.some(
+                (t) => t.kind === "git" && t.scopeKey === String(project.id),
+              );
+              return hasGitTab
+                ? prev
+                : openGitTab(prev, { projectId: project.id, chatId: active });
+            });
+          }
         })
         .catch(() => {
           if (alive) setGitStatus((prev) => ({ ...prev, [project.id]: null }));
@@ -2892,28 +2911,71 @@ function App({
                     )}
                     {t.question && (
                       <div className="questionText">
-                        {noProj
-                          ? t.question
-                          : splitMentions(t.question, project.path).map((part, idx) => {
-                              if (typeof part === "string") return part;
-                              const label = part.ref.line
-                                ? `${baseName(part.ref.path)}:${part.ref.line}`
-                                : baseName(part.ref.path);
+                        {(noProj
+                          ? [t.question]
+                          : splitMentions(t.question, project.path)
+                        ).map((part, idx) => {
+                          if (typeof part !== "string") {
+                            const label = part.ref.line
+                              ? `${baseName(part.ref.path)}:${part.ref.line}`
+                              : baseName(part.ref.path);
+                            return (
+                              <button
+                                key={`m-${idx}`}
+                                type="button"
+                                className="mentionPill"
+                                title={strings.markdown.clickToPreview(
+                                  `${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`,
+                                )}
+                                onClick={() =>
+                                  openFilePreview(part.ref.path, part.ref.line)
+                                }
+                              >
+                                <Icon name="file" />
+                                <span className="mentionPillText">{label}</span>
+                              </button>
+                            );
+                          }
+                          return splitSlashCommands(part, catalog?.commands).map(
+                            (sp, sidx) => {
+                              if (typeof sp === "string") return sp;
+                              const cmd = sp.command;
+                              const iconName = commandIconName(cmd);
+                              const label = cmd.displayName || cmd.name;
+                              const canPreview =
+                                isSkillCommand(cmd) && Boolean(cmd.path);
+                              if (canPreview && cmd.path) {
+                                const targetPath = cmd.path;
+                                return (
+                                  <button
+                                    key={`s-${idx}-${sidx}`}
+                                    type="button"
+                                    className="skillPill"
+                                    title={strings.markdown.clickToPreview(
+                                      targetPath,
+                                    )}
+                                    onClick={() => openFilePreview(targetPath)}
+                                  >
+                                    <Icon name={iconName} />
+                                    <span className="skillPillText">
+                                      {label}
+                                    </span>
+                                  </button>
+                                );
+                              }
                               return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  className="mentionPill"
-                                  title={strings.markdown.clickToPreview(`${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`)}
-                                  onClick={() =>
-                                    openFilePreview(part.ref.path, part.ref.line)
-                                  }
+                                <span
+                                  key={`s-${idx}-${sidx}`}
+                                  className="skillPill isCommand"
+                                  title={cmd.description || `/${cmd.name}`}
                                 >
-                                  <Icon name="file" />
-                                  <span className="mentionPillText">{label}</span>
-                                </button>
+                                  <Icon name={iconName} />
+                                  <span className="skillPillText">{label}</span>
+                                </span>
                               );
-                            })}
+                            },
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -3309,11 +3371,12 @@ function App({
           </footer>
         </div>
       </main>
-      {native && !noProj && (
+      {native && (
         <DockPanel
           state={dockState}
           setState={setDockState}
           ctx={{ projectId: project.id, chatId: active }}
+          noProject={noProj}
           projectLabel={projectName(project, strings.main.noProject)}
           chatTitle={title}
           maximized={dock && dockMax}

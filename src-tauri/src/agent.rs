@@ -274,6 +274,7 @@ pub mod env;
 mod history;
 mod history_cache;
 mod models;
+mod skills;
 pub mod usage;
 use activity::{parse_activity as activity, subagent_stream_event};
 use approval::deny;

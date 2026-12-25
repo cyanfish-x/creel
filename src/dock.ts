@@ -1,4 +1,5 @@
 import { baseName } from "./fs";
+import { normalizeAbsoluteFilePath } from "./fileRef";
 
 export type TabScope = "chat" | "project" | "global";
 export type TabKind = "git" | "file" | "diff";
@@ -171,8 +172,11 @@ export function openFileTab(
   external?: boolean,
 ): DockState {
   const slashed = rawPath.replace(/\\/g, "/");
-  const path = external ? slashed : slashed.replace(/^\/+/, "");
+  const path = external
+    ? (normalizeAbsoluteFilePath(rawPath) ?? slashed)
+    : slashed.replace(/^\/+/, "");
   if (!path) return state;
+  const dedupKey = external ? path.toLowerCase() : path;
   const validLine =
     line != null && Number.isInteger(line) && line > 0 ? line : undefined;
   const sKey = scopeKeyFor("chat", ctx);
@@ -181,7 +185,9 @@ export function openFileTab(
       t.kind === "file" &&
       t.scopeKey === sKey &&
       t.payload.projectId === ctx.projectId &&
-      t.payload.path === path &&
+      (Boolean(t.payload.external)
+        ? (normalizeAbsoluteFilePath(t.payload.path) ?? t.payload.path.replace(/\\/g, "/")).toLowerCase()
+        : t.payload.path) === dedupKey &&
       Boolean(t.payload.external) === Boolean(external),
   );
   const id = existing?.id ?? `file:${ctx.projectId}:${ctx.chatId}:${external ? "ext:" : ""}${path}`;

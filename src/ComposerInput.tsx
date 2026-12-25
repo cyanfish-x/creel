@@ -30,7 +30,7 @@ import {
 } from "@codemirror/commands";
 import { formatError } from "./errors";
 import { useI18n } from "./i18n";
-import { Icon } from "./Icon";
+import { Icon, ICON_PATHS } from "./Icon";
 import { baseName, searchFiles } from "./fs";
 import {
   findActiveMention,
@@ -41,8 +41,11 @@ import {
   type FileRef,
 } from "./fileRef";
 import {
+  commandIconName,
   filterSlashCommands,
   findActiveSlash,
+  isSkillCommand,
+  splitSlashCommands,
   type ActiveSlash,
   type SlashCommand,
 } from "./slashCommand";
@@ -71,8 +74,20 @@ type Props = {
 
 const refreshMentionDecos = StateEffect.define<null>();
 
-const FILE_ICON_PATH =
-  "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6";
+function createIconSvg(name: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICON_PATHS[name] ?? ICON_PATHS.command);
+  svg.appendChild(path);
+  return svg;
+}
 
 class MentionPillWidget extends WidgetType {
   constructor(
@@ -100,17 +115,7 @@ class MentionPillWidget extends WidgetType {
     btn.setAttribute("contenteditable", "false");
     btn.title = this.tooltip;
 
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.9");
-    svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-linejoin", "round");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", FILE_ICON_PATH);
-    svg.appendChild(path);
+    const svg = createIconSvg("file");
 
     const label = document.createElement("span");
     label.className = "mentionPillText";
@@ -138,48 +143,153 @@ class MentionPillWidget extends WidgetType {
   }
 }
 
-function buildMentionDecorations(
+class SlashPillWidget extends WidgetType {
+  constructor(
+    readonly raw: string,
+    readonly cmd: SlashCommand,
+    readonly iconName: string,
+    readonly tooltip: string,
+    readonly onOpen: (path: string) => void,
+  ) {
+    super();
+  }
+
+  eq(other: SlashPillWidget) {
+    return (
+      this.raw === other.raw &&
+      this.cmd.name === other.cmd.name &&
+      this.cmd.path === other.cmd.path &&
+      this.cmd.displayName === other.cmd.displayName &&
+      this.iconName === other.iconName &&
+      this.tooltip === other.tooltip
+    );
+  }
+
+  toDOM() {
+    const canPreview = isSkillCommand(this.cmd) && Boolean(this.cmd.path);
+    const el = canPreview
+      ? document.createElement("button")
+      : document.createElement("span");
+    if (el instanceof HTMLButtonElement) {
+      el.type = "button";
+    }
+    el.className = canPreview ? "skillPill" : "skillPill isCommand";
+    el.setAttribute("contenteditable", "false");
+    if (this.tooltip) {
+      el.title = this.tooltip;
+    }
+
+    const svg = createIconSvg(this.iconName);
+    const label = document.createElement("span");
+    label.className = "skillPillText";
+    label.textContent = this.cmd.displayName || this.cmd.name;
+
+    el.appendChild(svg);
+    el.appendChild(label);
+
+    if (canPreview && this.cmd.path) {
+      const targetPath = this.cmd.path;
+      el.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onOpen(targetPath);
+      });
+    }
+
+    return el;
+  }
+
+  ignoreEvent(event: Event) {
+    if (!isSkillCommand(this.cmd) || !this.cmd.path) return false;
+    return event.type === "click" || event.type === "mousedown";
+  }
+}
+
+function buildComposerDecorations(
   view: EditorView,
   projectPath: string,
+  disableMentions: boolean,
+  commands: SlashCommand[],
   formatTooltip: (path: string) => string,
   onOpen: (path: string, line?: number) => void,
 ): DecorationSet {
   const text = view.state.doc.toString();
-  if (!text.includes("@")) return Decoration.none;
+  const hasMention = !disableMentions && text.includes("@");
+  const hasSlash = commands.length > 0 && text.includes("/");
+  if (!hasMention && !hasSlash) return Decoration.none;
 
   const sel = view.state.selection.main;
   const isEditingToken = (from: number, to: number) =>
     view.hasFocus && sel.empty && sel.head > from && sel.head <= to;
 
-  const parts = splitMentions(text, projectPath);
   const builder = new RangeSetBuilder<Decoration>();
+  const mentionParts = hasMention ? splitMentions(text, projectPath) : [text];
   let pos = 0;
 
-  for (const part of parts) {
-    if (typeof part === "string") {
+  for (const part of mentionParts) {
+    if (typeof part !== "string") {
+      const from = pos;
+      const to = pos + part.raw.length;
+      pos = to;
+      // 光标正停在 @token 内时保持原文可编辑，离开或选中补全后再折叠成胶囊
+      if (isEditingToken(from, to)) continue;
+      builder.add(
+        from,
+        to,
+        Decoration.replace({
+          widget: new MentionPillWidget(
+            part.raw,
+            part.ref,
+            formatTooltip(
+              `${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`,
+            ),
+            onOpen,
+          ),
+          inclusive: false,
+        }),
+      );
+      continue;
+    }
+
+    if (!hasSlash || !part.includes("/")) {
       pos += part.length;
       continue;
     }
-    const from = pos;
-    const to = pos + part.raw.length;
-    pos = to;
-    // 光标正停在 @token 内时保持原文可编辑，离开或选中补全后再折叠成胶囊
-    if (isEditingToken(from, to)) continue;
-    builder.add(
-      from,
-      to,
-      Decoration.replace({
-        widget: new MentionPillWidget(
-          part.raw,
-          part.ref,
-          formatTooltip(
-            `${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`,
+
+    // 仅对非 @mention 的纯文本片段扫描 /command 与 /skill，确保 RangeSetBuilder 严格递增且不重叠
+    for (const sp of splitSlashCommands(part, commands)) {
+      if (typeof sp === "string") {
+        pos += sp.length;
+        continue;
+      }
+      const from = pos;
+      const to = pos + sp.raw.length;
+      pos = to;
+      if (isEditingToken(from, to)) continue;
+      const cmd = sp.command;
+      const tip =
+        isSkillCommand(cmd) && cmd.path
+          ? formatTooltip(cmd.path)
+          : cmd.description || `/${cmd.name}`;
+      builder.add(
+        from,
+        to,
+        Decoration.replace({
+          widget: new SlashPillWidget(
+            sp.raw,
+            cmd,
+            commandIconName(cmd),
+            tip,
+            (p) => onOpen(p),
           ),
-          onOpen,
-        ),
-        inclusive: false,
-      }),
-    );
+          inclusive: false,
+        }),
+      );
+    }
   }
   return builder.finish();
 }
@@ -229,6 +339,8 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     projectPathRef.current = projectPath;
     const disableMentionsRef = useRef(disableMentions);
     disableMentionsRef.current = disableMentions;
+    const commandsRef = useRef(commands);
+    commandsRef.current = commands;
 
     const mentionRef = useRef<ActiveMention | null>(null);
     mentionRef.current = mention;
@@ -276,6 +388,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       view.dispatch({
         changes: { from: cur.from, to: cur.to, insert },
         selection: { anchor: nextPos },
+        effects: refreshMentionDecos.of(null),
       });
       setSlash(null);
       setActiveIdx(0);
@@ -322,14 +435,14 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
         class {
           decorations: DecorationSet;
           constructor(view: EditorView) {
-            this.decorations = disableMentionsRef.current
-              ? Decoration.none
-              : buildMentionDecorations(
-                  view,
-                  projectPathRef.current,
-                  (p) => stringsRef.current.markdown.clickToPreview(p),
-                  (p, l) => onOpenFileRef.current(p, l),
-                );
+            this.decorations = buildComposerDecorations(
+              view,
+              projectPathRef.current,
+              disableMentionsRef.current,
+              commandsRef.current,
+              (p) => stringsRef.current.markdown.clickToPreview(p),
+              (p, l) => onOpenFileRef.current(p, l),
+            );
           }
           update(update: ViewUpdate) {
             if (
@@ -340,14 +453,14 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                 tr.effects.some((e) => e.is(refreshMentionDecos)),
               )
             ) {
-              this.decorations = disableMentionsRef.current
-                ? Decoration.none
-                : buildMentionDecorations(
-                    update.view,
-                    projectPathRef.current,
-                    (p) => stringsRef.current.markdown.clickToPreview(p),
-                    (p, l) => onOpenFileRef.current(p, l),
-                  );
+              this.decorations = buildComposerDecorations(
+                update.view,
+                projectPathRef.current,
+                disableMentionsRef.current,
+                commandsRef.current,
+                (p) => stringsRef.current.markdown.clickToPreview(p),
+                (p, l) => onOpenFileRef.current(p, l),
+              );
             }
           }
         },
@@ -572,13 +685,13 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       setSlash(null);
     }, [value]);
 
-    // 项目路径、禁用态或语言变化时重绘 pill（更新 tooltip）
+    // 项目路径、禁用态、命令清单或语言变化时重绘胶囊（更新图标与 tooltip）
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
       if (disableMentions) setMention(null);
       view.dispatch({ effects: refreshMentionDecos.of(null) });
-    }, [projectPath, disableMentions, locale]);
+    }, [projectPath, disableMentions, commands, locale]);
 
     // 切换 Agent 等场景下同步 placeholder 与 aria-label
     useEffect(() => {
@@ -684,8 +797,9 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                       onMouseEnter={() => setActiveIdx(i)}
                       onClick={() => pickCommand(cmd)}
                     >
+                      <Icon name={commandIconName(cmd)} />
                       <span className="mentionName">
-                        /{highlightText(title, slash.query).map((p, idx) =>
+                        {highlightText(title, slash.query).map((p, idx) =>
                           typeof p === "string" ? (
                             p
                           ) : (

@@ -26,6 +26,7 @@ type Props = {
   state: DockState;
   setState: React.Dispatch<React.SetStateAction<DockState>>;
   ctx: DockContext;
+  noProject?: boolean;
   projectLabel: string;
   chatTitle: string;
   maximized: boolean;
@@ -45,6 +46,7 @@ export function DockPanel({
   state,
   setState,
   ctx,
+  noProject = false,
   projectLabel,
   chatTitle,
   maximized,
@@ -251,7 +253,9 @@ export function DockPanel({
         {currentId === null && (
           <div className="dockLauncher">
             <p className="dockLauncherTitle">{s.dock.openTabTitle}</p>
-            {TAB_REGISTRY.map((entry) => {
+            {TAB_REGISTRY.filter(
+              (entry) => !noProject || (entry.kind !== "git" && entry.kind !== "file"),
+            ).map((entry) => {
               const meta = s.dock.tabs[entry.kind];
               return (
                 <button
@@ -272,13 +276,15 @@ export function DockPanel({
         )}
       </div>
 
-      <OpenFileDialog
-        open={openFileOpen}
-        projectId={ctx.projectId}
-        recentFiles={recentFiles}
-        onPick={handleOpenFile}
-        onClose={() => setOpenFileOpen(false)}
-      />
+      {!noProject && (
+        <OpenFileDialog
+          open={openFileOpen}
+          projectId={ctx.projectId}
+          recentFiles={recentFiles}
+          onPick={handleOpenFile}
+          onClose={() => setOpenFileOpen(false)}
+        />
+      )}
     </div>
   );
 }

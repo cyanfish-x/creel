@@ -1015,6 +1015,14 @@ fn codex_and_agy_commands_parse_and_build_user_input() {
     assert_eq!(codex_cmds[0]["displayName"], "API 设计审查");
     assert_eq!(codex_cmds[0]["description"], "short");
     assert_eq!(codex_cmds[0]["path"], "D:\\skills\\api-review\\SKILL.md");
+    assert_eq!(codex_cmds[0]["kind"], "skill");
+    assert_eq!(codex_cmds[0]["source"], "protocol");
+
+    // 纯解析函数不受白名单约束，只有显式校验函数控制允许的外部路径类型。
+    assert!(models::is_markdown_skill_path("D:\\skills\\api-review\\SKILL.md"));
+    assert!(models::is_markdown_skill_path("D:\\skills\\api-review\\skill.MD"));
+    assert!(!models::is_markdown_skill_path("D:\\skills\\api-review\\config.json"));
+    assert!(!models::is_markdown_skill_path("relative\\SKILL.md"));
 
     // Codex 发送携带原生 SkillUserInput；Agy 仅发纯文本。
     let choice = json!({
@@ -1733,4 +1741,98 @@ async fn codex_subagent_stream_routes_without_completing_parent_turn() {
     assert_eq!(failed_ev["activity"]["status"], "failed");
     assert_eq!(failed_ev["activity"]["subAgent"]["state"], "errored");
     assert!(failed_ev["activity"]["subAgent"].get("lastMessage").is_none());
+}
+
+#[test]
+fn agy_skill_discovery_and_enrichment_respects_priority() {
+    assert_eq!(
+        skills::parse_frontmatter_name("---\nname: \"plan-review\"\ndescription: test\n---\n# body"),
+        Some("plan-review".to_owned())
+    );
+    assert_eq!(
+        skills::parse_frontmatter_name("---\r\nname: 'api-review'\r\n---\r\n"),
+        Some("api-review".to_owned())
+    );
+    assert_eq!(skills::parse_frontmatter_name("# no frontmatter"), None);
+
+    let root = std::env::temp_dir().join(format!("creel-agy-skills-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let proj_root = root.join("proj-skills");
+    let plugin_root = root.join("plugins");
+    let user_root = root.join("user-skills");
+    let builtin_root = root.join("builtin-skills");
+
+    std::fs::create_dir_all(proj_root.join("shared")).unwrap();
+    std::fs::write(
+        proj_root.join("shared").join("SKILL.md"),
+        "---\nname: shared-skill\n---\nproject version",
+    )
+    .unwrap();
+
+    std::fs::create_dir_all(plugin_root.join("my-plugin").join("skills").join("plug")).unwrap();
+    std::fs::write(
+        plugin_root.join("my-plugin").join("skills").join("plug").join("SKILL.md"),
+        "---\nname: plugin-skill\n---\nplugin version",
+    )
+    .unwrap();
+
+    std::fs::create_dir_all(user_root.join("shared")).unwrap();
+    std::fs::write(
+        user_root.join("shared").join("SKILL.md"),
+        "---\nname: shared-skill\n---\nuser version",
+    )
+    .unwrap();
+    std::fs::create_dir_all(user_root.join("fallback-dir")).unwrap();
+    std::fs::write(
+        user_root.join("fallback-dir").join("SKILL.md"),
+        "# no name frontmatter",
+    )
+    .unwrap();
+
+    std::fs::create_dir_all(builtin_root.join("b1")).unwrap();
+    std::fs::write(
+        builtin_root.join("b1").join("SKILL.md"),
+        "---\nname: builtin-skill\n---\nbuiltin",
+    )
+    .unwrap();
+
+    let found = skills::discover_skills_from_roots(
+        &[
+            (proj_root.as_path(), "project"),
+            (user_root.as_path(), "user"),
+            (builtin_root.as_path(), "builtin"),
+        ],
+        &[plugin_root.as_path()],
+    );
+    assert_eq!(found.len(), 4);
+
+    let raw_cmds = vec![
+        json!({"name": "shared-skill", "description": "s"}),
+        json!({"name": "plugin-skill", "description": "p"}),
+        json!({"name": "fallback-dir", "description": "u"}),
+        json!({"name": "builtin-skill", "description": "b"}),
+        json!({"name": "compact", "description": "builtin command"}),
+    ];
+    let enriched = skills::enrich_agy_commands(raw_cmds, &found);
+
+    assert_eq!(enriched[0]["kind"], "skill");
+    assert_eq!(enriched[0]["scope"], "project");
+    assert_eq!(enriched[0]["source"], "local_scan");
+    assert!(enriched[0]["path"].as_str().unwrap().contains("proj-skills"));
+
+    assert_eq!(enriched[1]["kind"], "skill");
+    assert_eq!(enriched[1]["scope"], "plugin");
+
+    assert_eq!(enriched[2]["kind"], "skill");
+    assert_eq!(enriched[2]["scope"], "user");
+
+    assert_eq!(enriched[3]["kind"], "skill");
+    assert_eq!(enriched[3]["scope"], "builtin");
+
+    assert_eq!(enriched[4]["kind"], "command");
+    assert_eq!(enriched[4]["source"], "protocol");
+    assert_eq!(enriched[4]["icon"], "compact");
+    assert!(enriched[4].get("path").is_none());
+
+    let _ = std::fs::remove_dir_all(&root);
 }

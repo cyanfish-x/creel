@@ -30,6 +30,7 @@ const SANITIZE_SCHEMA = {
 type LocalImageProps = {
   projectId: number;
   basePath: string;
+  external?: boolean;
   src?: string;
   alt?: string;
   title?: string;
@@ -40,6 +41,7 @@ type LocalImageProps = {
 function LocalImage({
   projectId,
   basePath,
+  external = false,
   src,
   alt,
   title,
@@ -50,9 +52,9 @@ function LocalImage({
   const [failed, setFailed] = useState(false);
 
   const resolved = useMemo(() => {
-    if (!src) return null;
+    if (!src || external) return null;
     return resolveRelativePath(basePath, src);
-  }, [basePath, src]);
+  }, [basePath, external, src]);
 
   const isLocalSupported =
     resolved != null && (isImageFile(resolved) || isSvgFile(resolved));
@@ -130,17 +132,95 @@ type Props = {
   content: string;
   projectId: number;
   filePath: string;
+  external?: boolean;
   onOpenFile: (relPath: string, line?: number) => void;
 };
+
+export type FrontmatterEntry = {
+  key: string;
+  value: string;
+};
+
+/**
+ * 解析 Markdown 开头的 YAML frontmatter（`--- ... ---`）。
+ * 仅在首行存在分隔符、后续存在闭合行且至少包含一个 `key: value` 键值对时剥离，
+ * 避免误吞普通水平分割线或 Setext 标题。
+ */
+export function splitFrontmatter(content: string): {
+  entries: FrontmatterEntry[];
+  body: string;
+} {
+  const normalized = content.startsWith("\uFEFF") ? content.slice(1) : content;
+  const openMatch = /^---[ \t]*\r?\n/.exec(normalized);
+  if (!openMatch) {
+    return { entries: [], body: content };
+  }
+
+  const rest = normalized.slice(openMatch[0].length);
+  const lines = rest.split(/\r?\n/);
+  let closeIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (t === "---" || t === "...") {
+      closeIdx = i;
+      break;
+    }
+  }
+  if (closeIdx === -1) {
+    return { entries: [], body: content };
+  }
+
+  const rawLines = lines.slice(0, closeIdx);
+  const entries: FrontmatterEntry[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const match = /^([A-Za-z0-9_.-]+)[ \t]*:(?:[ \t]+(.*))?$/.exec(line);
+    if (!match) {
+      if (entries.length > 0 && /^[ \t]+/.test(line)) {
+        const prev = entries[entries.length - 1];
+        const cont = line.trim();
+        prev.value = prev.value ? `${prev.value} ${cont}` : cont;
+        continue;
+      }
+      continue;
+    }
+    const key = match[1];
+    let rawVal = (match[2] ?? "").trim();
+    // 处理 YAML 块标量（| / > / |- / >-）或引号包裹
+    if (rawVal === "|" || rawVal === ">" || rawVal === "|-" || rawVal === ">-") {
+      rawVal = "";
+    } else if (
+      rawVal.length >= 2 &&
+      ((rawVal.startsWith('"') && rawVal.endsWith('"')) ||
+        (rawVal.startsWith("'") && rawVal.endsWith("'")))
+    ) {
+      rawVal = rawVal.slice(1, -1);
+    }
+    entries.push({ key, value: rawVal });
+  }
+
+  if (entries.length === 0) {
+    return { entries: [], body: content };
+  }
+
+  const body = lines.slice(closeIdx + 1).join("\n").replace(/^\r?\n+/, "");
+  return { entries, body };
+}
 
 export const MarkdownPreview = memo(function MarkdownPreview({
   content,
   projectId,
   filePath,
+  external = false,
   onOpenFile,
 }: Props) {
   const s = useStrings();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { entries: frontmatter, body } = useMemo(
+    () => splitFrontmatter(content),
+    [content],
+  );
 
   const components = useMemo<Components>(
     () => ({
@@ -148,6 +228,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
         <LocalImage
           projectId={projectId}
           basePath={filePath}
+          external={external}
           src={typeof src === "string" ? src : undefined}
           alt={alt}
           title={title}
@@ -179,7 +260,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
             </button>
           );
         }
-        if (href) {
+        if (href && !external) {
           const resolved = resolveRelativePath(filePath, href);
           if (resolved) {
             return (
@@ -202,18 +283,28 @@ export const MarkdownPreview = memo(function MarkdownPreview({
         </div>
       ),
     }),
-    [projectId, filePath, onOpenFile, s],
+    [projectId, filePath, external, onOpenFile, s],
   );
 
   return (
     <div className="fvMdScroll" ref={scrollRef}>
       <article className="fvMdBody reply">
+        {frontmatter.length > 0 && (
+          <dl className="fvMdFrontmatter">
+            {frontmatter.map((item, idx) => (
+              <div className="fvMdFrontmatterRow" key={`${item.key}-${idx}`}>
+                <dt>{item.key}</dt>
+                <dd>{item.value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <Markdown
           remarkPlugins={[gfm]}
           rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]}
           components={components}
         >
-          {content}
+          {body}
         </Markdown>
       </article>
     </div>

@@ -526,9 +526,46 @@
 .fvMdBody [align="center"] > img {
   margin: 0 auto;
 }
-.fvMdBody th:first-child,
-.fvMdBody td:first-child {
+.fvMdFrontmatter {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.fvMdFrontmatterRow {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.fvMdFrontmatter dt {
+  color: var(--muted);
+  font-weight: 500;
   white-space: nowrap;
+}
+.fvMdFrontmatter dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.fvMdBody .table {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+.fvMdBody table {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.fvMdBody th,
+.fvMdBody td {
+  padding: 8px 10px;
+  vertical-align: top;
+  min-width: 7.5em;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .fvMdImgPlaceholder,
 .fvMdImgFallback {

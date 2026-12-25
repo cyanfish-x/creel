@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import {
+  commandIconName,
   extractSelectedSkills,
   filterSlashCommands,
   findActiveSlash,
+  isSkillCommand,
+  splitSlashCommands,
   type SlashCommand,
 } from "../src/slashCommand";
 
@@ -85,4 +88,75 @@ test("extractSelectedSkills only returns Codex skills still present in text", ()
   // 用户删掉后不残留
   expect(extractSelectedSkills("/api-rev 看看", sample)).toEqual([]);
   expect(extractSelectedSkills("path/api-review", sample)).toEqual([]);
+
+  // 显式标为 command 的条目即使带 path 也不作为 skill 提交
+  const mixed: SlashCommand[] = [
+    ...sample,
+    {
+      name: "fake-cmd",
+      description: "builtin command",
+      kind: "command",
+      path: "D:\\fake\\SKILL.md",
+    },
+  ];
+  expect(extractSelectedSkills("/fake-cmd", mixed)).toEqual([]);
+});
+
+test("splitSlashCommands preserves exact token boundaries and resolves icons", () => {
+  const cmds: SlashCommand[] = [
+    {
+      name: "plan",
+      description: "Plan carefully",
+      kind: "command",
+      icon: "plan",
+    },
+    {
+      name: "plan-review",
+      displayName: "Plan Review",
+      description: "Review plan",
+      kind: "skill",
+      path: "D:\\skills\\plan-review\\SKILL.md",
+      scope: "user",
+    },
+    {
+      name: "agent-skills:code-review-and-quality",
+      description: "Code review",
+      kind: "skill",
+      path: "D:\\skills\\code-review\\SKILL.md",
+      scope: "user",
+    },
+  ];
+
+  expect(isSkillCommand(cmds[0])).toBe(false);
+  expect(isSkillCommand(cmds[1])).toBe(true);
+  expect(commandIconName(cmds[0])).toBe("plan");
+  expect(commandIconName(cmds[1])).toBe("skill");
+  expect(commandIconName({ name: "custom", description: "unknown", kind: "command" })).toBe("command");
+
+  // 精确匹配：/plan-review 不应被截断成 /plan
+  const parts = splitSlashCommands("请跑 /plan-review 再 /plan", cmds);
+  expect(parts.length).toBe(4);
+  expect(parts[0]).toBe("请跑 ");
+  expect(typeof parts[1] !== "string" && parts[1].command.name).toBe("plan-review");
+  expect(parts[2]).toBe(" 再 ");
+  expect(typeof parts[3] !== "string" && parts[3].command.name).toBe("plan");
+
+  // 与 extractSelectedSkills 一致：紧贴标点或路径内不误匹配
+  expect(splitSlashCommands("用/plan-review，看看", cmds)).toEqual([
+    "用/plan-review，看看",
+  ]);
+  expect(splitSlashCommands("src/plan-review", cmds)).toEqual([
+    "src/plan-review",
+  ]);
+
+  // 兼容含冒号命名
+  const nsParts = splitSlashCommands(
+    "/agent-skills:code-review-and-quality check",
+    cmds,
+  );
+  expect(nsParts.length).toBe(2);
+  expect(typeof nsParts[0] !== "string" && nsParts[0].command.name).toBe(
+    "agent-skills:code-review-and-quality",
+  );
+  expect(nsParts[1]).toBe(" check");
 });

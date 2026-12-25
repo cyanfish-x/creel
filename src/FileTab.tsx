@@ -725,6 +725,7 @@ export function FileTab({
               content={data?.content ?? ""}
               projectId={projectId}
               filePath={path}
+              external={external}
               onOpenFile={onOpenFile}
             />
           ) : (

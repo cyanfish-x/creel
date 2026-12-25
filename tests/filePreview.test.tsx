@@ -7,7 +7,7 @@ import {
   resolveRelativePath,
 } from "../src/fs";
 import { en } from "../src/locales/en";
-import { MarkdownPreview } from "../src/MarkdownPreview";
+import { MarkdownPreview, splitFrontmatter } from "../src/MarkdownPreview";
 import {
   clampImageScale,
   computeDoubleClickZoomState,
@@ -61,6 +61,44 @@ test("resolveRelativePath 规范化相对路径并过滤外链、锚点与越界
   expect(resolveRelativePath("README.md", "mailto:a@b.com")).toBeNull();
   expect(resolveRelativePath("README.md", "data:image/png;base64,AAA")).toBeNull();
   expect(resolveRelativePath("README.md", "//cdn.example.com/a.png")).toBeNull();
+});
+
+test("splitFrontmatter 与 MarkdownPreview 正确渲染 SKILL.md 的 YAML 元信息", () => {
+  const skillMd = [
+    "---",
+    "name: \"plan-review\"",
+    "description: 对前期 Plan 进行对抗式审查",
+    "---",
+    "",
+    "# Plan Review",
+    "",
+    "正文内容",
+  ].join("\r\n");
+
+  const parsed = splitFrontmatter(`\uFEFF${skillMd}`);
+  expect(parsed.entries).toEqual([
+    { key: "name", value: "plan-review" },
+    { key: "description", value: "对前期 Plan 进行对抗式审查" },
+  ]);
+  expect(parsed.body).toBe("# Plan Review\n\n正文内容");
+
+  // 无闭合 --- 或非键值对内容时不误吞
+  expect(splitFrontmatter("---\nname: foo\n").entries).toEqual([]);
+  expect(splitFrontmatter("---\n只是分割线\n---\n正文").entries).toEqual([]);
+
+  const html = renderToStaticMarkup(
+    <MarkdownPreview
+      content={skillMd}
+      projectId={1}
+      filePath="D:/skills/plan-review/SKILL.md"
+      external
+      onOpenFile={() => {}}
+    />,
+  );
+  expect(html).toContain('class="fvMdFrontmatter"');
+  expect(html).toContain("<dt>name</dt><dd>plan-review</dd>");
+  expect(html).toContain("<h1>Plan Review</h1>");
+  expect(html).not.toContain("<h2>");
 });
 
 test("MarkdownPreview 渲染 GFM 语法与安全 HTML（如居中标题/logo/锚点），过滤危险标签与事件", () => {
