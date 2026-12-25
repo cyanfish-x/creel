@@ -36,6 +36,7 @@
 }
 
 .overviewPopover {
+  --overview-err: #d14343;
   position: fixed;
   top: 46px;
   right: 16px;
@@ -218,7 +219,7 @@
 }
 
 .overviewNavMeta.err {
-  color: #d14343;
+  color: var(--overview-err);
 }
 
 .overviewSection {
@@ -394,7 +395,7 @@
 }
 
 .overviewTaskIcon.err {
-  color: #d14343;
+  color: var(--overview-err);
 }
 
 .overviewTaskIcon.warn {
@@ -428,7 +429,7 @@
 }
 
 .overviewStatusText.err {
-  color: #d14343;
+  color: var(--overview-err);
 }
 
 .overviewStatusText.warn {
@@ -529,7 +530,7 @@
 }
 
 .overviewStepItem.failed {
-  color: #d14343;
+  color: var(--overview-err);
 }
 
 .overviewStepItem.skipped,
@@ -553,10 +554,6 @@
 
 .overviewStepItem.completed .overviewStepIcon {
   color: var(--muted);
-}
-
-.overviewStepItem.failed .overviewStepIcon {
-  color: #d14343;
 }
 
 .overviewStepDot {

@@ -1036,6 +1036,21 @@ function App({
     el: HTMLElement | null;
     timer: ReturnType<typeof setTimeout> | null;
   }>({ el: null, timer: null });
+  const flashLocated = (el: HTMLElement) => {
+    if (locateFlashRef.current.timer != null) {
+      clearTimeout(locateFlashRef.current.timer);
+    }
+    locateFlashRef.current.el?.classList.remove("locateFlash");
+    void el.offsetWidth;
+    el.classList.add("locateFlash");
+    locateFlashRef.current = {
+      el,
+      timer: setTimeout(() => {
+        el.classList.remove("locateFlash");
+        locateFlashRef.current = { el: null, timer: null };
+      }, 1400),
+    };
+  };
   useEffect(() => {
     return () => {
       if (locateFlashRef.current.timer != null) {
@@ -2130,19 +2145,7 @@ function App({
                 cur = cur.parentElement;
               }
               el.scrollIntoView({ behavior: "smooth", block: "center" });
-              if (locateFlashRef.current.timer != null) {
-                clearTimeout(locateFlashRef.current.timer);
-              }
-              locateFlashRef.current.el?.classList.remove("locateFlash");
-              void el.offsetWidth;
-              el.classList.add("locateFlash");
-              locateFlashRef.current = {
-                el,
-                timer: setTimeout(() => {
-                  el.classList.remove("locateFlash");
-                  locateFlashRef.current = { el: null, timer: null };
-                }, 1400),
-              };
+              flashLocated(el);
             }}
             onLocateTurn={(turnIndex) => {
               const el = document.querySelector<HTMLElement>(
@@ -2150,19 +2153,7 @@ function App({
               );
               if (!el) return;
               el.scrollIntoView({ behavior: "smooth", block: "start" });
-              if (locateFlashRef.current.timer != null) {
-                clearTimeout(locateFlashRef.current.timer);
-              }
-              locateFlashRef.current.el?.classList.remove("locateFlash");
-              void el.offsetWidth;
-              el.classList.add("locateFlash");
-              locateFlashRef.current = {
-                el,
-                timer: setTimeout(() => {
-                  el.classList.remove("locateFlash");
-                  locateFlashRef.current = { el: null, timer: null };
-                }, 1400),
-              };
+              flashLocated(el);
             }}
           />
           {dock && (
