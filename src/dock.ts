@@ -2,7 +2,7 @@ import { baseName } from "./fs";
 import { normalizeAbsoluteFilePath } from "./fileRef";
 
 export type TabScope = "chat" | "project" | "global";
-export type TabKind = "git" | "file" | "diff";
+export type TabKind = "git" | "file" | "diff" | "terminal";
 
 export type DockContext = {
   projectId: number;
@@ -27,6 +27,10 @@ export type DiffPayload = {
   line?: number;
   inProject?: boolean;
   truncated?: boolean;
+};
+export type TerminalPayload = {
+  projectId: number;
+  seq: number;
 };
 
 export type DockTab =
@@ -53,6 +57,14 @@ export type DockTab =
       scopeKey: string;
       title: string;
       payload: DiffPayload;
+    }
+  | {
+      id: string;
+      kind: "terminal";
+      scope: "project";
+      scopeKey: string;
+      title: string;
+      payload: TerminalPayload;
     };
 
 export type TabRegistration = {
@@ -79,6 +91,12 @@ export const TAB_REGISTRY: readonly TabRegistration[] = [
     scope: "chat",
     singleton: false,
   },
+  {
+    kind: "terminal",
+    icon: "term",
+    scope: "project",
+    singleton: false,
+  },
 ];
 
 export type DockState = {
@@ -87,6 +105,8 @@ export type DockState = {
   activeByCtx: Record<string, string | null>;
   /** 每个项目最近打开过的文件相对路径（新 -> 旧） */
   recentFiles: Record<number, string[]>;
+  /** 递增生成的纯数据 UID，保证重复打开/关闭终端等非单例标签时 ID 唯一 */
+  nextTabUid?: number;
 };
 
 const MAX_RECENT_FILES = 20;
@@ -135,6 +155,7 @@ export function initialDockState(initialProjectId: number): DockState {
     ],
     activeByCtx: {},
     recentFiles: {},
+    nextTabUid: 1,
   };
 }
 
@@ -298,6 +319,36 @@ export function openDiffTab(
   };
 }
 
+export function openTerminalTab(
+  state: DockState,
+  ctx: DockContext,
+): DockState {
+  const sKey = scopeKeyFor("project", ctx);
+  let maxSeq = 0;
+  for (const t of state.tabs) {
+    if (t.kind === "terminal" && t.scopeKey === sKey && t.payload.seq > maxSeq) {
+      maxSeq = t.payload.seq;
+    }
+  }
+  const seq = maxSeq + 1;
+  const uid = state.nextTabUid ?? 1;
+  const id = `term:${ctx.projectId}:${uid}`;
+  const tab: DockTab = {
+    id,
+    kind: "terminal",
+    scope: "project",
+    scopeKey: sKey,
+    title: `Terminal ${seq}`,
+    payload: { projectId: ctx.projectId, seq },
+  };
+  return {
+    ...state,
+    tabs: [...state.tabs, tab],
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+    nextTabUid: uid + 1,
+  };
+}
+
 export function focusTab(
   state: DockState,
   ctx: DockContext,
@@ -331,9 +382,39 @@ export function closeTab(
     const fallback = remaining[Math.min(Math.max(idx, 0), remaining.length - 1)];
     nextActive = fallback ? fallback.id : null;
   }
+  const activeByCtx: Record<string, string | null> = {};
+  for (const [key, val] of Object.entries(state.activeByCtx)) {
+    if (key !== cKey && val === id) continue;
+    activeByCtx[key] = val;
+  }
+  activeByCtx[cKey] = nextActive ?? null;
   return {
     ...state,
     tabs,
-    activeByCtx: { ...state.activeByCtx, [cKey]: nextActive ?? null },
+    activeByCtx,
+  };
+}
+
+export function closeProjectTabs(
+  state: DockState,
+  projectId: number,
+): DockState {
+  const sKey = String(projectId);
+  const tabs = state.tabs.filter((t) => {
+    if (t.scope === "project" && t.scopeKey === sKey) return false;
+    if ("projectId" in t.payload && t.payload.projectId === projectId) return false;
+    return true;
+  });
+  const prefix = `${projectId}:`;
+  const activeByCtx: Record<string, string | null> = {};
+  for (const [key, val] of Object.entries(state.activeByCtx)) {
+    if (!key.startsWith(prefix)) {
+      activeByCtx[key] = val;
+    }
+  }
+  return {
+    ...state,
+    tabs,
+    activeByCtx,
   };
 }

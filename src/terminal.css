@@ -1,0 +1,114 @@
+@import "@xterm/xterm/css/xterm.css";
+
+.termRoot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.termBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  flex: none;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--bg);
+  font-size: 12.5px;
+}
+
+.termMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.termDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--muted);
+}
+.termDot.running {
+  background: var(--positive);
+}
+.termDot.starting {
+  background: var(--warning);
+}
+.termDot.exited {
+  background: var(--muted);
+}
+.termDot.error {
+  background: var(--negative);
+}
+
+.termShell {
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.termStatus {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.termActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.termBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.termHost {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 6px 2px 6px 10px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.termHost .xterm {
+  height: 100%;
+}
+
+.termHost .xterm-viewport {
+  background-color: transparent !important;
+}
+
+/* 补齐 hoverScroll.ts 兄弟节点盲区：xterm-viewport 与字符层同级，指针悬停终端区时显式显示滑块 */
+.termHost:hover .xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb, #9aa7b259);
+}
+.termHost .xterm-viewport::-webkit-scrollbar-thumb:hover,
+.termHost .xterm-viewport::-webkit-scrollbar-thumb:active {
+  background: var(--scroll-thumb-hover, #68747e99);
+}
+
+.termOverlay {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  z-index: 2;
+}

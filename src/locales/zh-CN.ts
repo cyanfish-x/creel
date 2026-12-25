@@ -570,6 +570,7 @@ export const zhCN: Strings = {
     tabsAria: "右侧栏标签页",
     diffTitleSuffix: (path: string) => `${path}（差异）`,
     diffBadge: "差异",
+    terminalTitle: (seq: number) => `终端 ${seq}`,
     tabs: {
       git: {
         label: "Git",
@@ -579,7 +580,25 @@ export const zhCN: Strings = {
         label: "打开文件",
         description: "搜索并只读预览项目文件",
       },
+      terminal: {
+        label: "终端",
+        description: "在交互式 Shell 中运行项目命令",
+      },
     },
+  },
+  terminal: {
+    running: "运行中",
+    starting: "正在启动…",
+    exited: (code: number | null) =>
+      code === null ? "已退出" : `已退出 (${code})`,
+    exitedNotice: (code: number | null) =>
+      code === null
+        ? "\r\n[进程已退出]\r\n"
+        : `\r\n[进程已退出，退出码 ${code}]\r\n`,
+    desktopOnly: "交互式终端仅在桌面端可用。",
+    clear: "清屏",
+    restart: "重启终端",
+    retry: "重试",
   },
   diffTab: {
     statsLabel: "增删行数统计",
@@ -971,6 +990,10 @@ export const zhCN: Strings = {
     GIT_TIMEOUT: () => "Git 操作超时，请检查仓库状态和认证",
     GIT_UNSUPPORTED_PREVIEW: () => "无法预览此类型的文件",
     FS_UNSUPPORTED_IMAGE: () => "不支持的图片格式",
+    TERMINAL_LIMIT: (max?: string) =>
+      `活跃终端数量已达上限（${max ?? "20"} 个），请先关闭闲置终端`,
+    TERMINAL_SPAWN_FAILED: () =>
+      "启动终端失败，请检查项目目录或系统 Shell 是否可用",
     DESKTOP_ONLY: () => "该操作仅在桌面端可用",
   },
 };

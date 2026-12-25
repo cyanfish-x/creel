@@ -5,6 +5,7 @@ mod cli_commands;
 mod config;
 mod fs;
 mod git;
+mod terminal;
 mod token_stats;
 
 use serde_json::{json, Value};
@@ -919,6 +920,8 @@ async fn send(
         rx,
         arx,
         |native_id| {
+            // 新建会话首次拿到原生 ID 后立即下发给前端，避免刷新列表时因未绑定 nativeId 重复显示。
+            let _ = events.send(json!({ "nativeId": native_id }));
             if !image_metas.is_empty() {
                 if let Some(idx) = turn_index {
                     if let Err(e) = attachment_store.record_turn(&agent, native_id, idx, &image_metas)
@@ -1038,6 +1041,7 @@ fn main() {
             app.manage(DefaultAttachmentsDir(default_attachments_dir.clone()));
             app.manage(local_config.clone());
             app.manage(cli_tasks);
+            app.manage(terminal::TerminalManager::default());
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
             app.manage(history_cache.clone());
@@ -1112,6 +1116,7 @@ fn main() {
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
                     win_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
+                    win_handle.state::<terminal::TerminalManager>().close_all();
                 }
             });
             Ok(())
@@ -1156,13 +1161,18 @@ fn main() {
             open_attachments_dir,
             send,
             stop,
-            respond_permission
+            respond_permission,
+            terminal::terminal_spawn,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close
         ])
         .build(tauri::generate_context!())
         .expect("Creel 启动失败")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
+                app_handle.state::<terminal::TerminalManager>().close_all();
             }
         });
 }

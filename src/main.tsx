@@ -3,7 +3,7 @@ import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
 import { OverviewPopover } from "./OverviewPopover";
 import { installHoverScroll } from "./hoverScroll";
-import { initialDockState, openDiffTab, openFileTab, openGitTab, showNewTab } from "./dock";
+import { closeProjectTabs, initialDockState, openDiffTab, openFileTab, openGitTab, showNewTab } from "./dock";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import {
   MAX_IMAGES_PER_TURN,
@@ -1332,6 +1332,13 @@ function App({
   }, [search, searchOpen, native]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      const inActiveTerminal =
+        dock &&
+        !chatMenu &&
+        !projectMenu &&
+        !searchOpen &&
+        !menu &&
+        Boolean((e.target as HTMLElement | null)?.closest(".termHost"));
       if (e.key === "Escape") {
         if (chatMenu || projectMenu) {
           setChatMenu(null);
@@ -1342,13 +1349,16 @@ function App({
           setSearchOpen(false);
           return;
         }
+        if (inActiveTerminal) {
+          return;
+        }
         setMenu(menu === "models" ? "strength" : "");
       }
-      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+      if (!inActiveTerminal && e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openNewChat();
       }
-      if (e.ctrlKey && e.key.toLowerCase() === "p") {
+      if (!inActiveTerminal && e.ctrlKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setSearchOpen(true);
       }
@@ -1640,6 +1650,7 @@ function App({
     if (projectKey(project) === key && nextFallbackProject) {
       openDraft(nextFallbackProject);
     }
+    setDockState((prev) => closeProjectTabs(prev, target.id));
     setProjectMenu(null);
   }
   function renderThreadRow(c: Chat, flat: boolean) {
@@ -3384,6 +3395,7 @@ function App({
       </main>
       {native && (
         <DockPanel
+          dockOpen={dock}
           state={dockState}
           setState={setDockState}
           ctx={{ projectId: project.id, chatId: active }}

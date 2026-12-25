@@ -5,6 +5,7 @@ import { useStrings } from "./i18n";
 import { GitPanel } from "./GitPanel";
 import { FileTab } from "./FileTab";
 import { DiffTab } from "./DiffTab";
+import { TerminalTab } from "./TerminalTab";
 import { OpenFileDialog } from "./OpenFileDialog";
 import type { Status } from "./git";
 import {
@@ -12,12 +13,15 @@ import {
   activeTabId,
   closeTab,
   focusTab,
+  isTabVisible,
   openFileTab,
   openGitTab,
+  openTerminalTab,
   showNewTab,
   visibleTabs,
   type DockContext,
   type DockState,
+  type DockTab,
   type TabKind,
 } from "./dock";
 import "./dock.css";
@@ -26,6 +30,7 @@ type Props = {
   state: DockState;
   setState: React.Dispatch<React.SetStateAction<DockState>>;
   ctx: DockContext;
+  dockOpen?: boolean;
   noProject?: boolean;
   projectLabel: string;
   chatTitle: string;
@@ -46,6 +51,7 @@ export function DockPanel({
   state,
   setState,
   ctx,
+  dockOpen = true,
   noProject = false,
   projectLabel,
   chatTitle,
@@ -76,7 +82,22 @@ export function DockPanel({
       setState((prev) => openGitTab(prev, ctx));
     } else if (kind === "file") {
       setOpenFileOpen(true);
+    } else if (kind === "terminal") {
+      setState((prev) => openTerminalTab(prev, ctx));
     }
+  }
+
+  function tabTitle(tab: DockTab): string {
+    return tab.kind === "terminal"
+      ? s.dock.terminalTitle(tab.payload.seq)
+      : tab.title;
+  }
+
+  function tabIcon(tab: DockTab): string {
+    if (tab.kind === "git") return "git";
+    if (tab.kind === "diff") return "diff";
+    if (tab.kind === "terminal") return "term";
+    return "file";
   }
 
   function handleOpenFile(relPath: string, line?: number, external?: boolean) {
@@ -143,6 +164,7 @@ export function DockPanel({
         <div className="dockTabs" role="tablist" aria-label={s.dock.tabsAria}>
           {tabs.map((tab) => {
             const isActive = tab.id === currentId;
+            const title = tabTitle(tab);
             return (
               <div
                 key={tab.id}
@@ -154,7 +176,7 @@ export function DockPanel({
                     ? tab.payload.path
                     : tab.kind === "diff"
                       ? s.dock.diffTitleSuffix(tab.payload.path)
-                      : tab.title
+                      : title
                 }
                 onClick={() => setState((prev) => focusTab(prev, ctx, tab.id))}
                 onAuxClick={(e) => {
@@ -164,16 +186,8 @@ export function DockPanel({
                   }
                 }}
               >
-                <Icon
-                  name={
-                    tab.kind === "git"
-                      ? "git"
-                      : tab.kind === "diff"
-                        ? "diff"
-                        : "file"
-                  }
-                />
-                <span className="dockTabTitle">{tab.title}</span>
+                <Icon name={tabIcon(tab)} />
+                <span className="dockTabTitle">{title}</span>
                 {tab.kind === "git" && gitChangeCount > 0 && (
                   <span className="dockTabBadge">{gitChangeCount}</span>
                 )}
@@ -183,8 +197,8 @@ export function DockPanel({
                 <button
                   type="button"
                   className="dockTabClose"
-                  title={s.dock.closeTab(tab.title)}
-                  aria-label={s.dock.closeTab(tab.title)}
+                  title={s.dock.closeTab(title)}
+                  aria-label={s.dock.closeTab(title)}
                   onClick={(e) => {
                     e.stopPropagation();
                     setState((prev) => closeTab(prev, ctx, tab.id));
@@ -209,46 +223,73 @@ export function DockPanel({
       </div>
 
       <div className="dockContent">
-        {tabs.map((tab) => {
-          const isActive = tab.id === currentId;
-          return (
-            <div
-              key={tab.id}
-              className="dockPane"
-              hidden={!isActive}
-              role="tabpanel"
-            >
-              {tab.kind === "git" ? (
-                <GitPanel
-                  project={ctx.projectId}
-                  drafts={gitDrafts}
-                  activity={activity}
-                  syncKey={gitSync}
-                  onStatus={(next) => onGitStatus(ctx.projectId, next)}
-                  onDraftChange={onGitDraft}
-                  close={close}
-                />
-              ) : tab.kind === "diff" ? (
-                <DiffTab
-                  payload={tab.payload}
-                  projectLabel={projectLabel}
-                  onOpenFile={handleOpenFile}
-                />
-              ) : (
-                <FileTab
-                  active={isActive}
+        {tabs
+          .filter(
+            (t): t is Exclude<DockTab, { kind: "terminal" }> =>
+              t.kind !== "terminal",
+          )
+          .map((tab) => {
+            const isActive = tab.id === currentId;
+            return (
+              <div
+                key={tab.id}
+                className="dockPane"
+                hidden={!isActive}
+                role="tabpanel"
+              >
+                {tab.kind === "git" ? (
+                  <GitPanel
+                    project={ctx.projectId}
+                    drafts={gitDrafts}
+                    activity={activity}
+                    syncKey={gitSync}
+                    onStatus={(next) => onGitStatus(ctx.projectId, next)}
+                    onDraftChange={onGitDraft}
+                    close={close}
+                  />
+                ) : tab.kind === "diff" ? (
+                  <DiffTab
+                    payload={tab.payload}
+                    projectLabel={projectLabel}
+                    onOpenFile={handleOpenFile}
+                  />
+                ) : (
+                  <FileTab
+                    active={isActive}
+                    projectId={tab.payload.projectId}
+                    projectLabel={projectLabel}
+                    path={tab.payload.path}
+                    external={tab.payload.external}
+                    jumpTo={tab.payload.jumpTo}
+                    dark={mode === "dark"}
+                    onOpenFile={handleOpenFile}
+                  />
+                )}
+              </div>
+            );
+          })}
+
+        {state.tabs
+          .filter(
+            (t): t is Extract<DockTab, { kind: "terminal" }> =>
+              t.kind === "terminal",
+          )
+          .map((tab) => {
+            const isVisible = isTabVisible(tab, ctx) && tab.id === currentId;
+            return (
+              <div
+                key={tab.id}
+                className="dockPane"
+                hidden={!isVisible}
+                role="tabpanel"
+              >
+                <TerminalTab
+                  active={dockOpen && isVisible}
                   projectId={tab.payload.projectId}
-                  projectLabel={projectLabel}
-                  path={tab.payload.path}
-                  external={tab.payload.external}
-                  jumpTo={tab.payload.jumpTo}
-                  dark={mode === "dark"}
-                  onOpenFile={handleOpenFile}
                 />
-              )}
-            </div>
-          );
-        })}
+              </div>
+            );
+          })}
 
         {currentId === null && (
           <div className="dockLauncher">

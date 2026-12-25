@@ -712,6 +712,7 @@ export const en = {
     tabsAria: "Side panel tabs",
     diffTitleSuffix: (path: string) => `${path} (diff)`,
     diffBadge: "Diff",
+    terminalTitle: (seq: number) => `Terminal ${seq}`,
     tabs: {
       git: {
         label: "Git",
@@ -721,7 +722,25 @@ export const en = {
         label: "Open file",
         description: "Search and preview project files (read-only)",
       },
+      terminal: {
+        label: "Terminal",
+        description: "Run commands in an interactive shell for this project",
+      },
     },
+  },
+  terminal: {
+    running: "Running",
+    starting: "Starting…",
+    exited: (code: number | null) =>
+      code === null ? "Exited" : `Exited (${code})`,
+    exitedNotice: (code: number | null) =>
+      code === null
+        ? "\r\n[Process exited]\r\n"
+        : `\r\n[Process exited with code ${code}]\r\n`,
+    desktopOnly: "Interactive terminal is only available in the desktop app.",
+    clear: "Clear terminal",
+    restart: "Restart terminal",
+    retry: "Retry",
   },
   diffTab: {
     statsLabel: "Diff line counts",
@@ -1124,6 +1143,10 @@ export const en = {
       "Git operation timed out. Check repository status and authentication.",
     GIT_UNSUPPORTED_PREVIEW: () => "Cannot preview this file type.",
     FS_UNSUPPORTED_IMAGE: () => "Unsupported image format.",
+    TERMINAL_LIMIT: (max?: string) =>
+      `Reached the limit of ${max ?? "20"} active terminals. Close an unused terminal first.`,
+    TERMINAL_SPAWN_FAILED: () =>
+      "Failed to start terminal session. Check that the project directory and shell are accessible.",
     DESKTOP_ONLY: () => "This action is only available in the desktop app.",
   } satisfies ErrorFormatterMap,
 };

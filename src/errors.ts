@@ -21,6 +21,8 @@ export type ErrorCode =
   | "GIT_TIMEOUT"
   | "GIT_UNSUPPORTED_PREVIEW"
   | "FS_UNSUPPORTED_IMAGE"
+  | "TERMINAL_LIMIT"
+  | "TERMINAL_SPAWN_FAILED"
   | "DESKTOP_ONLY";
 
 export type ErrorFormatterMap = Record<ErrorCode, (arg?: string) => string>;
@@ -55,6 +57,8 @@ const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set<ErrorCode>([
   "GIT_TIMEOUT",
   "GIT_UNSUPPORTED_PREVIEW",
   "FS_UNSUPPORTED_IMAGE",
+  "TERMINAL_LIMIT",
+  "TERMINAL_SPAWN_FAILED",
   "DESKTOP_ONLY",
 ]);
 

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   activeTabId,
+  closeProjectTabs,
   closeTab,
+  focusTab,
   initialDockState,
   openDiffTab,
   openFileTab,
   openGitTab,
+  openTerminalTab,
   showNewTab,
   visibleTabs,
 } from "../src/dock";
@@ -159,5 +162,84 @@ describe("dock tab registry & scope isolation", () => {
     );
     expect(extTabs.length).toBe(1);
     expect(extTabs[0].kind === "file" ? extTabs[0].payload.jumpTo?.line : undefined).toBe(24);
+  });
+
+  test("openTerminalTab supports multiple terminals per project with unique IDs and project isolation", () => {
+    let state = initialDockState(1);
+    state = openTerminalTab(state, ctxA);
+    state = openTerminalTab(state, ctxB);
+
+    const termsProj1 = visibleTabs(state, ctxA).filter((t) => t.kind === "terminal");
+    expect(termsProj1.length).toBe(2);
+    expect(termsProj1.map((t) => t.id)).toEqual(["term:1:1", "term:1:2"]);
+    expect(
+      termsProj1.map((t) => (t.kind === "terminal" ? t.payload.seq : 0)),
+    ).toEqual([1, 2]);
+
+    // 同项目另一个会话可见相同终端，不同项目完全隔离
+    expect(visibleTabs(state, ctxB).map((t) => t.id)).toEqual([
+      "git:1",
+      "term:1:1",
+      "term:1:2",
+    ]);
+    expect(visibleTabs(state, ctxOtherProj)).toEqual([]);
+
+    // 关闭终端 1 后再开新终端，ID 仍保持全局唯一不碰撞
+    state = closeTab(state, ctxA, "term:1:1");
+    state = openTerminalTab(state, ctxA);
+    const afterReopen = visibleTabs(state, ctxA).filter((t) => t.kind === "terminal");
+    expect(afterReopen.map((t) => t.id)).toEqual(["term:1:2", "term:1:3"]);
+    expect(
+      afterReopen.map((t) => (t.kind === "terminal" ? t.payload.seq : 0)),
+    ).toEqual([2, 3]);
+  });
+
+  test("closing a project-scoped terminal tab cleans up other chats' activeByCtx entries", () => {
+    let state = initialDockState(1);
+    state = openTerminalTab(state, ctxA);
+    const termId = activeTabId(state, ctxA)!;
+    expect(termId).toBe("term:1:1");
+
+    // 会话 B 也停留在同一个项目级终端标签上
+    state = focusTab(state, ctxB, termId);
+    expect(activeTabId(state, ctxB)).toBe(termId);
+
+    // 在会话 A 中关闭该终端后，切回会话 B 不应悬空落入启动页 (null)
+    state = closeTab(state, ctxA, termId);
+    expect(activeTabId(state, ctxB)).toBe("git:1");
+    expect(state.activeByCtx[`${ctxB.projectId}:${ctxB.chatId}`]).toBeUndefined();
+  });
+
+  test("closeProjectTabs removes project tabs and activeByCtx prefixes without leaving null", () => {
+    let state = initialDockState(1);
+    state = openFileTab(state, ctxA, "src/main.tsx");
+    state = openDiffTab(state, ctxA, {
+      key: "d1",
+      path: "src/dock.ts",
+      diff: "--- a/src/dock.ts\n+++ b/src/dock.ts\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+    });
+    state = openTerminalTab(state, ctxA);
+    state = showNewTab(state, ctxB);
+    state = openGitTab(state, ctxOtherProj);
+    state = openTerminalTab(state, ctxOtherProj);
+
+    state = closeProjectTabs(state, 1);
+
+    expect(visibleTabs(state, ctxA)).toEqual([]);
+    expect(visibleTabs(state, ctxB)).toEqual([]);
+    expect(Object.keys(state.activeByCtx).some((k) => k.startsWith("1:"))).toBe(
+      false,
+    );
+
+    // 其他项目不受影响
+    expect(visibleTabs(state, ctxOtherProj).map((t) => t.kind)).toEqual([
+      "git",
+      "terminal",
+    ]);
+
+    // 重新打开同一 projectId 时不卡在启动页
+    state = openGitTab(state, ctxA);
+    expect(activeTabId(state, ctxA)).toBe("git:1");
+    expect(activeTabId(state, ctxB)).toBe("git:1");
   });
 });
