@@ -138,7 +138,7 @@ const gitPanel = (() => {
       <div class="gitWork">
       <textarea rows="2" id="message" aria-label="提交信息" placeholder="提交信息">${esc(s.msg)}</textarea>
       <div class="gitPrimary">${action}</div>
-      ${s.edits.length?group(s,true)+group(s,false):'<div class="clean">'+icon('check')+' 工作区干净</div>'}
+      ${s.edits.length?group(s,true)+group(s,false):''}
       </div>
       ${history(s,remote,ahead)}
     </div>`

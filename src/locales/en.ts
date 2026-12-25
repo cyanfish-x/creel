@@ -1020,7 +1020,6 @@ export const en = {
     commitPlaceholder: "Commit message",
     commit: "Commit",
     conflictsHint: "Resolve conflicts in the repository first.",
-    cleanTree: "Working tree clean",
     closeAlert: "Dismiss",
     reloadRepo: "Reload repository",
     loadingRepo: "Loading repository…",

@@ -876,7 +876,6 @@ export const zhCN: Strings = {
     commitPlaceholder: "提交信息",
     commit: "提交",
     conflictsHint: "存在冲突，请先在仓库中解决。",
-    cleanTree: "工作区干净",
     closeAlert: "关闭提示",
     reloadRepo: "重新读取仓库",
     loadingRepo: "读取仓库…",

@@ -294,15 +294,6 @@
   opacity: 1;
   box-shadow: none;
 }
-.gClean {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  text-align: center;
-  padding: 14px;
-  color: var(--accent);
-}
 .gNote {
   padding: 10px 12px;
   color: var(--muted);

@@ -75,7 +75,6 @@
 .gitFile:hover [data-discard],.gitFile:focus-within [data-discard]{opacity:1}
 @media(hover:none){.gitFile [data-discard]{opacity:1}}
 #dock [data-discard]:hover,#gitDialog [data-delete]:enabled:hover{color:#d85754;background:#db57541a}
-.clean{text-align:center;padding:14px;color:var(--teal)}
 .patch{margin:4px 0 8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .patchPath{font:11px/2 Consolas,monospace;color:var(--muted);overflow-wrap:anywhere;padding:2px 7px}
 #pane .patch pre{border:0;border-radius:0;padding:0;white-space:pre;scrollbar-width:thin}

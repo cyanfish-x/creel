@@ -272,7 +272,6 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    </div>
    <div className="gChanges">
     {conflicts&&<div className="gNote negative">{strings.git.conflictsHint}</div>}
-    {!s.files.length&&<div className="gClean"><Icon name="check"/> {strings.git.cleanTree}</div>}
     <ChangeList {...{project,act,discard,tree}} files={staged} staged revision={s.version}/>
     <ChangeList {...{project,act,discard,tree}} files={work} revision={String(revision)}/>
    </div>
