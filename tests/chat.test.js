@@ -263,6 +263,40 @@ test("mergeRemoteSessions 保留远端会话的 isNoProject 标记", () => {
   });
 });
 
+test("receive 绑定 nativeId 后刷新列表不会重复显示同一会话", () => {
+  const local = {
+    ...chat("local-1"),
+    agent: "agy",
+    turns: [{ question: "想给会话加上轮次指示器，这个好做吗", reply: "", notice: "" }],
+    status: "connecting",
+    updatedAt: 100,
+  };
+  const bound = receive([local], "local-1", 0, { nativeId: "s-1" });
+  expect(bound[0].nativeId).toBe("s-1");
+  expect(bound[0].status).toBe("connecting");
+  // 已有 nativeId 时不被后续事件覆盖
+  const unchanged = receive(bound, "local-1", 0, { nativeId: "s-other" });
+  expect(unchanged).toBe(bound);
+  // 刷新列表返回摘要标题时原位合并，不新增重复项
+  const merged = mergeRemoteSessions(bound, [
+    {
+      agent: "agy",
+      nativeId: "s-1",
+      project: 0,
+      cwd: "demo",
+      title: "添加会话轮次指示器",
+      updatedAt: 200,
+    },
+  ]);
+  expect(merged).toHaveLength(1);
+  expect(merged[0]).toMatchObject({
+    id: "local-1",
+    nativeId: "s-1",
+    title: "添加会话轮次指示器",
+    updatedAt: 200,
+  });
+});
+
 test("receive 处理步骤清单整表覆盖、清空与终态收口", () => {
   let state = [
     {

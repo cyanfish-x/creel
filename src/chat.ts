@@ -143,6 +143,7 @@ export type LoadedSession = {
 };
 export type Event = {
   receivedAt?: number;
+  nativeId?: string;
   phase?: string;
   finished?: boolean;
   stopped?: boolean;
@@ -301,6 +302,12 @@ export function receive(
 ): Chat[] {
   const chat = chats.find((c) => c.id === id);
   if (!chat?.status || index !== chat.turns.length - 1) return chats;
+  if (event.nativeId) {
+    if (chat.nativeId) return chats;
+    return chats.map((c) =>
+      c === chat ? { ...c, nativeId: event.nativeId } : c,
+    );
+  }
   if (event.contextUsage || event.contextCompacted) {
     const prev = chat.contextUsage;
     const compacted = Boolean(event.contextCompacted || prev?.compacted);
