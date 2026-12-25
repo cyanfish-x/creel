@@ -2005,7 +2005,7 @@ button:focus-visible {
 .turnProcess[open] > summary > svg:last-child {
   transform: rotate(90deg);
 }
-.turnProcess.live > summary {
+.turnProcess > summary.live {
   gap: 6px;
 }
 .turnProcessBody {

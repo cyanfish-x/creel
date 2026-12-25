@@ -622,3 +622,25 @@ test("Reply 不再内嵌步骤清单卡片", () => {
   expect(html).not.toContain("stepPlan");
   expect(html).toContain("turnProcess");
 });
+
+test("live turnProcess places .live class on summary rather than details", () => {
+  const html = renderToStaticMarkup(
+    <I18nProvider locale="zh-CN">
+      <Reply
+        status="running"
+        turn={{
+          id: "t-live-dot",
+          question: "测试",
+          reply: "",
+          notice: "",
+          started: Date.now() - 1000,
+          blocks: [
+            { id: "c1", kind: "commandExecution", status: "in_progress", command: "echo hi" },
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  expect(html).toContain('<details class="turnProcess" open="">');
+  expect(html).toContain('<summary class="live">');
+});

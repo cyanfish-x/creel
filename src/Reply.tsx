@@ -970,10 +970,10 @@ export const Reply = memo(function Reply({
         {hasProcessFold && (
           <details
             ref={processRef}
-            className={"turnProcess " + (isLive ? "live" : "")}
+            className="turnProcess"
             open={isLive ? true : undefined}
           >
-            <summary>
+            <summary className={isLive ? "live" : undefined}>
               <span className="turnProcessLabel">{statusContent}</span>
               <Icon name="right" />
             </summary>
