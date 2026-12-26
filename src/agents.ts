@@ -311,6 +311,24 @@ export type CreateTarget = {
   multipleTargets: boolean;
 };
 
+export function splitCreateTargets(
+  targets: CreateTarget[],
+  current: string,
+  previous?: string,
+) {
+  const active = targets.find((t) => t.source === current);
+  const last = targets.find((t) => t.source === previous);
+  const visible = new Set([active, last].filter((t) => t !== undefined));
+  for (const target of targets) {
+    if (visible.size >= 2) break;
+    visible.add(target);
+  }
+  return {
+    primary: targets.filter((t) => visible.has(t)),
+    overflow: targets.filter((t) => !visible.has(t)),
+  };
+}
+
 export function getCreateTargets(
   agents: readonly AgentDescriptor[] = registeredAgents,
 ): CreateTarget[] {

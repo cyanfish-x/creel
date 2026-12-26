@@ -960,6 +960,7 @@ export const en = {
     resizeSidebarTitle: "Drag to resize; double-click to reset",
     loadingHistory: "Loading native session history…",
     historyFailed: (err: string) => `Failed to load history · ${err}`,
+    moreAgents: "More agents",
     chooseAgent: "Choose an agent",
     noCliBanner:
       "No available CLI detected. Install, sign in, or locate the executable manually.",

@@ -3,6 +3,7 @@ import {
   BUILTIN_AGENTS,
   formatArgsLine,
   getCreateTargets,
+  splitCreateTargets,
   getDefaultPermissionMode,
   getPermissionModes,
   getValidSourceFilters,
@@ -145,4 +146,12 @@ test("自定义 ACP Agent 的 ID 规范化与启动参数解析往返正确", ()
   expect(formatArgsLine(["acp", "D:\\my agents\\run.mjs"])).toBe(
     'acp "D:\\my agents\\run.mjs"',
   );
+});
+
+test("新对话展示当前和上一个来源，保持注册顺序并忽略失效来源", () => {
+  const targets = getCreateTargets();
+  const { primary, overflow } = splitCreateTargets(targets, "agy_desktop", "codex_cli");
+  expect(primary.map((t) => t.source)).toEqual(["codex_cli", "agy_desktop"]);
+  expect(overflow.map((t) => t.source)).toEqual(["agy_cli"]);
+  expect(splitCreateTargets(targets.slice(0, 2), "agy_cli", "removed").overflow).toEqual([]);
 });

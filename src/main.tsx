@@ -44,6 +44,7 @@ import {
   getAgentDisplayName,
   getAgentIds,
   getCreateTargets,
+  splitCreateTargets,
   getPermissionModes,
   getProfileDescriptor,
   getRegisteredAgents,
@@ -755,6 +756,10 @@ function App({
   );
   const { catalog, loading, problem } = current;
   const currentSource = resolveChatSource(current);
+  const [previousSource, setPreviousSource] = useState<string>();
+  const { primary, overflow } = splitCreateTargets(
+    createTargets, currentSource, previousSource,
+  );
   const history = chatHistory(chats, "", strings).filter(
     (c) => !hiddenProjectSet.has(projectKey(normalizeProject(c.project))),
   );
@@ -2101,6 +2106,7 @@ function App({
   function choose(a: Agent, targetSource?: SessionSource) {
     const resolved = targetSource ?? defaultSourceForAgent(a);
     if (a !== agent || resolved !== currentSource) {
+      setPreviousSource(currentSource);
       const draftTarget =
         noProj && noProject ? { ...noProject, isNoProject: true } : project;
       openDraft(draftTarget, a, resolved);
@@ -3508,25 +3514,56 @@ function App({
                 <div className="empty">
                   <img src={logo} width="44" alt="" />
                   <h2>{strings.main.chooseAgent}</h2>
-                  {createTargets.map((t) => {
-                    const selected =
-                      t.agent === agent && t.source === currentSource;
-                    const label = t.multipleTargets
-                      ? sourceDisplayName(t.source, strings, registeredAgents)
-                      : agentNameOf(t.agent);
-                    return (
-                      <button
-                        key={t.source}
-                        className={
-                          selected ? "choice-btn selected" : "choice-btn"
-                        }
-                        onClick={() => choose(t.agent, t.source)}
-                      >
-                        <Icon name={agentIconOf(t.agent)} />
-                        {label}
-                      </button>
-                    );
-                  })}
+                  <div className="agentChoices">
+                    {primary.map((t) => {
+                      const selected =
+                        t.agent === agent && t.source === currentSource;
+                      const label = t.multipleTargets
+                        ? sourceDisplayName(t.source, strings, registeredAgents)
+                        : agentNameOf(t.agent);
+                      return (
+                        <button
+                          key={t.source}
+                          aria-pressed={selected}
+                          className={
+                            selected ? "choice-btn selected" : "choice-btn"
+                          }
+                          onClick={() => choose(t.agent, t.source)}
+                        >
+                          <Icon name={agentIconOf(t.agent)} />
+                          {label}
+                        </button>
+                      );
+                    })}
+                    {overflow.length > 0 && (
+                      <div className="agentOverflow">
+                        <button
+                          className="choice-btn"
+                          title={strings.main.moreAgents}
+                          aria-label={strings.main.moreAgents}
+                          aria-expanded={menu === "agents"}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setMenu(menu === "agents" ? "" : "agents");
+                          }}
+                        >
+                          <Icon name="more" />
+                        </button>
+                        {menu === "agents" && (
+                          <div className="menu">
+                            {overflow.map((t) => (
+                              <button key={t.source} onClick={() => choose(t.agent, t.source)}>
+                                <Icon name={agentIconOf(t.agent)} />
+                                {t.multipleTargets
+                                  ? sourceDisplayName(t.source, strings, registeredAgents)
+                                  : agentNameOf(t.agent)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   {native && areBothCliUnavailable(cliEnv) && (
                     <div className="emptyCliHint">
                       <p>{strings.main.noCliBanner}</p>

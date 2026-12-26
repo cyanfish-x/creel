@@ -817,6 +817,7 @@ export const zhCN: Strings = {
     resizeSidebarTitle: "拖动调整宽度，双击恢复默认",
     loadingHistory: "正在加载原生会话历史…",
     historyFailed: (err: string) => `历史加载失败 · ${err}`,
+    moreAgents: "更多助手",
     chooseAgent: "选择对话助手",
     noCliBanner: "未检测到可用的 CLI 环境，请先安装、登录或手动定位可执行文件。",
     openCliSettings: "打开 CLI 环境设置",
