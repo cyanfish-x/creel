@@ -1,3 +1,5 @@
+mod conflicts;
+
 use super::Shared;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,6 +28,9 @@ pub struct Request {
     remote: String,
     limit: usize,
     proof: String,
+    mode: String,
+    index: Option<usize>,
+    choice: String,
 }
 #[derive(Default, Serialize, Debug)]
 struct Status {
@@ -36,6 +41,7 @@ struct Status {
     ahead: usize,
     behind: usize,
     version: String,
+    operation: String,
     files: Vec<Change>,
 }
 #[derive(Serialize, Debug)]
@@ -121,15 +127,22 @@ fn parse_status(raw: &str) -> Result<Status> {
     Ok(s)
 }
 
-struct Repo(PathBuf);
+struct Repo {
+    root: PathBuf,
+    git_dir: PathBuf,
+}
 impl Repo {
+    fn from_dir(dir: PathBuf) -> Self {
+        let git_dir = dir.join(".git");
+        Self { root: dir, git_dir }
+    }
     async fn run(&self, args: &[&str], input: &[u8]) -> Result<String> {
         let diff = args.contains(&"--patch");
         let max = if diff { 512 * 1024 } else { LIMIT };
         let mut cmd = Command::new("git");
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
-        cmd.current_dir(&self.0)
+        cmd.current_dir(&self.root)
             .args([
                 "--no-pager",
                 "--no-optional-locks",
@@ -214,23 +227,80 @@ impl Repo {
         self.run(args, &[]).await
     }
     async fn open(dir: PathBuf) -> Result<Self> {
-        let root = Self(dir).git(&["rev-parse", "--show-toplevel"]).await?;
-        Ok(Self(PathBuf::from(root.trim_end_matches(['\r', '\n']))))
+        let raw = Self::from_dir(dir)
+            .git(&["rev-parse", "--show-toplevel", "--absolute-git-dir"])
+            .await?;
+        let mut lines = raw.lines();
+        let root = lines
+            .next()
+            .ok_or("Unable to determine Git repository root.")?
+            .trim_end_matches('\r');
+        let git_dir = lines
+            .next()
+            .ok_or("Unable to determine Git metadata directory.")?
+            .trim_end_matches('\r');
+        Ok(Self {
+            root: PathBuf::from(root),
+            git_dir: PathBuf::from(git_dir),
+        })
+    }
+    fn reveal_path(&self, rel: &str) -> Result<Value> {
+        use std::path::Component;
+        let rel_path = std::path::Path::new(rel);
+        if rel_path.as_os_str().is_empty() || rel_path.is_absolute() {
+            return Err("Invalid repository path.".into());
+        }
+        if rel_path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+            return Err("Invalid repository path.".into());
+        }
+        let root_canon = std::fs::canonicalize(&self.root).map_err(|e| e.to_string())?;
+        let mut candidate = self.root.join(rel_path);
+        while candidate.symlink_metadata().is_err() {
+            match candidate.parent() {
+                Some(parent) if parent.starts_with(&self.root) => candidate = parent.to_path_buf(),
+                _ => {
+                    candidate = self.root.clone();
+                    break;
+                }
+            }
+        }
+        let canon = std::fs::canonicalize(&candidate).map_err(|e| e.to_string())?;
+        if !canon.starts_with(&root_canon) {
+            return Err("Path escapes repository root.".into());
+        }
+        crate::fs::reveal_at(&canon)
+    }
+    fn operation(&self) -> String {
+        if self.git_dir.join("rebase-merge").is_dir() || self.git_dir.join("rebase-apply").is_dir() {
+            "rebase".into()
+        } else if self.git_dir.join("MERGE_HEAD").is_file() {
+            "merge".into()
+        } else if self.git_dir.join("CHERRY_PICK_HEAD").is_file() {
+            "cherry-pick".into()
+        } else if self.git_dir.join("REVERT_HEAD").is_file() {
+            "revert".into()
+        } else {
+            String::new()
+        }
     }
     async fn status(&self) -> Result<Status> {
-        let mut s = parse_status(
-            &self
-                .git(&[
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                    "--renames",
-                ])
-                .await?,
-        )?;
-        s.root = self.0.display().to_string();
+        let raw = self
+            .git(&[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=all",
+                "--renames",
+            ])
+            .await?;
+        let mut s = parse_status(&raw)?;
+        s.operation = self.operation();
+        if !s.operation.is_empty() {
+            let combined = format!("{}\n# op {}", raw, s.operation);
+            s.version = digest(combined.as_bytes());
+        }
+        s.root = self.root.display().to_string();
         Ok(s)
     }
     async fn branches(&self) -> Result<Value> {
@@ -333,7 +403,7 @@ impl Repo {
             let file = s.files.iter().find(|f| f.path == r.path).ok_or(STALE)?;
             if file.work == "?" {
                 if !self
-                    .0
+                    .root
                     .join(&r.path)
                     .symlink_metadata()
                     .is_ok_and(|m| m.is_file())
@@ -387,12 +457,18 @@ impl Repo {
             .files
             .iter()
             .filter(|f| {
-                (r.path.is_empty() || r.path == f.path)
-                    && (if unstage {
-                        !f.index.is_empty() && !f.conflict
-                    } else {
-                        !f.work.is_empty() || f.conflict
-                    })
+                if r.path.is_empty() {
+                    if f.conflict {
+                        return false;
+                    }
+                } else if r.path != f.path {
+                    return false;
+                }
+                if unstage {
+                    !f.index.is_empty() && !f.conflict
+                } else {
+                    !f.work.is_empty() || f.conflict
+                }
             })
             .collect();
         if selected.is_empty() {
@@ -406,7 +482,7 @@ impl Repo {
                 return Err("Resolve conflicts, nested repositories, or submodules first.".into());
             }
             if discard {
-                let path = self.0.join(&f.path);
+                let path = self.root.join(&f.path);
                 inspect.push(path.clone());
                 if f.work == "?" {
                     untracked.push(path);
@@ -456,6 +532,77 @@ impl Repo {
         }
         Ok(Value::Null)
     }
+    async fn resolve_pull_args<'a>(
+        &self,
+        mode: &str,
+        branch: &str,
+        remote: &'a str,
+        target: &'a str,
+    ) -> Vec<&'a str> {
+        match mode {
+            "rebase" => return vec!["pull", "--rebase", "--no-autostash", "--", remote, target],
+            "merge" => {
+                return vec![
+                    "pull",
+                    "--no-rebase",
+                    "--no-edit",
+                    "--no-autostash",
+                    "--",
+                    remote,
+                    target,
+                ];
+            }
+            _ => (),
+        }
+        let raw = self
+            .git(&[
+                "config",
+                "--null",
+                "--get-regexp",
+                r"^(pull\.(rebase|ff)|branch\..+\.rebase)$",
+            ])
+            .await
+            .unwrap_or_default();
+        let branch_key = format!("branch.{branch}.rebase");
+        let (mut branch_rebase, mut pull_rebase, mut pull_ff) =
+            (String::new(), String::new(), String::new());
+        for entry in raw.split_terminator('\0') {
+            let Some((key, val)) = entry.split_once('\n') else {
+                continue;
+            };
+            let v = val.trim().to_ascii_lowercase();
+            if key == branch_key {
+                branch_rebase = v;
+            } else if key == "pull.rebase" {
+                pull_rebase = v;
+            } else if key == "pull.ff" {
+                pull_ff = v;
+            }
+        }
+        let effective_rebase = if !branch_rebase.is_empty() {
+            branch_rebase
+        } else {
+            pull_rebase
+        };
+        if pull_ff == "only" {
+            vec!["pull", "--ff-only", "--no-autostash", "--", remote, target]
+        } else if matches!(
+            effective_rebase.as_str(),
+            "true" | "merges" | "interactive" | "preserve"
+        ) {
+            vec!["pull", "--no-autostash", "--", remote, target]
+        } else {
+            vec![
+                "pull",
+                "--no-rebase",
+                "--no-edit",
+                "--no-autostash",
+                "--",
+                remote,
+                target,
+            ]
+        }
+    }
     async fn network(&self, r: &Request, s: &Status) -> Result<()> {
         if r.op == "fetch" {
             self.git(&["fetch", "--all"]).await?;
@@ -496,16 +643,17 @@ impl Repo {
             return Err("Upstream is not a remote branch.".into());
         }
         if r.op != "push" {
-            self.git(&[
-                "pull",
-                "--ff-only",
-                "--no-rebase",
-                "--no-autostash",
-                "--",
-                remote,
-                target,
-            ])
-            .await?;
+            let pull_args = self
+                .resolve_pull_args(&r.mode, &s.branch, remote, target)
+                .await;
+            if let Err(err) = self.git(&pull_args).await {
+                if let Ok(next) = self.status().await {
+                    if next.files.iter().any(|f| f.conflict) {
+                        return Err("[CREEL_ERR:GIT_CONFLICT] Pull resulted in merge conflicts. Resolve them in Merge Changes.".into());
+                    }
+                }
+                return Err(err);
+            }
         }
         if r.op != "pull" {
             let next = self.status().await?;
@@ -515,10 +663,15 @@ impl Repo {
             if r.op == "sync" && next.ahead == 0 {
                 return Ok(());
             }
-            if next.oid != s.oid {
+            let allow_moved_head = r.op == "sync";
+            if !allow_moved_head && next.oid != s.oid {
                 return Err(STALE.into());
             }
-            self.git(&["push", "--", remote, &format!("{}:{target}", s.oid)])
+            if allow_moved_head && (!next.operation.is_empty() || next.files.iter().any(|f| f.conflict)) {
+                return Err("[CREEL_ERR:GIT_CONFLICT] Pull resulted in merge conflicts. Resolve them in Merge Changes.".into());
+            }
+            let push_oid = if allow_moved_head { &next.oid } else { &s.oid };
+            self.git(&["push", "--", remote, &format!("{push_oid}:{target}")])
                 .await?;
         }
         Ok(())
@@ -536,6 +689,8 @@ impl Repo {
             "message" if !r.hash.is_empty() => return Ok(json!(self.git(&["show","-s","--format=%B",&r.hash]).await?.trim_end())),
             "files" if !r.hash.is_empty() => return self.files(r).await,
             "diff" => return self.diff(r).await,
+            "conflicts" if !r.path.is_empty() => return self.inspect_conflict(&r.path).await,
+            "reveal" if !r.path.is_empty() => return self.reveal_path(&r.path),
             _ => (),
         }
         let s = self.status().await?;
@@ -544,7 +699,15 @@ impl Repo {
         }
         match r.op.as_str() {
             "stage" | "unstage" | "previewDiscard" | "discard" => return self.change(r, &s).await,
+            "resolve" => return self.resolve_conflict(r, &s).await,
+            "continue" | "abort" => return self.finish_operation(&r.op, &s).await,
             "commit" | "amend" => {
+                if r.op == "amend" && !s.operation.is_empty() {
+                    return Err("Finish or abort the in-progress operation before amending.".into());
+                }
+                if r.op == "commit" && s.operation == "rebase" {
+                    return Err("Use Continue to finish the in-progress rebase.".into());
+                }
                 if r.message.trim().is_empty() || s.files.iter().any(|f| f.conflict) {
                     return Err("Enter a commit message and resolve any conflicts.".into());
                 }
@@ -555,8 +718,8 @@ impl Repo {
                 self.run(&args, r.message.as_bytes()).await?;
             }
             "undo" => {
-                if s.oid.is_empty() || s.files.iter().any(|f| f.conflict) {
-                    return Err("No commit to undo, or unresolved conflicts exist.".into());
+                if !s.operation.is_empty() || s.oid.is_empty() || s.files.iter().any(|f| f.conflict) {
+                    return Err("No commit to undo, or an operation/conflict is in progress.".into());
                 }
                 if !r.hash.is_empty() && r.hash != s.oid {
                     return Err(STALE.into());
@@ -648,7 +811,7 @@ pub async fn git(
     let repo = Repo::open(dir).await?;
     if matches!(
         request.op.as_str(),
-        "status" | "branches" | "history" | "files" | "diff" | "message" | "previewDiscard"
+        "status" | "branches" | "history" | "files" | "diff" | "message" | "previewDiscard" | "conflicts" | "reveal"
     ) {
         return repo.execute(&request).await;
     }

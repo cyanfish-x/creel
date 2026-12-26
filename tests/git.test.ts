@@ -15,7 +15,7 @@ function status(overrides: Partial<Status> = {}): Status {
   };
 }
 
-test("groups 正确区分已暂存、工作区、冲突和同步状态", () => {
+test("groups 正确区分合并冲突、已暂存、工作区和同步状态", () => {
   const s = status({
     ahead: 2,
     files: [
@@ -26,17 +26,27 @@ test("groups 正确区分已暂存、工作区、冲突和同步状态", () => {
     ],
   });
   const g = groups(s);
+  expect(g.merge.map((f) => f.path)).toEqual(["d.ts"]);
   expect(g.staged.map((f) => f.path)).toEqual(["a.ts", "b.ts"]);
-  expect(g.work.map((f) => f.path)).toEqual(["b.ts", "c.ts", "d.ts"]);
+  expect(g.work.map((f) => f.path)).toEqual(["b.ts", "c.ts"]);
   expect(g.conflicts).toBe(true);
   expect(g.sync).toBe(false);
 });
 
-test("工作区干净且有上游差异时进入同步态", () => {
+test("工作区干净且有上游差异时进入同步态，进行中操作不进入同步态", () => {
   expect(groups(status({ ahead: 1 })).sync).toBe(true);
   expect(groups(status({ behind: 3 })).sync).toBe(true);
   expect(groups(status({ upstream: "", ahead: 1 })).sync).toBe(false);
   expect(groups(status()).sync).toBe(false);
+  expect(groups(status({ ahead: 1, operation: "merge" })).sync).toBe(false);
+  expect(groups(status({ behind: 1, operation: "rebase" })).sync).toBe(false);
+});
+
+test("joinRepoPath 按根目录风格拼接相对路径", async () => {
+  const { joinRepoPath } = await import("../src/git");
+  expect(joinRepoPath("D:\\dev\\creel", "src/GitPanel.tsx")).toBe("D:\\dev\\creel\\src\\GitPanel.tsx");
+  expect(joinRepoPath("D:\\dev\\creel\\", "/src/git.ts")).toBe("D:\\dev\\creel\\src\\git.ts");
+  expect(joinRepoPath("/repo/sub/", "src/git.ts")).toBe("/repo/sub/src/git.ts");
 });
 
 test("counts 与 fileName 格式化输出", () => {

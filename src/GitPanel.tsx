@@ -1,14 +1,16 @@
-import {useEffect,useRef,useState,type ReactNode} from "react";
-import {formatError} from "./errors";
+import {useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode} from "react";
+import {extractErrorCode,formatError} from "./errors";
 import {useStrings} from "./i18n";
 import type {Strings} from "./locales/en";
 import {Icon} from "./Icon";
 import {Patch,GitHistory} from "./GitHistory";
-import {git,groups,counts,fileName,buildTree,type Status,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
+import {ConflictView} from "./GitConflict";
+import {git,groups,counts,fileName,buildTree,joinRepoPath,type Status,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
 
 type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
+type CtxMenu={x:number;y:number;path:string};
 type BusyOp="sync"|"fetch"|"push"|"pull"|"commit"|"amend"|"undo"|"check"|"branches"|"commitRead"|"other"|"";
 const BUSY_OP_MAP:Partial<Record<Operation,Exclude<BusyOp,"">>>={
  sync:"sync",
@@ -29,6 +31,9 @@ const DONE_MESSAGE_KEY:Partial<Record<Operation,keyof Strings["git"]["done"]>>={
  sync:"sync",
  publish:"publish",
  discard:"discard",
+ resolve:"resolve",
+ continue:"continue",
+ abort:"abort",
 };
 function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  const s=useStrings();
@@ -42,26 +47,29 @@ function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  {p.accept&&<div className="gRow gConfirm"><button onClick={close}>{s.common.cancel}</button><button disabled={p.field!==undefined&&!value.trim()} className={p.danger?"danger":"yes"} onClick={()=>{close();p.accept?.(value)}}>{p.label}</button></div>}
  </dialog>
 }
-function ChangeList({project,files,staged=false,tree=false,revision,act,discard}:{project:number;files:Change[];staged?:boolean;tree?:boolean;revision:string;act:(op:Operation,params?:Params)=>void;discard:(files:Change[],all:boolean)=>void}){
+function ChangeList({project,files,kind,tree=false,revision,busy=false,act,discard,onContextMenu}:{project:number;files:Change[];kind:"merge"|"staged"|"work";tree?:boolean;revision:string;busy?:boolean;act:(op:Operation,params?:Params)=>void;discard:(files:Change[],all:boolean)=>void;onContextMenu:(e:ReactMouseEvent,path:string)=>void}){
  const s=useStrings();
  const [open,toggle]=useState(true);
  const [path,select]=useState("");
  const [closed,setClosed]=useState<Set<string>>(()=>new Set());
- const op=staged?"unstage":"stage",symbol=staged?"minus":"plus";
+ const merge=kind==="merge",staged=kind==="staged";
+ const op:Operation=merge?"resolve":staged?"unstage":"stage",symbol=staged?"minus":"plus";
+ useEffect(()=>{if(path&&!files.some(f=>f.path===path))select("")},[files,path]);
  if(!files.length)return null;
  function fold(dir:string){
   setClosed(prev=>{const next=new Set(prev);if(next.has(dir))next.delete(dir);else next.add(dir);return next});
  }
  function row(f:Change,depth=0){
-  const code=f.conflict?s.git.conflict:staged?f.index:f.work==="?"?"U":f.work;
-  const locked=f.conflict||f.submodule||f.path.endsWith("/");
+  const code=f.conflict?((f.index+f.work)||s.git.conflict):staged?f.index:f.work==="?"?"U":f.work;
+  const locked=f.submodule||f.path.endsWith("/");
+  const canStage=!locked;
   return <div key={f.path}>
-  <div className="gRow gFile">
+  <div className="gRow gFile" onContextMenu={e=>onContextMenu(e,f.path)}>
   <button className="gEntry" style={depth?{paddingLeft:10+depth*14}:undefined} title={f.original?f.original+" → "+f.path:f.path} aria-expanded={path===f.path} onClick={()=>select(path===f.path?"":f.path)}>
-  <Icon name="file"/><span className="clip">{fileName(f.path)}</span><b className={"push "+("AU".includes(code)?"positive":code==="D"||locked?"negative":"")}>{code}</b></button>
-  {!staged&&!locked&&<button className="gDiscard" title={code==="U"?s.git.moveToTrash:s.git.discardChanges} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
-  <button disabled={locked} title={locked?s.git.handleManually:staged?s.git.unstage:s.git.stage} onClick={()=>act(op,{path:f.path})}><Icon name={symbol}/></button></div>
-  {path===f.path&&<Patch {...{project,path,staged,revision}}/>}
+  <Icon name="file"/><span className="clip">{fileName(f.path)}</span><b className={"push "+(merge||code==="D"||locked?"negative":"AU".includes(code)?"positive":"")}>{code}</b></button>
+  {!staged&&!merge&&!locked&&<button className="gDiscard" title={code==="U"?s.git.moveToTrash:s.git.discardChanges} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
+  <button disabled={!canStage||busy} title={locked?s.git.handleManually:merge?s.git.markResolved:staged?s.git.unstage:s.git.stage} onClick={()=>act(op,merge?{path:f.path,mode:"mark"}:{path:f.path})}><Icon name={symbol}/></button></div>
+  {path===f.path&&(merge?<ConflictView {...{project,path:f.path,revision,busy,act}}/>:<Patch {...{project,path,staged,revision}}/>)}
   </div>
  }
  function nodes(list:TreeNode[],depth=0):ReactNode{
@@ -75,10 +83,10 @@ function ChangeList({project,files,staged=false,tree=false,revision,act,discard}
    </div>
   });
  }
- return <div className={"gGroup"+(open?" open":"")}>
- <div className="gRow gSection"><button aria-expanded={open} onClick={()=>toggle(!open)}><Icon name={open?"down":"right"}/>{staged?s.git.staged:s.git.changes}<small>{files.length}</small></button>
- {!staged&&<button title={s.git.discardAll} onClick={()=>discard(files,true)}><Icon name="undo"/></button>}
- <button title={staged?s.git.unstageAll:s.git.stageAll} onClick={()=>act(op)}><Icon name={symbol}/></button></div>
+ return <div className={"gGroup"+(merge?" merge":"")+(open?" open":"")}>
+ <div className="gRow gSection"><button aria-expanded={open} onClick={()=>toggle(!open)}><Icon name={open?"down":"right"}/>{merge?s.git.mergeChanges:staged?s.git.staged:s.git.changes}<small className={merge?"negative":undefined}>{files.length}</small></button>
+ {!staged&&!merge&&<button title={s.git.discardAll} onClick={()=>discard(files,true)}><Icon name="undo"/></button>}
+ {!merge&&<button title={staged?s.git.unstageAll:s.git.stageAll} onClick={()=>act(op)}><Icon name={symbol}/></button>}</div>
  {open&&<div className="gList">{tree?nodes(buildTree(files)):files.map(f=>row(f))}</div>}
  </div>
 }
@@ -109,6 +117,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  const [history,toggleHistory]=useState(false),[menu,toggleMenu]=useState(false);
  const [tree,setTree]=useState(()=>localStorage.getItem("gitView")==="tree");
  const [prompt,ask]=useState<Prompt>();
+ const [ctxMenu,setCtxMenu]=useState<CtxMenu|null>(null);
  const [msg,edit]=useState(drafts.get(project)??"");
  const [revision,bump]=useState(0);
  const seq=useRef(0),running=useRef(false),reading=useRef(false);
@@ -139,17 +148,49 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  useEffect(()=>{
    function key(e:KeyboardEvent){
     if(e.key!=="Escape"||prompt)return;
-    if(menu)toggleMenu(false);
+    if(ctxMenu)setCtxMenu(null);
+    else if(menu)toggleMenu(false);
     else if(innerWidth<=1040)close()
    }
-   function outside(e:PointerEvent){if(!(e.target as Element).closest(".gMenu,.gMore"))toggleMenu(false)}
+   function outside(e:PointerEvent){
+    const target=e.target as Element|null;
+    if(!target?.closest(".gMenu,.gMore"))toggleMenu(false);
+    if(!target?.closest(".gContextMenu"))setCtxMenu(null);
+   }
+   function dismissCtx(){setCtxMenu(null)}
    document.addEventListener("keydown",key);document.addEventListener("pointerdown",outside);
-   return ()=>{document.removeEventListener("keydown",key);document.removeEventListener("pointerdown",outside)}
- },[menu,prompt,close]);
+   window.addEventListener("blur",dismissCtx);
+   window.addEventListener("scroll",dismissCtx,true);
+   return ()=>{
+    document.removeEventListener("keydown",key);document.removeEventListener("pointerdown",outside);
+    window.removeEventListener("blur",dismissCtx);
+    window.removeEventListener("scroll",dismissCtx,true);
+   }
+ },[menu,ctxMenu,prompt,close]);
+ function openFileMenu(e:ReactMouseEvent,filePath:string){
+  e.preventDefault();
+  e.stopPropagation();
+  toggleMenu(false);
+  const x=Math.max(8,Math.min(e.clientX,window.innerWidth-196));
+  const y=Math.max(8,Math.min(e.clientY,window.innerHeight-124));
+  setCtxMenu({x,y,path:filePath});
+ }
+ function copyFilePath(text:string){
+  setCtxMenu(null);
+  navigator.clipboard.writeText(text).then(()=>notify(strings.git.contextMenu.copiedPath),()=>notify(strings.gitHistory.clipboardDenied));
+ }
+ function revealFileInExplorer(filePath:string){
+  setCtxMenu(null);
+  void git(project,"reveal",{path:filePath}).catch(e=>fail(formatError(e,strings.errors)||strings.git.opFailed));
+ }
  async function perform(op:Exclude<BusyOp,"">,action:()=>Promise<void>){
    if(running.current)return;
-   running.current=true;setBusyOp(op);fail("");notify("");toggleMenu(false);ask(undefined);
-   try{await action()}catch(e){fail(formatError(e,strings.errors)||strings.git.opFailed)}
+   running.current=true;setBusyOp(op);fail("");notify("");toggleMenu(false);setCtxMenu(null);ask(undefined);
+   try{await action()}catch(e){
+     if(extractErrorCode(e).code!=="GIT_CONFLICT"){
+       fail(formatError(e,strings.errors)||strings.git.opFailed)
+     }
+   }
    finally{running.current=false;await refresh();setBusyOp("")}
  }
  const version=status?.version;
@@ -162,7 +203,10 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
      if(after){
        const next=await git<Status>(project,"status");
        if(next.branch!==status?.branch)throw new Error(strings.git.committedBranchChanged);
-       try{await git(project,after,{version:next.version})}catch(e){throw new Error(strings.git.committedRemoteFailed(formatError(e,strings.errors)))}
+       try{await git(project,after,{version:next.version})}catch(e){
+         if(extractErrorCode(e).code==="GIT_CONFLICT")return;
+         throw new Error(strings.git.committedRemoteFailed(formatError(e,strings.errors)))
+       }
      }
      const doneKey=DONE_MESSAGE_KEY[after??op];
      notify(doneKey?strings.git.done[doneKey]:"")
@@ -205,9 +249,20 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
   })
  }
  function show(s:Status){
-  const {staged,work,conflicts,sync}=groups(s);
-  const disabled=!staged.length||!msg.trim()||conflicts;
+  const {merge,staged,work,conflicts,sync}=groups(s);
+  const disabled=!staged.length||!msg.trim()||conflicts||s.operation==="rebase";
   const branch=s.branch||"HEAD · "+s.oid.slice(0,7);
+  const opLabel=s.operation?strings.git.op[s.operation]:"";
+  function confirmAbort(){
+   if(!s.operation)return;
+   ask({
+    title:strings.git.abortTitle(opLabel),
+    content:<p>{strings.git.abortBody}</p>,
+    label:strings.git.abortBtn,
+    danger:true,
+    accept:()=>act("abort"),
+   });
+  }
   function confirmCommit(after?:"sync"|"push"|"amend"){
    toggleMenu(false);
    if(after!=="amend"){act("commit",{message:msg},after);return}
@@ -250,14 +305,15 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     <button onClick={()=>{toggleMenu(false);void refresh(true)}}>{strings.common.refresh}</button>
     <hr/>
     <button disabled={!s.upstream} onClick={()=>act("pull")}>{strings.git.pull}<kbd>Pull</kbd></button>
+    <button disabled={!s.upstream} onClick={()=>act("pull",{mode:"rebase"})}>{strings.git.pullRebase}</button>
     <button disabled={!s.branch||!s.oid} onClick={()=>s.upstream?act("push"):branchDialog("publish")}>{s.upstream?strings.git.push:strings.git.publishBranch}<kbd>Push</kbd></button>
     <button onClick={()=>act("fetch")}>{strings.git.fetch}<kbd>Fetch</kbd></button>
     <button disabled={!s.upstream} onClick={()=>act("sync")}>{strings.git.syncChanges("")}<kbd>Sync</kbd></button>
     <hr/>
     <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("push")}>{strings.git.commitAndPush}</button>
     <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("sync")}>{strings.git.commitAndSync}</button>
-    <button disabled={!s.oid||conflicts} onClick={()=>confirmCommit("amend")}>{strings.git.amendLast}</button>
-    <button disabled={!s.oid||conflicts} onClick={()=>confirmUndo()}>{strings.git.undoLast}</button>
+    <button disabled={!s.oid||conflicts||!!s.operation} onClick={()=>confirmCommit("amend")}>{strings.git.amendLast}</button>
+    <button disabled={!s.oid||conflicts||!!s.operation} onClick={()=>confirmUndo()}>{strings.git.undoLast}</button>
     <hr/><button onClick={()=>branchDialog("branches")}>{strings.git.branchesTitle}</button><button onClick={()=>branchDialog("remotes")}>{strings.git.remotesTitle}</button>
     <hr/><button disabled={!work.length} onClick={()=>act("stage")}>{strings.git.stageAll}</button>
     <button disabled={!staged.length} onClick={()=>act("unstage")}>{strings.git.unstageAll}</button>
@@ -271,9 +327,15 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     <Icon name={busyOp||sync?"refresh":"check"}/>{busyText||(sync?strings.git.syncChanges(counts(s)):strings.git.commit+(staged.length?" ("+staged.length+")":""))}</button>
    </div>
    <div className="gChanges">
-    {conflicts&&<div className="gNote negative">{strings.git.conflictsHint}</div>}
-    <ChangeList {...{project,act,discard,tree}} files={staged} staged revision={s.version}/>
-    <ChangeList {...{project,act,discard,tree}} files={work} revision={String(revision)}/>
+    {s.operation&&<div className="gRow gOpBar">
+     <strong className="clip">{opLabel}</strong>
+     <button className="push" disabled={!!busyOp} onClick={confirmAbort}>{strings.git.abortOp}</button>
+     <button className="yes" disabled={!!busyOp||conflicts} onClick={()=>act("continue")}>{strings.git.continueOp}</button>
+    </div>}
+    {conflicts&&!s.operation&&<div className="gNote negative">{strings.git.conflictsHint}</div>}
+    <ChangeList {...{project,act,discard,tree}} kind="merge" files={merge} revision={String(revision)} busy={!!busyOp} onContextMenu={openFileMenu}/>
+    <ChangeList {...{project,act,discard,tree}} kind="staged" files={staged} revision={s.version} busy={!!busyOp} onContextMenu={openFileMenu}/>
+    <ChangeList {...{project,act,discard,tree}} kind="work" files={work} revision={String(revision)} busy={!!busyOp} onContextMenu={openFileMenu}/>
    </div>
   </div>
   <GitHistory {...{project,toggle,notify}} open={history} status={s}/>
@@ -282,6 +344,12 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  return <div className="gRoot" ref={panel}>
  {error&&<div className="gError" role="alert"><button title={strings.git.closeAlert} onClick={()=>fail("")}>×</button>{error}</div>}
  <div className="gBody" inert={!!busyOp}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
+ {ctxMenu&&status&&<div className="gContextMenu" role="menu" style={{left:ctxMenu.x,top:ctxMenu.y}}>
+  <button role="menuitem" onClick={()=>copyFilePath(ctxMenu.path)}><Icon name="copy"/>{strings.git.contextMenu.copyRelativePath}</button>
+  <button role="menuitem" onClick={()=>copyFilePath(joinRepoPath(status.root,ctxMenu.path))}><Icon name="copy"/>{strings.git.contextMenu.copyAbsolutePath}</button>
+  <hr/>
+  <button role="menuitem" onClick={()=>revealFileInExplorer(ctxMenu.path)}><Icon name="external"/>{strings.git.contextMenu.revealInExplorer}</button>
+ </div>}
  {prompt&&<Modal prompt={prompt} close={()=>ask(undefined)}/>}
  {notice&&<div role="status" className="gToast">{notice}</div>}
  </div>

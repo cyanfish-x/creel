@@ -239,12 +239,193 @@
   flex: 0 1 auto;
 }
 .gGroup.open:has(+ .gGroup.open) {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   max-height: 45%;
+}
+.gGroup.merge.open:has(+ .gGroup.open) {
+  max-height: 55%;
 }
 .gGroup.open + .gGroup.open {
   flex: 1 1 0;
   border-top: 1px solid var(--line);
+}
+.gOpBar {
+  flex: none;
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 12px;
+  gap: 6px;
+}
+.gOpBar strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.gOpBar button {
+  padding: 3px 9px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.gOpBar button.yes {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: transparent;
+}
+.gOpBar button.yes:enabled:hover {
+  background: var(--btn-primary-hover);
+}
+.gitDock .gOpBar button.yes:disabled,
+.gitDock .gConflictActions button.yes:disabled {
+  background: var(--soft);
+  color: var(--muted);
+  opacity: 1;
+}
+.gitDock small.negative {
+  color: var(--negative);
+  background: color-mix(in srgb, var(--negative) 14%, transparent);
+}
+.gConflictPatch .gConflictHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.gConflictCode {
+  flex: none;
+  margin-left: auto;
+  font: 600 10px/16px Consolas, monospace;
+  font-style: normal;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--negative);
+  background: color-mix(in srgb, var(--negative) 14%, transparent);
+}
+.gConflictNotice {
+  padding: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.gConflictNotice.negative {
+  color: var(--negative);
+}
+.gConflictBlock + .gConflictBlock {
+  border-top: 1px solid var(--line);
+}
+.gConflictActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.gConflictIdx {
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.gConflictActions button {
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--divider);
+  background: var(--bg);
+  color: var(--ink);
+}
+.gConflictActions button:enabled:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.gConflictActions button.yes {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: transparent;
+}
+.gConflictBlock pre > span {
+  display: block;
+  min-width: max-content;
+  padding: 0 8px;
+  white-space: pre;
+}
+.gConflictBlock pre .gCtx {
+  color: var(--muted);
+}
+.gConflictBlock pre .gConflictTag {
+  font-size: 10px;
+  line-height: 1.5;
+  font-weight: 600;
+  padding-top: 2px;
+  padding-bottom: 1px;
+}
+.gConflictBlock pre .gConflictTag.current,
+.gConflictBlock pre .gCurrent {
+  background: var(--insert-bg);
+}
+.gConflictBlock pre .gConflictTag.current {
+  color: var(--positive);
+}
+.gConflictBlock pre .gConflictTag.base,
+.gConflictBlock pre .gBase {
+  background: var(--soft);
+}
+.gConflictBlock pre .gConflictTag.base {
+  color: var(--muted);
+}
+.gConflictBlock pre .gConflictTag.incoming,
+.gConflictBlock pre .gIncoming {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.gConflictBlock pre .gConflictTag.incoming {
+  color: var(--accent);
+}
+.gConflictBlock pre .gEmpty {
+  min-height: 1.2em;
+}
+.gConflictFallback .gConflictActions {
+  border-bottom: none;
+}
+.gContextMenu {
+  position: fixed;
+  z-index: 40;
+  min-width: 184px;
+  padding: 5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px #12293a28;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dark .gContextMenu {
+  background: var(--composer-bg);
+}
+.gContextMenu button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.gContextMenu button svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.gContextMenu hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 3px 4px;
 }
 .gList {
   flex: 1;

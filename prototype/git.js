@@ -50,19 +50,38 @@ const gitPanel = (() => {
     return `<div class="gitSection"><button data-fold="${id}" aria-expanded="${open}">${icon(open?'down':'right')}${label} ${count==null?'':'<small>'+count+'</small>'}</button>${actions}</div>${open?body:''}`
   }
   function group(s,staged){
-    const list=s.edits.filter(e=>s.staged.has(e.path)===staged)
+    const list=s.edits.filter(e=>!e.conflict&&s.staged.has(e.path)===staged)
     if(!list.length)return ''
     const actions=(staged?'':'<button data-discard="all" title="丢弃全部未暂存修改">'+icon('undo')+'</button>')+
       `<button data-all="${+staged}" title="${staged?'全部取消暂存':'全部暂存'}">${icon(staged?'minus':'plus')}</button>`
     const rows=list.map(e=>{
       const idx=s.edits.indexOf(e), added=e.before===null
-      return `<div class="gitFile">
+      return `<div class="gitFile" data-path="${esc(e.path)}">
         <button class="entry" data-diff="w${idx}" title="${e.path}">${icon('file')}<span>${name(e.path)}</span><b class="push ${added?'green':''}">${added?(staged?'A':'U'):'M'}</b></button>
         ${staged?'':'<button data-discard="'+idx+'" title="'+(added?'移入回收站':'丢弃修改')+'">'+icon(added?'trash':'undo')+'</button>'}
         <button data-stage="${idx}" title="${staged?'取消暂存':'暂存'}">${icon(staged?'minus':'plus')}</button>
       </div>${s.diff==='w'+idx?lines(e):''}`
     }).join('')
     return section(s,staged?'index':'work',staged?'已暂存':'更改',list.length,actions,rows)
+  }
+  function conflictGroup(s){
+    const list=s.edits.filter(e=>e.conflict)
+    if(!list.length)return ''
+    const rows=list.map(e=>{
+      const idx=s.edits.indexOf(e)
+      const block=s.diff==='c'+idx?'<div class="patch conflictPatch"><div class="patchPath">'+esc(e.path)+'</div><div class="conflictActions"><button>采用当前</button><button>采用传入</button><button>保留双方</button></div><pre><span class="add">当前更改</span><span class="del">传入更改</span></pre></div>':''
+      return `<div class="gitFile" data-path="${esc(e.path)}">
+        <button class="entry" data-diff="c${idx}" title="${e.path}">${icon('file')}<span>${name(e.path)}</span><b class="push red">!</b></button>
+        <button data-resolve="${idx}" title="标记为已解决">${icon('plus')}</button>
+      </div>${block}`
+    }).join('')
+    return section(s,'merge','合并更改',list.length,'',rows)
+  }
+  function opBanner(s){
+    if(!s.operation)return ''
+    const names={merge:'正在合并',rebase:'正在变基','cherry-pick':'正在拣选',revert:'正在还原'}
+    const hasConflicts=s.edits.some(e=>e.conflict)
+    return `<div class="gitOpBar"><span>${names[s.operation]||s.operation}</span><button data-op="abort">中止</button><button data-op="continue" ${hasConflicts?'disabled':''}>继续</button></div>`
   }
   function history(s,remote,ahead){
     const log=head(s)
@@ -123,6 +142,7 @@ const gitPanel = (() => {
         <button aria-controls="repoMenu" aria-expanded="false" title="更多 Git 操作">•••</button>
         <div class="gitMenu" id="repoMenu" hidden>
           <button data-sync="pull" ${remote?'':'disabled'}>拉取<kbd>Pull</kbd></button>
+          <button data-sync="pullRebase" ${remote?'':'disabled'}>拉取（变基）</button>
           <button data-sync="push">${remote?'推送':'发布分支'}<kbd>Push</kbd></button>
           <button data-sync="fetch">获取<kbd>Fetch</kbd></button>
           <button data-sync="sync" ${remote?'':'disabled'}>同步更改<kbd>Sync</kbd></button>
@@ -138,7 +158,8 @@ const gitPanel = (() => {
       <div class="gitWork">
       <textarea rows="2" id="message" aria-label="提交信息" placeholder="提交信息">${esc(s.msg)}</textarea>
       <div class="gitPrimary">${action}</div>
-      ${s.edits.length?group(s,true)+group(s,false):''}
+      ${opBanner(s)}
+      ${s.edits.length?conflictGroup(s)+group(s,true)+group(s,false):''}
       </div>
       ${history(s,remote,ahead)}
     </div>`
@@ -212,11 +233,10 @@ const gitPanel = (() => {
       }
       return finish('已获取 origin 的最新状态')
     }
-    if(op==='pull'){
+    if(op==='pull'||op==='pullRebase'){
       if(!behind)return notice('当前分支已是最新')
-      if(ahead)return notice('分支已分叉，无法快进。请先合并或变基')
       s.local.set(s.branch,remote);s.detail=s.diff=null
-      return finish('已拉取 '+behind+' 个提交')
+      return finish(op==='pullRebase'?'已变基拉取 '+behind+' 个提交':'已拉取 '+behind+' 个提交')
     }
     if(behind)return notice('远程有新提交，请先拉取')
     if(!ahead)return notice('没有需要推送的提交')
@@ -249,7 +269,7 @@ const gitPanel = (() => {
       view.inert=true
       const button=view.querySelector('.gitPrimary button')
       button.disabled=false
-      button.innerHTML=icon('fetch')+({push:'正在推送',pull:'正在拉取',sync:'正在同步',fetch:'正在获取',refresh:'正在刷新'})[op]
+      button.innerHTML=icon('fetch')+({push:'正在推送',pull:'正在拉取',pullRebase:'正在拉取',sync:'正在同步',fetch:'正在获取',refresh:'正在刷新'})[op]
       button.classList.add('pending')
       setTimeout(()=>{
         if(!view.isConnected)return
