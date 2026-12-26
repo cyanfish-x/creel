@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Strings } from "./locales/en";
 import type { ModeOption } from "./models";
 
 export type AgentId = string;
@@ -50,12 +52,22 @@ export type AgentDescriptor = {
   id: AgentId;
   name: string;
   icon: string;
+  custom?: boolean;
   defaultPermissionMode: string;
   permissionModes: PermissionModeDescriptor[];
   defaultSource: string;
   profiles: ProfileDescriptor[];
   cli: CliCommandsDescriptor;
   capabilities: AgentCapabilities;
+};
+
+export type CustomAgentConfig = {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  enabled: boolean;
 };
 
 export const BUILTIN_AGENTS: AgentDescriptor[] = [
@@ -341,4 +353,80 @@ export function getCliCommands(
   agents: readonly AgentDescriptor[] = registeredAgents,
 ): CliCommandsDescriptor | undefined {
   return getAgentDescriptor(id, agents)?.cli;
+}
+
+export function slugifyAgentId(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+}
+
+export function parseArgsLine(raw: string): string[] {
+  const args: string[] = [];
+  let cur = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur) {
+        args.push(cur);
+        cur = "";
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) args.push(cur);
+  return args;
+}
+
+export function formatArgsLine(args: readonly string[]): string {
+  return args
+    .map((a) => (/\s/.test(a) ? `"${a.replaceAll('"', '\\"')}"` : a))
+    .join(" ");
+}
+
+export async function listCustomAgents(): Promise<CustomAgentConfig[]> {
+  return invoke<CustomAgentConfig[]>("list_custom_agents");
+}
+
+export async function pickCustomAgentExecutable(
+  strings: Strings,
+): Promise<string | null> {
+  return invoke<string | null>("pick_custom_agent_executable", {
+    title: strings.customAgents.pickTitle,
+    filterName: strings.dialogs.executableFilter,
+  });
+}
+
+export async function saveCustomAgent(
+  agent: CustomAgentConfig,
+): Promise<AgentDescriptor[]> {
+  const list = await invoke<AgentDescriptor[]>("save_custom_agent", { agent });
+  return setRegisteredAgents(list);
+}
+
+export async function deleteCustomAgent(id: string): Promise<AgentDescriptor[]> {
+  const list = await invoke<AgentDescriptor[]>("delete_custom_agent", { id });
+  return setRegisteredAgents(list);
+}
+
+export async function listenAgentsUpdated(
+  handler: (descriptors: AgentDescriptor[]) => void,
+): Promise<UnlistenFn> {
+  return listen<AgentDescriptor[]>("agents-updated", (event) => {
+    if (Array.isArray(event.payload) && event.payload.length > 0) {
+      handler(setRegisteredAgents(event.payload));
+    }
+  });
 }

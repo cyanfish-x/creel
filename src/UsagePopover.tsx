@@ -76,6 +76,7 @@ type Props = {
   toggle: () => void;
   contextUsage?: ContextUsage;
   hasHistory?: boolean;
+  supportsQuota?: boolean;
   usage?: UsageSnapshot;
   loading?: boolean;
   error?: string;
@@ -88,6 +89,7 @@ export function UsagePopover({
   toggle,
   contextUsage,
   hasHistory = false,
+  supportsQuota = true,
   usage,
   loading,
   error,
@@ -228,6 +230,7 @@ export function UsagePopover({
             )}
           </section>
 
+          {supportsQuota && (
           <section className="usageSection">
             <div className="usageHead">
               <span className="usageTitle">{s.usagePopover.usageTitle}</span>
@@ -287,6 +290,7 @@ export function UsagePopover({
               <p className="usageEmpty">{s.usagePopover.noData}</p>
             )}
           </section>
+          )}
         </div>
       )}
     </div>

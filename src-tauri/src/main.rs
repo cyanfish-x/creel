@@ -1101,6 +1101,7 @@ fn main() {
                 .map(|root| config::LocalConfigStore::with_dir(root.clone()))
                 .unwrap_or_else(config::LocalConfigStore::in_memory);
             config::set_runtime_proxy_config(local_config.proxy_config());
+            adapters::registry().sync_custom_agents(&local_config.custom_agents());
             let cli_tasks = agent::env::CliTaskRegistry::default();
             let default_attachments_dir = app_data_root.as_ref().map(|root| root.join("attachments"));
             let attachments_cfg = local_config.attachments_config();
@@ -1163,14 +1164,18 @@ fn main() {
             let initial_key = normalize_path(&initial_cwd);
             let app_handle = app.handle().clone();
             for agent_name in adapters::registry().ids() {
+                let supports_quota = adapters::registry()
+                    .get(&agent_name)
+                    .is_some_and(|a| a.descriptor().capabilities.quota_usage);
                 let cache = model_cache.clone();
                 let cfg = local_config.clone();
                 let cwd = initial_cwd.clone();
                 let key = initial_key.clone();
+                let model_agent = agent_name.clone();
                 tauri::async_runtime::spawn(async move {
-                    let manual_path = cfg.cli_path(agent_name);
+                    let manual_path = cfg.cli_path(&model_agent);
                     let _ = cache
-                        .get(agent_name, &cwd, &key, None, true, manual_path.as_deref())
+                        .get(&model_agent, &cwd, &key, None, true, manual_path.as_deref())
                         .await;
                 });
 
@@ -1178,28 +1183,31 @@ fn main() {
                 let lcfg = local_config.clone();
                 let handle = app_handle.clone();
                 let list_cwd = initial_cwd.clone();
+                let list_agent = agent_name.clone();
                 tauri::async_runtime::spawn(async move {
-                    let lock = hcache.list_lock(agent_name);
+                    let lock = hcache.list_lock(&list_agent);
                     let _guard = lock.lock().await;
                     let state = handle.state::<Shared>();
                     if let Ok(items) =
-                        fetch_and_store_list(state.inner(), &hcache, &lcfg, agent_name, &list_cwd)
+                        fetch_and_store_list(state.inner(), &hcache, &lcfg, &list_agent, &list_cwd)
                             .await
                     {
                         let _ = handle.emit(
                             "sessions-updated",
-                            json!({"agent": agent_name, "items": items}),
+                            json!({"agent": list_agent, "items": items}),
                         );
                     }
                 });
 
-                spawn_usage_refresh(
-                    app_handle.clone(),
-                    usage_cache.clone(),
-                    local_config.clone(),
-                    agent_name.to_owned(),
-                    initial_cwd.clone(),
-                );
+                if supports_quota {
+                    spawn_usage_refresh(
+                        app_handle.clone(),
+                        usage_cache.clone(),
+                        local_config.clone(),
+                        agent_name,
+                        initial_cwd.clone(),
+                    );
+                }
             }
             let config = &app.config().app.windows[0];
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
@@ -1241,6 +1249,10 @@ fn main() {
             cli_commands::cancel_cli_install,
             cli_commands::get_proxy_config,
             cli_commands::set_proxy_config,
+            cli_commands::list_custom_agents,
+            cli_commands::pick_custom_agent_executable,
+            cli_commands::save_custom_agent,
+            cli_commands::delete_custom_agent,
             fs::fs,
             git::git,
             window_uses_css_border,

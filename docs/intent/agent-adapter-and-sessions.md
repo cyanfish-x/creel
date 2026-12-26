@@ -1,6 +1,6 @@
 # 会话管理重构与可扩展 Agent 适配器架构
 
-> 状态：M1 + M2 已落地，下一步 M3 | 适用：Creel 桌面端 | 配套实测：[本机协议实测](../protocol.md#antigravity-桌面端目录写入与隔离实测)
+> 状态：M1 + M2 + M3 通用外部 ACP 已落地 | 适用：Creel 桌面端 | 配套文档：[本机协议实测](../protocol.md#antigravity-桌面端目录写入与隔离实测)、[外部 ACP 接入规范](../acp-extension.md)
 
 ## 1. 确认意图
 

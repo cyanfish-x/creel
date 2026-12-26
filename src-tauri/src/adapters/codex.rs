@@ -34,7 +34,7 @@ pub(crate) fn is_codex_desktop_standalone_path(path: &Path) -> bool {
 }
 
 impl AgentAdapter for CodexAdapter {
-    fn id(&self) -> &'static str {
+    fn id(&self) -> &str {
         "codex"
     }
 
@@ -43,6 +43,7 @@ impl AgentAdapter for CodexAdapter {
             id: "codex".into(),
             name: "Codex".into(),
             icon: "codex".into(),
+            custom: false,
             default_permission_mode: "read-only".into(),
             permission_modes: vec![
                 PermissionModeDescriptor {

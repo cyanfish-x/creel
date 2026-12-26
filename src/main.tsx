@@ -48,6 +48,7 @@ import {
   getPermissionModes,
   getProfileDescriptor,
   getRegisteredAgents,
+  listenAgentsUpdated,
   loadRegisteredAgents,
   supportsStructuredSkillInput,
   type AgentDescriptor,
@@ -462,6 +463,8 @@ function App({
   const agentIds = getAgentIds(registeredAgents);
   const createTargets = getCreateTargets(registeredAgents);
   const agentNameOf = (id: Agent) => getAgentDisplayName(id, registeredAgents);
+  const agentIconOf = (id: Agent) =>
+    getAgentDescriptor(id, registeredAgents)?.icon ?? id;
   const [settings, setSettings] = useState<Settings>(() => {
     const loaded = loadSettings();
     applyDocumentLang(resolveLocale(loaded.locale));
@@ -879,6 +882,9 @@ function App({
   const loadUsage = useCallback(
     async (target: Agent, force = false) => {
       if (!isTauri()) return;
+      if (getAgentDescriptor(target)?.capabilities.quotaUsage === false) {
+        return;
+      }
       setUsageLoading((prev) => ({ ...prev, [target]: true }));
       if (force) setUsageError((prev) => ({ ...prev, [target]: "" }));
       try {
@@ -1287,10 +1293,33 @@ function App({
         setUsageError((prev) => ({ ...prev, [snap.agent]: "" }));
       }
     });
+    const unlistenAgentsPromise = listenAgentsUpdated((list) => {
+      if (!alive) return;
+      setRegisteredAgents(list);
+      void refreshCliEnv();
+      for (const desc of list) {
+        if (!desc.custom) continue;
+        invoke<SessionSummary[]>("list_sessions", { agent: desc.id })
+          .then((items) => {
+            if (alive) {
+              setChats((prev) =>
+                hydrateSessionDrafts(
+                  mergeRemoteSessions(prev, items, {
+                    reconcileAgent: desc.id,
+                    keepId: selectedId.current,
+                  }),
+                ),
+              );
+            }
+          })
+          .catch(() => {});
+      }
+    });
     return () => {
       alive = false;
       void unlistenPromise.then((unlisten) => unlisten());
       void unlistenUsagePromise.then((unlisten) => unlisten());
+      void unlistenAgentsPromise.then((unlisten) => unlisten());
     };
   }, [native]);
   useEffect(() => {
@@ -1933,7 +1962,7 @@ function App({
             select(c.id);
           }}
         >
-          <Icon name={c.agent} />
+          <Icon name={agentIconOf(c.agent)} />
           <span className="clip">{chatTitle(c, strings)}</span>
           {opts?.projectLabel && (
             <span className="threadProjTag" title={c.project.path}>
@@ -3436,7 +3465,7 @@ function App({
                         }
                         onClick={() => choose(t.agent, t.source)}
                       >
-                        <Icon name={t.agent} />
+                        <Icon name={agentIconOf(t.agent)} />
                         {label}
                       </button>
                     );
@@ -3844,7 +3873,7 @@ function App({
                       className={agentSubOpen ? "active" : undefined}
                       onClick={() => setAgentSubOpen((v) => !v)}
                     >
-                      <Icon name={agent} />
+                      <Icon name={agentIconOf(agent)} />
                       <span>{strings.main.switchAgent}</span>
                       <Icon name="right" />
                     </button>
@@ -3868,7 +3897,7 @@ function App({
                               aria-checked={checked}
                               onClick={() => choose(t.agent, t.source)}
                             >
-                              <Icon name={t.agent} />
+                              <Icon name={agentIconOf(t.agent)} />
                               <span>{label}</span>
                               {checked && <Icon name="check" />}
                             </button>
@@ -3917,6 +3946,7 @@ function App({
               )}
               <ModelPicker
                 chat={current}
+                icon={agentIconOf(agent)}
                 native={native}
                 menu={menu}
                 setMenu={setMenu}
@@ -3933,6 +3963,10 @@ function App({
                   }}
                   contextUsage={current.contextUsage}
                   hasHistory={turns.length > 0}
+                  supportsQuota={
+                    getAgentDescriptor(agent, registeredAgents)?.capabilities
+                      .quotaUsage ?? true
+                  }
                   usage={usageByAgent[agent]}
                   loading={usageLoading[agent]}
                   error={usageError[agent]}
@@ -4228,7 +4262,7 @@ function App({
                     onMouseEnter={() => setSearchIdx(i)}
                     onClick={() => openSearchHit(c)}
                   >
-                    <Icon name={c.agent} />
+                    <Icon name={agentIconOf(c.agent)} />
                     <div className="searchText">
                       <div className="searchRow">
                         <span className="clip">{highlight(c.title, search)}</span>

@@ -315,7 +315,20 @@ pub use usage::UsageCache;
 fn initialize(agy: bool) -> Value {
     let info = json!({"name":"creel","version":env!("CARGO_PKG_VERSION")});
     let init = if agy {
-        json!({"protocolVersion":1,"clientInfo":info,"clientCapabilities":{}})
+        json!({
+            "protocolVersion": 1,
+            "clientInfo": info,
+            "clientCapabilities": {
+                "_meta": {
+                    "creel": {
+                        "version": 1,
+                        "turnUsage": true,
+                        "usage": true,
+                        "searchSessions": true
+                    }
+                }
+            }
+        })
     } else {
         json!({"clientInfo":info})
     };
@@ -353,6 +366,49 @@ fn spawn_args<'a>(
     }
 }
 
+fn find_command_in_path(trimmed: &str, path_var: &OsStr) -> Option<PathBuf> {
+    for dir in std_env::split_paths(path_var) {
+        let candidate = dir.join(trimmed);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        #[cfg(windows)]
+        if !trimmed.to_ascii_lowercase().ends_with(".exe") {
+            let with_exe = dir.join(format!("{trimmed}.exe"));
+            if with_exe.is_file() {
+                return Some(with_exe);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn resolve_custom_command(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let direct = PathBuf::from(trimmed);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if direct.is_absolute() {
+        return None;
+    }
+    if let Some(path_var) = std_env::var_os("PATH") {
+        if let Some(found) = find_command_in_path(trimmed, &path_var) {
+            return Some(found);
+        }
+    }
+    #[cfg(windows)]
+    if let Some(reg_path) = read_windows_registry_path() {
+        if let Some(found) = find_command_in_path(trimmed, &reg_path) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 fn spawn(
     name: &str,
     cwd: &Path,
@@ -360,6 +416,37 @@ fn spawn(
     skip_permissions: bool,
     manual_path: Option<&str>,
 ) -> Result<tokio::process::Child> {
+    if let Some(launch) = crate::adapters::registry()
+        .get(name)
+        .and_then(|a| a.custom_launch())
+    {
+        let exe = resolve_custom_command(&launch.command).ok_or_else(|| {
+            format!(
+                "[CREEL_ERR:CLI_NOT_FOUND:{name}] Custom ACP executable not found: {}",
+                launch.command
+            )
+        })?;
+        let mut cmd = Command::new(exe);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        crate::config::apply_proxy_env(
+            &mut cmd,
+            crate::config::current_effective_proxy().as_deref(),
+        );
+        for (k, v) in &launch.env {
+            cmd.env(k, v);
+        }
+        let child = cmd
+            .args(&launch.args)
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(child);
+    }
     let agy = match name {
         "agy" => true,
         "codex" => false,
@@ -519,7 +606,7 @@ async fn exchange_with_images(
 ) -> Result<RunOutcome> {
     let mut on_sent = Some(on_sent);
     let (text, choice) = prompt;
-    let agy = name == "agy";
+    let agy = name != "codex";
     let mut lines = BufReader::new(output).lines();
     write(&mut input, initialize(agy)).await?;
     let mut sent = false;

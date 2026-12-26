@@ -211,3 +211,88 @@ pub fn set_proxy_config(
     config::set_runtime_proxy_config(saved.clone());
     Ok(proxy_config_payload(&saved))
 }
+
+#[tauri::command]
+pub fn list_custom_agents(
+    local_config: State<'_, config::LocalConfigStore>,
+) -> Vec<config::CustomAgentConfig> {
+    local_config.custom_agents()
+}
+
+#[tauri::command]
+pub async fn pick_custom_agent_executable(
+    title: Option<String>,
+    filter_name: Option<String>,
+) -> Result<Option<String>, String> {
+    let dialog_title = title
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Select ACP agent executable");
+    let dialog = rfd::AsyncFileDialog::new().set_title(dialog_title);
+    #[cfg(windows)]
+    let dialog = {
+        let label = filter_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Executable files");
+        dialog.add_filter(label, &["exe", "cmd", "bat", "mjs", "js", "py"])
+    };
+    #[cfg(not(windows))]
+    let _ = &filter_name;
+    let Some(file) = dialog.pick_file().await else {
+        return Ok(None);
+    };
+    Ok(Some(file.path().display().to_string()))
+}
+
+#[tauri::command]
+pub async fn save_custom_agent(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    local_config: State<'_, config::LocalConfigStore>,
+    model_cache: State<'_, agent::ModelCache>,
+    history_cache: State<'_, agent::HistoryCache>,
+    usage_cache: State<'_, agent::UsageCache>,
+    agent: config::CustomAgentConfig,
+) -> Result<Vec<adapters::AgentDescriptor>, String> {
+    let agent_id = agent.id.trim().to_ascii_lowercase();
+    let updated = local_config.upsert_custom_agent(agent)?;
+    adapters::registry().sync_custom_agents(&updated);
+    clear_agent_caches(
+        state.inner(),
+        model_cache.inner(),
+        history_cache.inner(),
+        usage_cache.inner(),
+        &agent_id,
+    );
+    let descriptors = adapters::registry().descriptors();
+    let _ = app.emit("agents-updated", &descriptors);
+    Ok(descriptors)
+}
+
+#[tauri::command]
+pub async fn delete_custom_agent(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    local_config: State<'_, config::LocalConfigStore>,
+    model_cache: State<'_, agent::ModelCache>,
+    history_cache: State<'_, agent::HistoryCache>,
+    usage_cache: State<'_, agent::UsageCache>,
+    id: String,
+) -> Result<Vec<adapters::AgentDescriptor>, String> {
+    if adapters::registry().is_builtin_id(&id) {
+        return Err("Cannot delete a built-in agent".into());
+    }
+    let updated = local_config.remove_custom_agent(&id)?;
+    adapters::registry().sync_custom_agents(&updated);
+    clear_agent_caches(
+        state.inner(),
+        model_cache.inner(),
+        history_cache.inner(),
+        usage_cache.inner(),
+        &id,
+    );
+    let descriptors = adapters::registry().descriptors();
+    let _ = app.emit("agents-updated", &descriptors);
+    Ok(descriptors)
+}

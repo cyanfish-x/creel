@@ -6,6 +6,7 @@ import type { Chat } from "./chat";
 
 type Props = {
   chat: Chat;
+  icon?: string;
   native: boolean;
   menu: string;
   setMenu: (menu: string) => void;
@@ -15,6 +16,7 @@ type Props = {
 
 export function ModelPicker({
   chat,
+  icon,
   native,
   menu,
   setMenu,
@@ -42,7 +44,7 @@ export function ModelPicker({
           setMenu(menu === "strength" || menu === "models" ? "" : "strength");
         }}
       >
-        <Icon name={chat.agent} />
+        <Icon name={icon ?? chat.agent} />
         <span>
           {modelName ??
             (loading ? s.modelPicker.loading : s.modelPicker.selectModel)}

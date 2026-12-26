@@ -409,7 +409,12 @@ pub fn parse_codex_context_usage(msg: &Value, updated_at: i64) -> Option<Value> 
 
 pub fn parse_agy_context_usage(update: &Value, updated_at: i64) -> Option<Value> {
     let used = update["used"].as_i64()?;
-    let tu = &update["_meta"]["antigravity"]["turnUsage"];
+    let creel_tu = &update["_meta"]["creel"]["turnUsage"];
+    let tu = if creel_tu.is_object() {
+        creel_tu
+    } else {
+        &update["_meta"]["antigravity"]["turnUsage"]
+    };
     // Agy 每轮开始会先下发 `used: 0` 且无 `turnUsage` 的占位事件，忽略以免覆盖已有记录。
     if used == 0 && !tu.is_object() {
         return None;
@@ -425,14 +430,14 @@ pub fn parse_agy_context_usage(update: &Value, updated_at: i64) -> Option<Value>
     }
     if tu.is_object() {
         let mut breakdown = serde_json::Map::new();
-        for (src, dst) in [
-            ("inputTokens", "input"),
-            ("cachedReadTokens", "cachedInput"),
-            ("cachedWriteTokens", "cacheWrite"),
-            ("outputTokens", "output"),
-            ("thoughtTokens", "reasoning"),
+        for (keys, dst) in [
+            (&["inputTokens"][..], "input"),
+            (&["cachedInputTokens", "cachedReadTokens"][..], "cachedInput"),
+            (&["cacheWriteTokens", "cachedWriteTokens"][..], "cacheWrite"),
+            (&["outputTokens"][..], "output"),
+            (&["reasoningTokens", "thoughtTokens"][..], "reasoning"),
         ] {
-            if let Some(n) = tu[src].as_i64() {
+            if let Some(n) = keys.iter().find_map(|k| tu[*k].as_i64()) {
                 breakdown.insert(dst.into(), json!(n));
             }
         }
@@ -675,5 +680,31 @@ mod tests {
         cache.store_context("agy", "s1", real.clone());
         cache.store_context("agy", "s1", zero);
         assert_eq!(cache.get_context("agy", "s1"), Some(real));
+    }
+
+    #[test]
+    fn parses_creel_meta_turn_usage_extension() {
+        let update = json!({
+            "sessionUpdate": "usage_update",
+            "used": 16420,
+            "size": 200000,
+            "_meta": {
+                "creel": {
+                    "turnUsage": {
+                        "inputTokens": 12000,
+                        "cachedInputTokens": 3800,
+                        "outputTokens": 620,
+                        "reasoningTokens": 240
+                    }
+                }
+            }
+        });
+        let parsed = parse_agy_context_usage(&update, 42).unwrap();
+        assert_eq!(parsed["usedTokens"], 16420);
+        assert_eq!(parsed["windowTokens"], 200000);
+        assert_eq!(parsed["breakdown"]["input"], 12000);
+        assert_eq!(parsed["breakdown"]["cachedInput"], 3800);
+        assert_eq!(parsed["breakdown"]["output"], 620);
+        assert_eq!(parsed["breakdown"]["reasoning"], 240);
     }
 }

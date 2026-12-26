@@ -270,6 +270,57 @@ pub fn apply_proxy_env(cmd: &mut tokio::process::Command, proxy_url: Option<&str
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAgentConfig {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+pub fn normalize_custom_agent(mut cfg: CustomAgentConfig) -> Result<CustomAgentConfig, String> {
+    cfg.id = cfg.id.trim().to_ascii_lowercase();
+    cfg.name = cfg.name.trim().to_owned();
+    cfg.command = cfg.command.trim().to_owned();
+    cfg.args = cfg
+        .args
+        .into_iter()
+        .map(|a| a.trim().to_owned())
+        .filter(|a| !a.is_empty())
+        .collect();
+    if cfg.id.is_empty() || cfg.id.len() > 32 {
+        return Err("Agent ID must be 1-32 characters".into());
+    }
+    let mut chars = cfg.id.chars();
+    let first_ok = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if !first_ok || !rest_ok {
+        return Err("Agent ID can only contain lowercase letters, digits, '-' and '_'".into());
+    }
+    if matches!(cfg.id.as_str(), "codex" | "agy" | "all") {
+        return Err("Agent ID conflicts with a built-in agent".into());
+    }
+    if cfg.name.is_empty() || cfg.name.chars().count() > 48 {
+        return Err("Agent name must be 1-48 characters".into());
+    }
+    if cfg.command.is_empty() {
+        return Err("Executable path or command cannot be empty".into());
+    }
+    Ok(cfg)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalConfig {
@@ -281,6 +332,8 @@ pub struct LocalConfig {
     pub attachments: AttachmentsConfig,
     #[serde(default)]
     pub proxy: ProxyConfig,
+    #[serde(default)]
+    pub custom_agents: Vec<CustomAgentConfig>,
 }
 
 impl Default for LocalConfig {
@@ -290,6 +343,7 @@ impl Default for LocalConfig {
             cli_paths: CliPathsConfig::default(),
             attachments: AttachmentsConfig::default(),
             proxy: ProxyConfig::default(),
+            custom_agents: Vec::new(),
         }
     }
 }
@@ -338,6 +392,46 @@ impl LocalConfigStore {
             .cli_paths
             .get(agent)
             .map(str::to_owned)
+    }
+
+    pub fn custom_agents(&self) -> Vec<CustomAgentConfig> {
+        self.state.lock().unwrap().custom_agents.clone()
+    }
+
+    pub fn upsert_custom_agent(
+        &self,
+        raw: CustomAgentConfig,
+    ) -> Result<Vec<CustomAgentConfig>, String> {
+        let cfg = normalize_custom_agent(raw)?;
+        let _write_guard = self.write_lock.lock().unwrap();
+        let mut candidate = self.state.lock().unwrap().clone();
+        if let Some(existing) = candidate
+            .custom_agents
+            .iter_mut()
+            .find(|item| item.id == cfg.id)
+        {
+            *existing = cfg;
+        } else {
+            candidate.custom_agents.push(cfg);
+        }
+        if let Some(ref path) = self.path {
+            save_to_disk(path, &candidate)?;
+        }
+        let list = candidate.custom_agents.clone();
+        *self.state.lock().unwrap() = candidate;
+        Ok(list)
+    }
+
+    pub fn remove_custom_agent(&self, id: &str) -> Result<Vec<CustomAgentConfig>, String> {
+        let _write_guard = self.write_lock.lock().unwrap();
+        let mut candidate = self.state.lock().unwrap().clone();
+        candidate.custom_agents.retain(|item| item.id != id);
+        if let Some(ref path) = self.path {
+            save_to_disk(path, &candidate)?;
+        }
+        let list = candidate.custom_agents.clone();
+        *self.state.lock().unwrap() = candidate;
+        Ok(list)
     }
 
     pub fn attachments_config(&self) -> AttachmentsConfig {
@@ -669,5 +763,54 @@ HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings
                 Some("localhost,127.0.0.1,::1")
             );
         }
+    }
+
+    #[test]
+    fn validates_and_persists_custom_acp_agents() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = LocalConfigStore::with_dir(dir.path().to_path_buf());
+
+        assert!(store
+            .upsert_custom_agent(CustomAgentConfig {
+                id: "codex".into(),
+                name: "Conflict".into(),
+                command: "C:\\a.exe".into(),
+                args: vec![],
+                env: Default::default(),
+                enabled: true,
+            })
+            .is_err());
+
+        assert!(store
+            .upsert_custom_agent(CustomAgentConfig {
+                id: "bad id!".into(),
+                name: "Bad".into(),
+                command: "C:\\a.exe".into(),
+                args: vec![],
+                env: Default::default(),
+                enabled: true,
+            })
+            .is_err());
+
+        let saved = store
+            .upsert_custom_agent(CustomAgentConfig {
+                id: "  ZCode-1 ".into(),
+                name: " Zcode ".into(),
+                command: " C:\\bin\\zcode.exe ".into(),
+                args: vec![" acp ".into(), "   ".into()],
+                env: Default::default(),
+                enabled: true,
+            })
+            .unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, "zcode-1");
+        assert_eq!(saved[0].name, "Zcode");
+        assert_eq!(saved[0].args, vec!["acp"]);
+
+        let reloaded = LocalConfigStore::with_dir(dir.path().to_path_buf()).custom_agents();
+        assert_eq!(reloaded, saved);
+
+        let after_rm = store.remove_custom_agent("zcode-1").unwrap();
+        assert!(after_rm.is_empty());
     }
 }

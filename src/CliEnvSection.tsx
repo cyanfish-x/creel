@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { getRegisteredAgents } from "./agents";
 import type { Agent } from "./chat";
+import { CustomAgentsSection } from "./CustomAgentsSection";
 import {
   CLI_AGENTS,
   agentDisplayName,
@@ -201,8 +203,11 @@ export function CliEnvSection({
       )}
 
       <div className="cli-card-list">
-        {CLI_AGENTS.map((a) => {
-          const env = envMap[a];
+        {getRegisteredAgents()
+          .filter((d) => !d.custom)
+          .map((d) => d.id)
+          .map((a) => {
+          const env = envMap[a] ?? { agent: a, status: "checking" as const };
           const name = agentDisplayName(a);
           const tone = statusTone(env.status);
           const label = statusLabel(env.status, strings);
@@ -635,6 +640,8 @@ export function CliEnvSection({
           );
         })}
       </div>
+
+      <CustomAgentsSection open={open} />
     </div>
   );
 }

@@ -7,7 +7,7 @@ use std::path::Path;
 pub struct AgyAdapter;
 
 impl AgentAdapter for AgyAdapter {
-    fn id(&self) -> &'static str {
+    fn id(&self) -> &str {
         "agy"
     }
 
@@ -16,6 +16,7 @@ impl AgentAdapter for AgyAdapter {
             id: "agy".into(),
             name: "Antigravity".into(),
             icon: "agy".into(),
+            custom: false,
             default_permission_mode: "ask".into(),
             permission_modes: vec![
                 PermissionModeDescriptor {

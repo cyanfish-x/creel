@@ -242,6 +242,39 @@ pub async fn probe_agent_with_timeouts(
     proxy_url: Option<&str>,
 ) -> CliEnvStatus {
     let checked_at = now_ms();
+    if let Some(launch) = crate::adapters::registry()
+        .get(agent)
+        .and_then(|a| a.custom_launch())
+    {
+        return match super::resolve_custom_command(&launch.command) {
+            Some(path) => CliEnvStatus {
+                agent: agent.to_owned(),
+                status: "ready".into(),
+                source: CliSource::Manual,
+                path: Some(path.display().to_string()),
+                version: None,
+                auth_method: None,
+                auth_summary: Some("ACP".into()),
+                detail_code: None,
+                detail: None,
+                can_update: false,
+                checked_at,
+            },
+            None => CliEnvStatus {
+                agent: agent.to_owned(),
+                status: "not_found".into(),
+                source: CliSource::Manual,
+                path: Some(launch.command),
+                version: None,
+                auth_method: None,
+                auth_summary: None,
+                detail_code: Some("cli_not_found".into()),
+                detail: Some("Executable not found".into()),
+                can_update: false,
+                checked_at,
+            },
+        };
+    }
     let resolved = match resolve_executable(agent, manual_path) {
         Ok(r) => r,
         Err(ResolveError::InvalidPath { path, message }) => {
@@ -423,12 +456,12 @@ pub async fn probe_agents(
     let ids = crate::adapters::registry().ids();
     let mut set = tokio::task::JoinSet::new();
     for (idx, id) in ids.into_iter().enumerate() {
-        let manual = config.cli_path(id);
+        let manual = config.cli_path(&id);
         let proxy_owned = proxy.clone();
         set.spawn(async move {
             (
                 idx,
-                probe_agent(id, manual.as_deref(), proxy_owned.as_deref()).await,
+                probe_agent(&id, manual.as_deref(), proxy_owned.as_deref()).await,
             )
         });
     }

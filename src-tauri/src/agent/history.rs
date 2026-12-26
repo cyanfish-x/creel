@@ -935,6 +935,33 @@ async fn list_agy_dir(
     outcome
 }
 
+fn parse_generic_acp_list(agent_name: &str, result: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    for item in result["sessions"].as_array().into_iter().flatten() {
+        let Some(native_id) = non_empty(&item["sessionId"]) else {
+            continue;
+        };
+        let Some(cwd) = non_empty(&item["cwd"]) else {
+            continue;
+        };
+        let title = non_empty(&item["title"])
+            .map(single_line_title)
+            .unwrap_or_default();
+        let updated_at = non_empty(&item["updatedAt"])
+            .and_then(parse_iso_ms)
+            .unwrap_or(0);
+        out.push(json!({
+            "agent": agent_name,
+            "source": agent_name,
+            "nativeId": native_id,
+            "cwd": cwd,
+            "title": title,
+            "updatedAt": updated_at,
+        }));
+    }
+    out
+}
+
 pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<Vec<Value>> {
     if name == "agy" {
         let (cli_res, app_res) = tokio::join!(
@@ -957,6 +984,31 @@ pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<V
             return Err(first_err.unwrap_or_else(|| "Failed to load session list".into()));
         }
         return Ok(merge_agy_lists(batches));
+    }
+    if name != "codex" {
+        let mut child = spawn(name, cwd, None, false, manual_path)?;
+        let mut input = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let query = async {
+            request_with_updates(&mut input, &mut lines, initialize(true), |_| {}).await?;
+            match request_with_updates(
+                &mut input,
+                &mut lines,
+                json!({"id":2,"method":"session/list","params":{}}),
+                |_| {},
+            )
+            .await
+            {
+                Ok(res) => Ok(parse_generic_acp_list(name, &res)),
+                // 部分极简自定义 ACP Agent 不支持 session/list，优雅降级为空列表。
+                Err(_) => Ok(Vec::new()),
+            }
+        };
+        let outcome = timeout(Duration::from_secs(15), query)
+            .await
+            .map_err(|_| "Timed out loading session list")?;
+        let _ = child.kill().await;
+        return outcome;
     }
     let mut child = spawn(name, cwd, None, false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
@@ -1006,12 +1058,14 @@ pub async fn load(
     let mut child = spawn(name, cwd, app_data_dir, false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let agy = name == "agy";
+    let agy = name != "codex";
+    let is_builtin_agy = name == "agy";
     let query = async {
         request_with_updates(&mut input, &mut lines, initialize(agy), |_| {}).await?;
         if agy {
             let id = native_id.to_owned();
-            let times_task = tokio::task::spawn_blocking(move || load_agy_transcript_times(&id));
+            let times_task = is_builtin_agy
+                .then(|| tokio::task::spawn_blocking(move || load_agy_transcript_times(&id)));
             let mut replay = AgyReplay::new();
             let res = request_with_updates(
                 &mut input,
@@ -1021,8 +1075,10 @@ pub async fn load(
             )
             .await?;
             let mut loaded = replay.finish(&res);
-            let times = times_task.await.unwrap_or_default();
-            apply_agy_transcript_times(&mut loaded, &times);
+            if let Some(task) = times_task {
+                let times = task.await.unwrap_or_default();
+                apply_agy_transcript_times(&mut loaded, &times);
+            }
             Ok(loaded)
         } else {
             write(&mut input, json!({"method":"initialized"})).await?;

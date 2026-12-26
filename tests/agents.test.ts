@@ -1,14 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 import {
   BUILTIN_AGENTS,
+  formatArgsLine,
   getCreateTargets,
   getDefaultPermissionMode,
   getPermissionModes,
   getValidSourceFilters,
   isDesktopProfile,
   normalizeProfileSource,
+  parseArgsLine,
   resetRegisteredAgents,
   setRegisteredAgents,
+  slugifyAgentId,
   supportsStructuredSkillInput,
   type AgentDescriptor,
 } from "../src/agents";
@@ -128,4 +131,18 @@ test("注册第三家 Agent 后，设置、筛选、创建目标与引导判定�
   };
   expect(hasAnyReadyCli(env)).toBe(true);
   expect(evaluateFirstRunOnboarding(env, false)).toBe("show");
+});
+
+test("自定义 ACP Agent 的 ID 规范化与启动参数解析往返正确", () => {
+  expect(slugifyAgentId("My Custom Agent!")).toBe("my-custom-agent");
+  expect(slugifyAgentId("  Zcode_01  ")).toBe("zcode_01");
+  expect(parseArgsLine('acp --script "D:\\my agents\\run.mjs" --flag')).toEqual([
+    "acp",
+    "--script",
+    "D:\\my agents\\run.mjs",
+    "--flag",
+  ]);
+  expect(formatArgsLine(["acp", "D:\\my agents\\run.mjs"])).toBe(
+    'acp "D:\\my agents\\run.mjs"',
+  );
 });

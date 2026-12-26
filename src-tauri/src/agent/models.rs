@@ -277,7 +277,8 @@ pub(super) async fn query_catalog(
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<Value> {
     let mut lines = BufReader::new(output).lines();
-    let agy = name == "agy";
+    let agy = name != "codex";
+    let is_builtin_agy = name == "agy";
     request(&mut input, &mut lines, initialize(agy)).await?;
     if agy {
         // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
@@ -380,17 +381,34 @@ pub(super) async fn query_catalog(
             }
         }
 
-        let enriched_commands = skills::enrich_agy_commands(
-            commands.unwrap_or_default(),
-            &skills::discover_agy_skills(cwd),
-        );
+        let enriched_commands = if is_builtin_agy {
+            skills::enrich_agy_commands(
+                commands.unwrap_or_default(),
+                &skills::discover_agy_skills(cwd),
+            )
+        } else {
+            commands
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut item| {
+                    item["kind"] = json!("command");
+                    item["source"] = json!("protocol");
+                    item
+                })
+                .collect()
+        };
+        let modes = if is_builtin_agy {
+            approval::agy_modes()
+        } else {
+            json!([{"value": "ask"}])
+        };
 
         Ok(json!({
             "models": models,
             "model": out_model,
             "levels": out_levels,
             "effort": out_effort,
-            "modes": approval::agy_modes(),
+            "modes": modes,
             "mode": "ask",
             "commands": enriched_commands
         }))

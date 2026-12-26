@@ -1,0 +1,350 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+import {
+  deleteCustomAgent,
+  formatArgsLine,
+  listCustomAgents,
+  parseArgsLine,
+  pickCustomAgentExecutable,
+  saveCustomAgent,
+  slugifyAgentId,
+  type CustomAgentConfig,
+} from "./agents";
+import { useStrings } from "./i18n";
+import { Icon } from "./Icon";
+
+type FormState = {
+  editingId: string | null;
+  id: string;
+  idTouched: boolean;
+  name: string;
+  command: string;
+  argsLine: string;
+  env: Record<string, string>;
+  enabled: boolean;
+};
+
+function emptyForm(): FormState {
+  return {
+    editingId: null,
+    id: "",
+    idTouched: false,
+    name: "",
+    command: "",
+    argsLine: "",
+    env: {},
+    enabled: true,
+  };
+}
+
+export function CustomAgentsSection({ open }: { open: boolean }) {
+  const strings = useStrings();
+  const s = strings.customAgents;
+  const native = isTauri();
+  const [items, setItems] = useState<CustomAgentConfig[]>([]);
+  const [form, setForm] = useState<FormState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) {
+      setForm(null);
+      setError("");
+      return;
+    }
+    if (!native) return;
+    let alive = true;
+    void listCustomAgents()
+      .then((list) => {
+        if (alive) setItems(list);
+      })
+      .catch((err) => {
+        if (alive) setError(String(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, native]);
+
+  async function refreshList() {
+    if (!native) return;
+    const list = await listCustomAgents();
+    setItems(list);
+  }
+
+  async function handleBrowse() {
+    if (!form || !native) return;
+    setError("");
+    try {
+      const picked = await pickCustomAgentExecutable(strings);
+      if (picked) {
+        setForm((prev) => (prev ? { ...prev, command: picked } : prev));
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await saveCustomAgent({
+        id: form.id.trim(),
+        name: form.name.trim(),
+        command: form.command.trim(),
+        args: parseArgsLine(form.argsLine),
+        env: form.env,
+        enabled: form.enabled,
+      });
+      await refreshList();
+      setForm(null);
+    } catch (err) {
+      setError(s.saveFailed(String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggle(item: CustomAgentConfig) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await saveCustomAgent({ ...item, enabled: !item.enabled });
+      await refreshList();
+    } catch (err) {
+      setError(s.saveFailed(String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteCustomAgent(id);
+      await refreshList();
+      if (form?.editingId === id) setForm(null);
+    } catch (err) {
+      setError(s.deleteFailed(String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="settings-section custom-agent-section">
+      <div className="cli-section-bar">
+        <h3>{s.sectionTitle}</h3>
+        {native && !form && (
+          <button
+            type="button"
+            className="cli-btn"
+            onClick={() => {
+              setError("");
+              setForm(emptyForm());
+            }}
+          >
+            <Icon name="plus" />
+            <span>{s.addBtn}</span>
+          </button>
+        )}
+      </div>
+      <p className="custom-agent-desc">{s.description}</p>
+
+      {error && (
+        <div className="cli-inline-alert" role="alert">
+          {error}
+        </div>
+      )}
+
+      {!native ? (
+        <div className="custom-agent-empty">{s.desktopOnly}</div>
+      ) : (
+        <>
+          {form && (
+            <form className="cli-card custom-agent-form" onSubmit={handleSubmit}>
+              <div className="custom-agent-grid">
+                <label className="custom-agent-field">
+                  <span>{s.nameLabel}</span>
+                  <input
+                    type="text"
+                    value={form.name}
+                    placeholder={s.namePlaceholder}
+                    required
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      setForm((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              name,
+                              id:
+                                !prev.editingId && !prev.idTouched
+                                  ? slugifyAgentId(name)
+                                  : prev.id,
+                            }
+                          : prev,
+                      );
+                    }}
+                  />
+                </label>
+                <label className="custom-agent-field">
+                  <span>{s.idLabel}</span>
+                  <input
+                    type="text"
+                    value={form.id}
+                    placeholder={s.idPlaceholder}
+                    disabled={Boolean(form.editingId)}
+                    required
+                    onChange={(e) =>
+                      setForm((prev) =>
+                        prev
+                          ? { ...prev, id: e.target.value, idTouched: true }
+                          : prev,
+                      )
+                    }
+                  />
+                </label>
+              </div>
+              <label className="custom-agent-field">
+                <span>{s.commandLabel}</span>
+                <div className="custom-agent-cmd-row">
+                  <input
+                    type="text"
+                    value={form.command}
+                    placeholder={s.commandPlaceholder}
+                    required
+                    onChange={(e) =>
+                      setForm((prev) =>
+                        prev ? { ...prev, command: e.target.value } : prev,
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="cli-btn"
+                    onClick={handleBrowse}
+                  >
+                    {s.browseBtn}
+                  </button>
+                </div>
+              </label>
+              <label className="custom-agent-field">
+                <span>{s.argsLabel}</span>
+                <input
+                  type="text"
+                  value={form.argsLine}
+                  placeholder={s.argsPlaceholder}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev ? { ...prev, argsLine: e.target.value } : prev,
+                    )
+                  }
+                />
+              </label>
+              <div className="cli-actions">
+                <button
+                  type="submit"
+                  className="cli-btn cli-btn-primary"
+                  disabled={busy}
+                >
+                  {s.saveBtn}
+                </button>
+                <button
+                  type="button"
+                  className="cli-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setForm(null);
+                    setError("");
+                  }}
+                >
+                  {strings.common.cancel}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {items.length === 0 ? (
+            !form && <div className="custom-agent-empty">{s.empty}</div>
+          ) : (
+            <div className="cli-card-list">
+              {items.map((item) => (
+                <div key={item.id} className="cli-card">
+                  <div className="cli-card-head">
+                    <div className="cli-card-title">
+                      <Icon name="spark" />
+                      <strong>{item.name}</strong>
+                      <span className="custom-agent-id">{item.id}</span>
+                    </div>
+                    <span
+                      className={
+                        item.enabled
+                          ? "cli-badge cli-badge-ok"
+                          : "cli-badge cli-badge-checking"
+                      }
+                    >
+                      {item.enabled ? s.enabled : s.disabled}
+                    </span>
+                  </div>
+                  <div className="cli-meta">
+                    <div className="cli-meta-row">
+                      <span className="cli-meta-label">{s.commandLabel}</span>
+                      <code className="cli-meta-value">
+                        {[item.command, ...item.args].join(" ")}
+                      </code>
+                    </div>
+                  </div>
+                  <div className="cli-actions">
+                    <button
+                      type="button"
+                      className="cli-btn"
+                      disabled={busy}
+                      onClick={() => void handleToggle(item)}
+                    >
+                      {item.enabled ? s.disabled : s.enabled}
+                    </button>
+                    <button
+                      type="button"
+                      className="cli-btn"
+                      disabled={busy}
+                      onClick={() => {
+                        setError("");
+                        setForm({
+                          editingId: item.id,
+                          id: item.id,
+                          idTouched: true,
+                          name: item.name,
+                          command: item.command,
+                          argsLine: formatArgsLine(item.args),
+                          env: item.env ?? {},
+                          enabled: item.enabled,
+                        });
+                      }}
+                    >
+                      {s.editBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="cli-btn"
+                      disabled={busy}
+                      onClick={() => void handleDelete(item.id)}
+                    >
+                      {s.deleteBtn}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
