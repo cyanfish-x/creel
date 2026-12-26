@@ -1,3 +1,4 @@
+import { getAgentDescriptor, getValidSourceFilters } from "./agents";
 import {
   resolveChatSource,
   type Agent,
@@ -149,7 +150,7 @@ export function matchesSourceFilter(
   filter: SourceFilter,
 ): boolean {
   if (filter === "all") return true;
-  if (filter === "codex" || filter === "agy") return c.agent === filter;
+  if (getAgentDescriptor(filter)) return c.agent === filter;
   return resolveChatSource(c) === filter;
 }
 
@@ -596,27 +597,18 @@ export function saveHiddenProjects(keys: readonly string[]): void {
   saveStringList(HIDDEN_PROJECTS_KEY, keys);
 }
 
-const VALID_SOURCE_FILTERS: ReadonlySet<string> = new Set([
-  "all",
-  "codex",
-  "codex_cli",
-  "codex_desktop",
-  "agy",
-  "agy_cli",
-  "agy_desktop",
-]);
-
 export function loadListPrefs(): ListPrefs {
   const fallback = defaultListPrefs();
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ListPrefs>;
+    const validFilters = getValidSourceFilters();
     return {
       group: parsed.group === "none" ? "none" : "project",
       order: parsed.order === "asc" ? "asc" : "desc",
       agent:
-        typeof parsed.agent === "string" && VALID_SOURCE_FILTERS.has(parsed.agent)
+        typeof parsed.agent === "string" && validFilters.has(parsed.agent)
           ? (parsed.agent as SourceFilter)
           : "all",
       time:

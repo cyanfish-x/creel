@@ -49,17 +49,19 @@ export function evaluateFirstRunOnboarding(
   completed: boolean,
 ): OnboardingDecision {
   if (completed) return "skip";
-  if (env.codex.status === "checking" || env.agy.status === "checking") {
+  const states = Object.values(env);
+  if (states.length === 0) return "pending";
+  if (states.some((s) => s.status === "checking")) {
     return "pending";
   }
-  if (env.codex.status === "ready" && env.agy.status === "ready") {
+  if (states.every((s) => s.status === "ready")) {
     return "skip";
   }
   return "show";
 }
 
 export function hasAnyReadyCli(env: CliEnvMap): boolean {
-  return env.codex.status === "ready" || env.agy.status === "ready";
+  return Object.values(env).some((s) => s.status === "ready");
 }
 
 export function onboardingAgentSummary(

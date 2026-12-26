@@ -94,8 +94,7 @@ export function OnboardingDialog({
     const timer = window.setInterval(() => setUpdateNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [anyUpdating]);
-  const allReady =
-    cliEnv.codex.status === "ready" && cliEnv.agy.status === "ready";
+  const allReady = CLI_AGENTS.every((a) => cliEnv[a]?.status === "ready");
 
   useEffect(() => {
     const dialog = dialogRef.current;

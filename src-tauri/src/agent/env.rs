@@ -28,19 +28,21 @@ pub const UPDATE_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 pub fn can_self_update(agent: &str) -> bool {
-    agent == "agy"
+    crate::adapters::registry()
+        .get(agent)
+        .is_some_and(|a| a.descriptor().capabilities.self_update)
 }
 
 pub fn can_install_in_app(agent: &str) -> bool {
-    cfg!(windows) && matches!(agent, "codex" | "agy")
+    crate::adapters::registry()
+        .get(agent)
+        .is_some_and(|a| a.descriptor().capabilities.self_install)
 }
 
 pub fn install_script(agent: &str) -> Option<&'static str> {
-    match agent {
-        "codex" => Some("irm https://chatgpt.com/codex/install.ps1 | iex"),
-        "agy" => Some("irm https://antigravity.google/cli/install.ps1 | iex"),
-        _ => None,
-    }
+    crate::adapters::registry()
+        .get(agent)
+        .and_then(|a| a.install_script())
 }
 
 fn install_command_spec(
@@ -410,7 +412,7 @@ pub async fn probe_agents(
     let proxy = crate::config::resolve_effective_proxy(&config.proxy_config());
     let proxy_ref = proxy.as_deref();
     if let Some(target) = agent {
-        if !matches!(target, "codex" | "agy") {
+        if !crate::adapters::registry().contains(target) {
             return Err("Unknown agent".into());
         }
         let manual = config.cli_path(target);
@@ -418,13 +420,26 @@ pub async fn probe_agents(
             probe_agent(target, manual.as_deref(), proxy_ref).await,
         ]);
     }
-    let codex_manual = config.cli_path("codex");
-    let agy_manual = config.cli_path("agy");
-    let (codex, agy) = tokio::join!(
-        probe_agent("codex", codex_manual.as_deref(), proxy_ref),
-        probe_agent("agy", agy_manual.as_deref(), proxy_ref)
-    );
-    Ok(vec![codex, agy])
+    let ids = crate::adapters::registry().ids();
+    let mut set = tokio::task::JoinSet::new();
+    for (idx, id) in ids.into_iter().enumerate() {
+        let manual = config.cli_path(id);
+        let proxy_owned = proxy.clone();
+        set.spawn(async move {
+            (
+                idx,
+                probe_agent(id, manual.as_deref(), proxy_owned.as_deref()).await,
+            )
+        });
+    }
+    let mut indexed = Vec::new();
+    while let Some(res) = set.join_next().await {
+        if let Ok(pair) = res {
+            indexed.push(pair);
+        }
+    }
+    indexed.sort_by_key(|(idx, _)| *idx);
+    Ok(indexed.into_iter().map(|(_, st)| st).collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -543,7 +558,7 @@ impl CliTaskRegistry {
         config: LocalConfigStore,
         emit: impl Fn(Value) -> () + Send + Sync + 'static,
     ) -> Result<bool, String> {
-        if !matches!(agent, "codex" | "agy") {
+        if !crate::adapters::registry().contains(agent) {
             return Err("Unknown agent".into());
         }
         let proxy = crate::config::resolve_effective_proxy(&config.proxy_config());

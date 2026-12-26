@@ -1,5 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  getAgentDescriptor,
+  getAgentDisplayName,
+  getAgentIds,
+  getCliCommands,
+  getRegisteredAgents,
+} from "./agents";
 import type { Agent } from "./chat";
 import { extractErrorCode } from "./errors";
 import {
@@ -91,35 +98,34 @@ export type CliInstallEvent = Omit<CliUpdateEvent, "messageCode"> & {
 
 export const MAX_UPDATE_LOG_LINES = 500;
 
-export const CLI_AGENTS: Agent[] = ["codex", "agy"];
+export const CLI_AGENTS: Agent[] = getAgentIds();
 
 export function initialCliEnvMap(): CliEnvMap {
-  return {
-    codex: { agent: "codex", status: "checking" },
-    agy: { agent: "agy", status: "checking" },
-  };
+  const out: CliEnvMap = {};
+  for (const id of getAgentIds()) {
+    out[id] = { agent: id, status: "checking" };
+  }
+  return out;
 }
 
 export function agentDisplayName(agent: Agent): string {
-  return agent === "codex" ? "Codex" : "Antigravity";
+  return getAgentDisplayName(agent);
 }
 
 export function loginCommand(agent: Agent): string {
-  return agent === "codex" ? "codex login" : "agy login";
+  return getCliCommands(agent)?.login ?? `${agent} login`;
 }
 
 export function updateCommand(agent: Agent): string | null {
-  return agent === "agy" ? "agy update" : null;
+  return getCliCommands(agent)?.update ?? null;
 }
 
 export function installCommand(agent: Agent): string {
-  return agent === "codex"
-    ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"'
-    : 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"';
+  return getCliCommands(agent)?.install ?? "";
 }
 
 export function installAltCommand(agent: Agent): string | null {
-  return agent === "codex" ? "npm install -g @openai/codex" : null;
+  return getCliCommands(agent)?.installAlt ?? null;
 }
 
 export function statusLabel(
@@ -256,7 +262,8 @@ export function isCliUnavailable(env: CliEnvState | undefined): boolean {
 }
 
 export function areBothCliUnavailable(map: CliEnvMap): boolean {
-  return isCliUnavailable(map.codex) && isCliUnavailable(map.agy);
+  const ids = getRegisteredAgents().map((a) => a.id);
+  return ids.length > 0 && ids.every((id) => isCliUnavailable(map[id]));
 }
 
 export function cliInlineNotice(
@@ -298,7 +305,7 @@ export function applyCliEnvUpdates(
   if (!updates.length) return prev;
   const next = { ...prev };
   for (const item of updates) {
-    if (item.agent === "codex" || item.agent === "agy") {
+    if (getAgentDescriptor(item.agent) || item.agent in next) {
       next[item.agent] = item;
     }
   }
@@ -377,7 +384,9 @@ export async function pickCliExecutable(
   const title =
     agent === "codex"
       ? strings.dialogs.pickCodexExe
-      : strings.dialogs.pickAgyExe;
+      : agent === "agy"
+        ? strings.dialogs.pickAgyExe
+        : `Select ${agentDisplayName(agent)} executable`;
   return invoke<CliEnvStatus | null>("pick_cli_executable", {
     agent,
     title,

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod adapters;
 mod agent;
 mod attachments;
 mod cli_commands;
@@ -30,7 +31,7 @@ struct Store {
     folders: Vec<PathBuf>,
     no_project_id: Option<usize>,
     sessions: HashMap<(usize, String, String), Session>,
-    agy_sources: HashMap<String, String>,
+    session_dirs: HashMap<(String, String), String>,
 }
 
 fn ensure_no_project_dir(store: &Store, project: usize, path: &std::path::Path) -> Result<(), String> {
@@ -38,32 +39,6 @@ fn ensure_no_project_dir(store: &Store, project: usize, path: &std::path::Path) 
         std::fs::create_dir_all(path).map_err(|e| format!("无项目目录不可用：{e}"))?;
     }
     Ok(())
-}
-
-fn is_yyyy_mm_dd(segment: &str) -> bool {
-    let b = segment.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b[0..4].iter().all(u8::is_ascii_digit)
-        && b[5..7].iter().all(u8::is_ascii_digit)
-        && b[8..10].iter().all(u8::is_ascii_digit)
-}
-
-/// 识别 Codex Desktop 自动生成的无项目沙箱目录，如 `<Documents>/Codex/2026-12-25/new-chat`。
-fn is_codex_desktop_standalone_path(path: &std::path::Path) -> bool {
-    let parts: Vec<String> = path
-        .components()
-        .filter_map(|c| match c {
-            std::path::Component::Normal(s) => Some(s.to_string_lossy().to_ascii_lowercase()),
-            _ => None,
-        })
-        .collect();
-    if parts.len() < 4 {
-        return false;
-    }
-    let n = parts.len();
-    parts[n - 4] == "documents" && parts[n - 3] == "codex" && is_yyyy_mm_dd(&parts[n - 2])
 }
 
 fn is_temp_sandbox_path(path: &std::path::Path, temp_dir: &std::path::Path) -> bool {
@@ -79,10 +54,7 @@ fn is_temp_sandbox_path(path: &std::path::Path, temp_dir: &std::path::Path) -> b
             return true;
         }
     }
-    let slash = norm.replace('\\', "/");
-    (slash.contains("/.gemini/antigravity/brain/")
-        || slash.contains("/.gemini/antigravity-cli/brain/"))
-        && (slash.contains("/scratch/") || slash.ends_with("/scratch"))
+    adapters::registry().is_temp_sandbox_cwd(path)
 }
 
 fn is_deleted_temp_cwd(path: &std::path::Path, temp_dir: &std::path::Path) -> bool {
@@ -107,7 +79,7 @@ fn hydrate_summaries_with_temp(
         let is_creel_no_proj = no_project_norm
             .as_deref()
             .is_some_and(|np| normalize_path(&path) == np);
-        let is_standalone = is_creel_no_proj || is_codex_desktop_standalone_path(&path);
+        let is_standalone = is_creel_no_proj || adapters::registry().is_standalone_cwd(&path);
         if !is_standalone && is_deleted_temp_cwd(&path, temp_dir) {
             return false;
         }
@@ -118,9 +90,7 @@ fn hydrate_summaries_with_temp(
         }
         true
     });
-    if agent == "agy" {
-        record_agy_sources(store, items);
-    }
+    record_session_dirs(store, agent, items);
 }
 
 fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut Vec<Value>) {
@@ -128,18 +98,31 @@ fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut Vec<Value>) {
     hydrate_summaries_with_temp(store, agent, items, &temp_dir);
 }
 
-fn record_agy_sources(store: &mut Store, items: &[Value]) {
+fn record_session_dirs(store: &mut Store, agent: &str, items: &[Value]) {
+    let Some(adapter) = adapters::registry().get(agent) else {
+        return;
+    };
+    if !adapter.descriptor().capabilities.supports_profiles {
+        return;
+    }
     for item in items {
         let Some(id) = item["nativeId"].as_str() else {
             continue;
         };
         let dir = item["appDataDir"]
             .as_str()
-            .or_else(|| agent::agy_dir_for_source(item["source"].as_str()));
+            .or_else(|| adapter.resolve_app_data_dir(item["source"].as_str()));
         if let Some(dir) = dir {
-            store.agy_sources.insert(id.to_owned(), dir.to_owned());
+            store
+                .session_dirs
+                .insert((agent.to_owned(), id.to_owned()), dir.to_owned());
         }
     }
+}
+
+#[tauri::command]
+fn list_agents() -> Vec<adapters::AgentDescriptor> {
+    adapters::registry().descriptors()
 }
 
 pub(crate) type Shared = Mutex<Store>;
@@ -230,8 +213,11 @@ async fn fetch_and_store_list(
     agent: &str,
     cwd: &std::path::Path,
 ) -> Result<Vec<Value>, String> {
+    let adapter = adapters::registry()
+        .get(agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
     let manual_path = local_config.cli_path(agent);
-    let mut items = agent::list(agent, cwd, manual_path.as_deref()).await?;
+    let mut items = adapter.list_sessions(cwd, manual_path.as_deref()).await?;
     history_cache.store_list(agent, items.clone());
     let mut store = state.lock().unwrap();
     hydrate_summaries(&mut store, agent, &mut items);
@@ -248,9 +234,11 @@ pub(crate) fn clear_agent_caches(
     model_cache.clear_agent(agent);
     history_cache.clear_agent(agent);
     usage_cache.clear_agent(agent);
-    if agent == "agy" {
-        state.lock().unwrap().agy_sources.clear();
-    }
+    state
+        .lock()
+        .unwrap()
+        .session_dirs
+        .retain(|(a, _), _| a != agent);
 }
 
 struct UsageRefreshGuard {
@@ -282,12 +270,14 @@ fn spawn_usage_refresh(
         let lock = usage_cache.lock(&agent);
         let _guard = lock.lock().await;
         let manual_path = local_config.cli_path(&agent);
-        if let Ok(snap) = agent::usage::fetch(&agent, &cwd, manual_path.as_deref()).await {
-            usage_cache.store(&agent, snap.clone());
-            let _ = handle.emit(
-                "usage-updated",
-                json!({"agent": agent, "snapshot": snap}),
-            );
+        if let Some(adapter) = adapters::registry().get(&agent) {
+            if let Ok(snap) = adapter.fetch_usage(&cwd, manual_path.as_deref()).await {
+                usage_cache.store(&agent, snap.clone());
+                let _ = handle.emit(
+                    "usage-updated",
+                    json!({"agent": agent, "snapshot": snap}),
+                );
+            }
         }
     });
 }
@@ -389,8 +379,11 @@ async fn get_usage(
             return Ok(cached);
         }
     }
+    let adapter = adapters::registry()
+        .get(&agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
     let manual_path = local_config.cli_path(&agent);
-    let snap = agent::usage::fetch(&agent, &cwd, manual_path.as_deref()).await?;
+    let snap = adapter.fetch_usage(&cwd, manual_path.as_deref()).await?;
     usage_cache.store(&agent, snap.clone());
     Ok(snap)
 }
@@ -451,7 +444,14 @@ async fn search_sessions(
         if let Some(cached) = history_cache.get_codex_search(trimmed) {
             return Ok(cached);
         }
-        let items = agent::search_codex(&cwd, trimmed, codex_manual.as_deref()).await?;
+        let items = match adapters::registry().get("codex") {
+            Some(adapter) => {
+                adapter
+                    .search_sessions(&cwd, trimmed, codex_manual.as_deref())
+                    .await?
+            }
+            None => Vec::new(),
+        };
         history_cache.put_codex_search(trimmed, items.clone());
         Ok::<Vec<Value>, String>(items)
     };
@@ -473,7 +473,13 @@ async fn search_sessions(
                 agy_summaries = list;
             }
         }
-        let sources_snapshot = state.lock().unwrap().agy_sources.clone();
+        let sources_snapshot: HashMap<String, String> = state
+            .lock()
+            .unwrap()
+            .session_dirs
+            .iter()
+            .filter_map(|((a, id), dir)| (a == "agy").then(|| (id.clone(), dir.clone())))
+            .collect();
         let stale = history_cache.stale_agy_sessions(&agy_summaries, |s| {
             s["appDataDir"].as_str().map(str::to_owned).or_else(|| {
                 s["nativeId"]
@@ -532,19 +538,18 @@ async fn load_session(
     native_id: String,
     source: Option<String>,
 ) -> Result<Value, String> {
+    let adapter = adapters::registry()
+        .get(&agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
     let (cwd, app_data_dir) = {
         let store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
-        let dir = (agent == "agy")
-            .then(|| {
-                store
-                    .agy_sources
-                    .get(&native_id)
-                    .cloned()
-                    .or_else(|| agent::agy_dir_for_source(source.as_deref()).map(str::to_owned))
-            })
-            .flatten();
+        let dir = store
+            .session_dirs
+            .get(&(agent.clone(), native_id.clone()))
+            .cloned()
+            .or_else(|| adapter.resolve_app_data_dir(source.as_deref()).map(str::to_owned));
         (cwd, dir)
     };
     let updated_at = history_cache
@@ -554,14 +559,9 @@ async fn load_session(
         cached
     } else {
         let manual_path = local_config.cli_path(&agent);
-        let fresh = agent::load(
-            &agent,
-            &cwd,
-            &native_id,
-            app_data_dir.as_deref(),
-            manual_path.as_deref(),
-        )
-        .await?;
+        let fresh = adapter
+            .load_session(&cwd, &native_id, app_data_dir.as_deref(), manual_path.as_deref())
+            .await?;
         history_cache.put_replay(&agent, &native_id, updated_at, fresh.clone());
         fresh
     };
@@ -957,6 +957,10 @@ async fn send(
     if text.trim().is_empty() && prepared_images.is_empty() {
         return Err("消息不能为空".into());
     }
+    let adapter = adapters::registry()
+        .get(&agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
+    let caps = adapter.descriptor().capabilities;
     let key = (project, agent.clone(), chat);
     let (tx, rx) = oneshot::channel();
     let (atx, arx) = mpsc::channel(32);
@@ -972,11 +976,11 @@ async fn send(
         session.stop = Some(tx);
         session.approval = Some(atx);
         let native = session.native.clone();
-        let dir = if agent == "agy" {
+        let dir = if caps.supports_profiles {
             native
                 .as_deref()
-                .and_then(|nid| store.agy_sources.get(nid).cloned())
-                .or_else(|| agent::agy_dir_for_source(source.as_deref()).map(str::to_owned))
+                .and_then(|nid| store.session_dirs.get(&(agent.clone(), nid.to_owned())).cloned())
+                .or_else(|| adapter.resolve_app_data_dir(source.as_deref()).map(str::to_owned))
         } else {
             None
         };
@@ -985,7 +989,7 @@ async fn send(
     // 对照当前 (agent, cwd) 已发现的 Skill 白名单校验前端传来的 path，防止任意路径注入。
     if let Some(obj) = choice.as_object_mut() {
         if let Some(raw_skills) = obj.remove("skills") {
-            if agent == "codex" {
+            if caps.structured_skill_input {
                 let cwd_key = normalize_path(&cwd);
                 let allowed = cache.filter_allowed_skills(&agent, &cwd_key, &raw_skills);
                 if !allowed.is_empty() {
@@ -1035,14 +1039,16 @@ async fn send(
     let mut store = state.lock().unwrap();
     if let Some(nid) = id.as_deref() {
         history_cache.invalidate_session(&agent, nid);
-        if agent == "agy" {
-            let resolved_dir = app_data_dir
+        if caps.supports_profiles {
+            if let Some(resolved_dir) = app_data_dir
                 .clone()
-                .unwrap_or_else(|| agent::AGY_CLI_DIR.to_owned());
-            store
-                .agy_sources
-                .entry(nid.to_owned())
-                .or_insert(resolved_dir);
+                .or_else(|| adapter.default_app_data_dir().map(str::to_owned))
+            {
+                store
+                    .session_dirs
+                    .entry((agent.clone(), nid.to_owned()))
+                    .or_insert(resolved_dir);
+            }
         }
     }
     let session = store.sessions.get_mut(&key).unwrap();
@@ -1156,7 +1162,7 @@ fn main() {
             let initial_cwd = app.state::<Shared>().lock().unwrap().folders[0].clone();
             let initial_key = normalize_path(&initial_cwd);
             let app_handle = app.handle().clone();
-            for agent_name in ["agy", "codex"] {
+            for agent_name in adapters::registry().ids() {
                 let cache = model_cache.clone();
                 let cfg = local_config.clone();
                 let cwd = initial_cwd.clone();
@@ -1223,6 +1229,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             initial_folder,
             no_project_folder,
+            list_agents,
             cli_commands::check_cli_env,
             cli_commands::pick_cli_executable,
             cli_commands::clear_cli_executable,
@@ -1278,19 +1285,19 @@ mod tests {
 
     #[test]
     fn detects_codex_desktop_standalone_and_filters_deleted_temp_cwds() {
-        assert!(is_codex_desktop_standalone_path(std::path::Path::new(
+        assert!(adapters::registry().is_standalone_cwd(std::path::Path::new(
             r"C:\Users\Spring\Documents\Codex\2026-12-25\new-chat"
         )));
-        assert!(is_codex_desktop_standalone_path(std::path::Path::new(
+        assert!(adapters::registry().is_standalone_cwd(std::path::Path::new(
             r"C:\Users\Spring\Documents\Codex\2026-12-24\new-chat-2"
         )));
-        assert!(is_codex_desktop_standalone_path(std::path::Path::new(
+        assert!(adapters::registry().is_standalone_cwd(std::path::Path::new(
             r"D:\OneDrive\Documents\Codex\2026-12-24\c-users-spring-downloads-006a3268-cr3"
         )));
-        assert!(!is_codex_desktop_standalone_path(std::path::Path::new(
+        assert!(!adapters::registry().is_standalone_cwd(std::path::Path::new(
             r"D:\dev_work\creel"
         )));
-        assert!(!is_codex_desktop_standalone_path(std::path::Path::new(
+        assert!(!adapters::registry().is_standalone_cwd(std::path::Path::new(
             r"C:\Users\Spring\Documents\Codex\not-a-date\new-chat"
         )));
 

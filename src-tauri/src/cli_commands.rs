@@ -1,4 +1,4 @@
-use crate::{agent, clear_agent_caches, config, Shared};
+use crate::{adapters, agent, clear_agent_caches, config, Shared};
 use serde_json::{json, Value};
 use tauri::{Emitter, State};
 
@@ -21,18 +21,14 @@ pub async fn pick_cli_executable(
     title: Option<String>,
     filter_name: Option<String>,
 ) -> Result<Option<agent::env::CliEnvStatus>, String> {
-    if !matches!(agent.as_str(), "codex" | "agy") {
+    let Some(adapter) = adapters::registry().get(&agent) else {
         return Err("Unknown agent".into());
-    }
-    let default_title = if agent == "codex" {
-        "Select Codex executable"
-    } else {
-        "Select Antigravity (agy) executable"
     };
+    let default_title = format!("Select {} executable", adapter.descriptor().name);
     let dialog_title = title
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or(default_title);
+        .unwrap_or(&default_title);
     let dialog = rfd::AsyncFileDialog::new().set_title(dialog_title);
     #[cfg(windows)]
     let dialog = {
@@ -71,8 +67,8 @@ pub async fn clear_cli_executable(
     usage_cache: State<'_, agent::UsageCache>,
     agent: String,
 ) -> Result<agent::env::CliEnvStatus, String> {
-    if !matches!(agent.as_str(), "codex" | "agy") {
-        return Err("未知助手".into());
+    if !adapters::registry().contains(&agent) {
+        return Err("Unknown agent".into());
     }
     local_config.set_cli_path(&agent, None)?;
     clear_agent_caches(
@@ -106,8 +102,8 @@ fn cancel_cli_task(
     agent: &str,
     kind: agent::env::CliTaskKind,
 ) -> Result<(), String> {
-    if !matches!(agent, "codex" | "agy") {
-        return Err("未知助手".into());
+    if !adapters::registry().contains(agent) {
+        return Err("Unknown agent".into());
     }
     tasks.cancel(agent, Some(kind));
     Ok(())

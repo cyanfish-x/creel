@@ -23,34 +23,26 @@ fn default_max_age_days() -> Option<u32> {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(transparent)]
 pub struct CliPathsConfig {
-    #[serde(default)]
-    pub codex: Option<String>,
-    #[serde(default)]
-    pub agy: Option<String>,
+    pub paths: std::collections::BTreeMap<String, Option<String>>,
 }
 
 impl CliPathsConfig {
     pub fn get(&self, agent: &str) -> Option<&str> {
-        let raw = match agent {
-            "codex" => self.codex.as_deref(),
-            "agy" => self.agy.as_deref(),
-            _ => None,
-        }?;
+        let raw = self.paths.get(agent)?.as_deref()?;
         let trimmed = raw.trim();
         (!trimmed.is_empty()).then_some(trimmed)
     }
 
     pub fn set(&mut self, agent: &str, path: Option<String>) -> Result<(), String> {
+        if !crate::adapters::registry().contains(agent) {
+            return Err("Unknown agent".into());
+        }
         let normalized = path
             .map(|p| p.trim().to_owned())
             .filter(|p| !p.is_empty());
-        match agent {
-            "codex" => self.codex = normalized,
-            "agy" => self.agy = normalized,
-            _ => return Err("Unknown agent".into()),
-        }
+        self.paths.insert(agent.to_owned(), normalized);
         Ok(())
     }
 }
@@ -472,8 +464,8 @@ mod tests {
         let store = LocalConfigStore::with_dir(dir.path().to_path_buf());
         let initial = store.snapshot();
         assert_eq!(initial.version, 1);
-        assert_eq!(initial.cli_paths.codex, None);
-        assert_eq!(initial.cli_paths.agy, None);
+        assert_eq!(initial.cli_paths.get("codex"), None);
+        assert_eq!(initial.cli_paths.get("agy"), None);
         assert_eq!(initial.attachments.dir, None);
         assert_eq!(initial.attachments.max_total_bytes, Some(DEFAULT_MAX_TOTAL_BYTES));
         assert_eq!(initial.attachments.max_age_days, Some(DEFAULT_MAX_AGE_DAYS));
@@ -523,7 +515,7 @@ mod tests {
         .unwrap();
         let store = LocalConfigStore::with_dir(dir.path().to_path_buf());
         let cfg = store.snapshot();
-        assert_eq!(cfg.cli_paths.agy.as_deref(), Some("D:\\bin\\agy.exe"));
+        assert_eq!(cfg.cli_paths.get("agy"), Some("D:\\bin\\agy.exe"));
         assert_eq!(cfg.attachments.max_total_bytes, None);
         assert_eq!(cfg.attachments.max_age_days, None);
 

@@ -1,19 +1,20 @@
+import {
+  getDefaultSource,
+  isDesktopProfile,
+  normalizeProfileSource,
+} from "./agents";
 import type { ChatImage } from "./attachments";
 import { en, type ApprovalOptionKind, type ApprovalTitleKey, type Strings } from "./locales/en";
 
-export type Agent = "codex" | "agy";
-export type SessionSource =
-  | "codex_cli"
-  | "codex_desktop"
-  | "agy_cli"
-  | "agy_desktop";
+export type Agent = string;
+export type SessionSource = string;
 
 export function defaultSourceForAgent(agent: Agent): SessionSource {
-  return agent === "agy" ? "agy_cli" : "codex_cli";
+  return getDefaultSource(agent);
 }
 
 export function isDesktopSource(source?: SessionSource): boolean {
-  return source === "codex_desktop" || source === "agy_desktop";
+  return isDesktopProfile(source);
 }
 
 export function normalizeSessionSource(
@@ -22,21 +23,7 @@ export function normalizeSessionSource(
   originator?: string,
   appDataDir?: string,
 ): SessionSource {
-  if (
-    raw === "codex_cli" ||
-    raw === "codex_desktop" ||
-    raw === "agy_cli" ||
-    raw === "agy_desktop"
-  ) {
-    return raw;
-  }
-  if (raw === "agy_app") return "agy_desktop";
-  if (agent === "agy") {
-    return appDataDir === "antigravity" ? "agy_desktop" : "agy_cli";
-  }
-  return originator?.toLowerCase().includes("desktop")
-    ? "codex_desktop"
-    : "codex_cli";
+  return normalizeProfileSource(agent, raw, originator, appDataDir);
 }
 
 export function resolveChatSource(

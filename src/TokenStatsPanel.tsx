@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getAgentDescriptor } from "./agents";
 import { Select } from "./Select";
 import { Icon } from "./Icon";
 import { useI18n } from "./i18n";
@@ -145,7 +146,14 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
     });
 
     void listen<{ agent?: string }>("sessions-updated", (event) => {
-      if (cancelled || event.payload?.agent !== "agy") return;
+      const target = event.payload?.agent;
+      if (
+        cancelled ||
+        !target ||
+        !getAgentDescriptor(target)?.capabilities.needsHistoryCwdForStats
+      ) {
+        return;
+      }
       const cur = filterRef.current;
       void loadSnapshot(cur.period, cur.sourceFilter, false);
     }).then((fn) => {

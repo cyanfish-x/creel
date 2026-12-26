@@ -1,20 +1,17 @@
+import {
+  getDefaultPermissionMode,
+  getPermissionModes,
+  getRegisteredAgents,
+  type AgentDescriptor,
+} from "./agents";
 import type { Agent } from "./chat";
 import { sanitizeLocalePreference, type LocalePreference } from "./i18n";
 import type { ModeOption } from "./models";
 
 export const SETTINGS_KEY = "creel.settings.v1";
 
-export const CODEX_PERMISSION_MODES: ModeOption[] = [
-  { value: "read-only" },
-  { value: "on-request" },
-  { value: "auto" },
-  { value: "full", tone: "danger" },
-];
-
-export const AGY_PERMISSION_MODES: ModeOption[] = [
-  { value: "ask" },
-  { value: "turbo", tone: "danger" },
-];
+export const CODEX_PERMISSION_MODES: ModeOption[] = getPermissionModes("codex");
+export const AGY_PERMISSION_MODES: ModeOption[] = getPermissionModes("agy");
 
 export type ModelPreference = {
   model?: string;
@@ -27,21 +24,31 @@ export type Settings = {
   defaultModels?: Partial<Record<Agent, ModelPreference>>;
 };
 
+export function buildDefaultPermissions(
+  agents: readonly AgentDescriptor[] = getRegisteredAgents(),
+): Record<Agent, string> {
+  const out: Record<Agent, string> = {};
+  for (const a of agents) {
+    out[a.id] = a.defaultPermissionMode;
+  }
+  return out;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   locale: "auto",
-  defaultPermissions: {
-    codex: "read-only",
-    agy: "ask",
-  },
+  defaultPermissions: buildDefaultPermissions(),
   defaultModels: {},
 };
 
-function sanitizeMode(agent: Agent, value: unknown): string {
-  const modes =
-    agent === "codex" ? CODEX_PERMISSION_MODES : AGY_PERMISSION_MODES;
+function sanitizeMode(
+  agent: Agent,
+  value: unknown,
+  agents: readonly AgentDescriptor[] = getRegisteredAgents(),
+): string {
+  const modes = getPermissionModes(agent, agents);
   return typeof value === "string" && modes.some((m) => m.value === value)
     ? value
-    : DEFAULT_SETTINGS.defaultPermissions[agent];
+    : getDefaultPermissionMode(agent, agents);
 }
 
 function sanitizeModelPreference(value: unknown): ModelPreference | undefined {
@@ -56,27 +63,38 @@ function sanitizeModelPreference(value: unknown): ModelPreference | undefined {
   };
 }
 
-export function loadSettings(storage: Storage | undefined = globalThis.localStorage): Settings {
-  if (!storage) return DEFAULT_SETTINGS;
+export function loadSettings(
+  storage: Storage | undefined = globalThis.localStorage,
+  agents: readonly AgentDescriptor[] = getRegisteredAgents(),
+): Settings {
+  const fallback: Settings = {
+    locale: "auto",
+    defaultPermissions: buildDefaultPermissions(agents),
+    defaultModels: {},
+  };
+  if (!storage) return fallback;
   try {
     const raw = storage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<Settings>;
-    const codexModel = sanitizeModelPreference(parsed.defaultModels?.codex);
-    const agyModel = sanitizeModelPreference(parsed.defaultModels?.agy);
+    const defaultPermissions: Record<Agent, string> = {};
     const defaultModels: Partial<Record<Agent, ModelPreference>> = {};
-    if (codexModel) defaultModels.codex = codexModel;
-    if (agyModel) defaultModels.agy = agyModel;
+    for (const a of agents) {
+      defaultPermissions[a.id] = sanitizeMode(
+        a.id,
+        parsed.defaultPermissions?.[a.id],
+        agents,
+      );
+      const pref = sanitizeModelPreference(parsed.defaultModels?.[a.id]);
+      if (pref) defaultModels[a.id] = pref;
+    }
     return {
       locale: sanitizeLocalePreference(parsed.locale),
-      defaultPermissions: {
-        codex: sanitizeMode("codex", parsed.defaultPermissions?.codex),
-        agy: sanitizeMode("agy", parsed.defaultPermissions?.agy),
-      },
+      defaultPermissions,
       defaultModels,
     };
   } catch {
-    return DEFAULT_SETTINGS;
+    return fallback;
   }
 }
 

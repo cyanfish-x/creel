@@ -41,12 +41,18 @@ import "./usage.css";
 import { resolveMode, selectModel, type Catalog } from "./models";
 import { Select } from "./Select";
 import {
-  AGY_PERMISSION_MODES,
-  CODEX_PERMISSION_MODES,
-  loadSettings,
-  saveSettings,
-  type Settings,
-} from "./settings";
+  getAgentDescriptor,
+  getAgentDisplayName,
+  getAgentIds,
+  getCreateTargets,
+  getPermissionModes,
+  getProfileDescriptor,
+  getRegisteredAgents,
+  loadRegisteredAgents,
+  supportsStructuredSkillInput,
+  type AgentDescriptor,
+} from "./agents";
+import { loadSettings, saveSettings, type Settings } from "./settings";
 import {
   areBothCliUnavailable,
   cliInlineNotice,
@@ -66,6 +72,7 @@ import {
 import type {
   ChatPhaseKey,
   PermissionModeKey,
+  Strings,
   TurnOutcomeKey,
 } from "./locales/en";
 import { OnboardingDialog } from "./OnboardingDialog";
@@ -173,13 +180,25 @@ import {
   isSkillCommand,
   splitSlashCommands,
 } from "./slashCommand";
-const names = { codex: "Codex", agy: "Antigravity" };
-const agents = Object.keys(names) as Agent[];
-const CREATE_TARGETS: { agent: Agent; source: SessionSource }[] = [
-  { agent: "codex", source: "codex_cli" },
-  { agent: "agy", source: "agy_cli" },
-  { agent: "agy", source: "agy_desktop" },
-];
+function sourceDisplayName(
+  source: SessionSource,
+  strings: Strings,
+  descriptors: readonly AgentDescriptor[],
+): string {
+  const map = strings.main.sourceNames as Record<string, string>;
+  if (map[source]) return map[source];
+  const info = getProfileDescriptor(source, descriptors);
+  if (info) {
+    if (info.profile.channel === "desktop") {
+      return `${info.agent.name} ${strings.main.channelDesktop}`;
+    }
+    if (info.agent.profiles.length > 1) {
+      return `${info.agent.name} ${strings.main.channelCli}`;
+    }
+    return info.agent.name;
+  }
+  return getAgentDisplayName(source, descriptors);
+}
 const projectName = (p: Project, noProjectLabel = "No project") =>
   p.isNoProject
     ? noProjectLabel
@@ -437,6 +456,12 @@ function App({
     });
     return changed ? next : list;
   }, []);
+  const [registeredAgents, setRegisteredAgents] = useState<AgentDescriptor[]>(
+    () => getRegisteredAgents(),
+  );
+  const agentIds = getAgentIds(registeredAgents);
+  const createTargets = getCreateTargets(registeredAgents);
+  const agentNameOf = (id: Agent) => getAgentDisplayName(id, registeredAgents);
   const [settings, setSettings] = useState<Settings>(() => {
     const loaded = loadSettings();
     applyDocumentLang(resolveLocale(loaded.locale));
@@ -1181,7 +1206,7 @@ function App({
     if (!native || refreshing) return;
     setRefreshing(true);
     void Promise.allSettled(
-      agents.map((a) =>
+      agentIds.map((a) =>
         invoke<SessionSummary[]>("list_sessions", {
           agent: a,
           force: true,
@@ -1216,9 +1241,12 @@ function App({
   useEffect(() => {
     if (!native) return;
     let alive = true;
+    void loadRegisteredAgents().then((list) => {
+      if (alive) setRegisteredAgents(list);
+    });
     void refreshCliEnv();
     void refreshProxyConfig();
-    for (const a of agents) {
+    for (const a of getAgentIds()) {
       invoke<SessionSummary[]>("list_sessions", { agent: a })
         .then((items) => {
           if (alive) {
@@ -1919,11 +1947,12 @@ function App({
           )}
           {(() => {
             const src = resolveChatSource(c);
+            const srcLabel = sourceDisplayName(src, strings, registeredAgents);
             return isDesktopSource(src) ? (
               <span
                 className="threadSourceBadge"
-                title={strings.main.sourceNames[src]}
-                aria-label={strings.main.sourceNames[src]}
+                title={srcLabel}
+                aria-label={srcLabel}
               >
                 <Icon name="screen" />
               </span>
@@ -2095,9 +2124,7 @@ function App({
   const permissionModes =
     catalog?.modes && catalog.modes.length > 0
       ? catalog.modes
-      : agent === "codex"
-        ? CODEX_PERMISSION_MODES
-        : AGY_PERMISSION_MODES;
+      : getPermissionModes(agent, registeredAgents);
   const effectiveMode =
     resolveMode(
       permissionModes,
@@ -2261,10 +2288,12 @@ function App({
     );
     events.onmessage = enqueue;
     try {
-      const selectedSkills =
-        agent === "codex"
-          ? extractSelectedSkills(draft, catalog?.commands)
-          : [];
+      const selectedSkills = supportsStructuredSkillInput(
+        agent,
+        registeredAgents,
+      )
+        ? extractSelectedSkills(draft, catalog?.commands)
+        : [];
       await invoke("send", {
         ...params,
         source: currentSource,
@@ -2366,10 +2395,12 @@ function App({
           {isDesktopSource(currentSource) && (
             <span
               className="sourcePill"
-              title={strings.main.sourceNames[currentSource]}
+              title={sourceDisplayName(currentSource, strings, registeredAgents)}
             >
               <Icon name="screen" />
-              <span>{strings.main.sourceNames[currentSource]}</span>
+              <span>
+                {sourceDisplayName(currentSource, strings, registeredAgents)}
+              </span>
             </span>
           )}
         </div>
@@ -2548,19 +2579,21 @@ function App({
                   </span>
                   <div className="listSeg">
                     {(() => {
+                      const activeProfileOwner = getProfileDescriptor(
+                        listPrefs.agent,
+                        registeredAgents,
+                      )?.agent.id;
                       const activeGroup =
                         listPrefs.agent === "all"
                           ? "all"
-                          : listPrefs.agent.startsWith("codex")
-                            ? "codex"
-                            : "agy";
-                      return (
-                        [
-                          ["all", strings.main.filterAll],
-                          ["codex", "Codex"],
-                          ["agy", "Antigravity"],
-                        ] as [AgentFilter, string][]
-                      ).map(([v, label]) => (
+                          : (activeProfileOwner ?? listPrefs.agent);
+                      const items: [AgentFilter, string][] = [
+                        ["all", strings.main.filterAll],
+                        ...registeredAgents.map(
+                          (desc): [AgentFilter, string] => [desc.id, desc.name],
+                        ),
+                      ];
+                      return items.map(([v, label]) => (
                         <button
                           key={v}
                           aria-pressed={activeGroup === v}
@@ -2575,22 +2608,27 @@ function App({
                   </div>
                 </div>
                 {listPrefs.agent !== "all" && (() => {
-                  const isCodex = listPrefs.agent.startsWith("codex");
-                  const groupAll: AgentFilter = isCodex ? "codex" : "agy";
-                  const cliVal: AgentFilter = isCodex ? "codex_cli" : "agy_cli";
-                  const desktopVal: AgentFilter = isCodex
-                    ? "codex_desktop"
-                    : "agy_desktop";
+                  const activeDesc =
+                    getAgentDescriptor(listPrefs.agent, registeredAgents) ??
+                    getProfileDescriptor(listPrefs.agent, registeredAgents)?.agent;
+                  if (!activeDesc || activeDesc.profiles.length <= 1) {
+                    return null;
+                  }
+                  const subItems: [AgentFilter, string][] = [
+                    [activeDesc.id, strings.main.channelAll],
+                    ...activeDesc.profiles.map(
+                      (p): [AgentFilter, string] => [
+                        p.id,
+                        p.channel === "desktop"
+                          ? strings.main.channelDesktop
+                          : strings.main.channelCli,
+                      ],
+                    ),
+                  ];
                   return (
                     <div className="listMenuRow">
                       <div className="listSeg">
-                        {(
-                          [
-                            [groupAll, strings.main.channelAll],
-                            [cliVal, strings.main.channelCli],
-                            [desktopVal, strings.main.channelDesktop],
-                          ] as [AgentFilter, string][]
-                        ).map(([v, label]) => (
+                        {subItems.map(([v, label]) => (
                           <button
                             key={v}
                             aria-pressed={listPrefs.agent === v}
@@ -3384,13 +3422,12 @@ function App({
                 <div className="empty">
                   <img src={logo} width="44" alt="" />
                   <h2>{strings.main.chooseAgent}</h2>
-                  {CREATE_TARGETS.map((t) => {
+                  {createTargets.map((t) => {
                     const selected =
                       t.agent === agent && t.source === currentSource;
-                    const label =
-                      t.agent === "codex"
-                        ? names.codex
-                        : strings.main.sourceNames[t.source];
+                    const label = t.multipleTargets
+                      ? sourceDisplayName(t.source, strings, registeredAgents)
+                      : agentNameOf(t.agent);
                     return (
                       <button
                         key={t.source}
@@ -3733,8 +3770,8 @@ function App({
               ref={input}
               placeholder={
                 noProj
-                  ? strings.main.composerPlaceholderNoProj(names[agent])
-                  : strings.main.composerPlaceholder(names[agent])
+                  ? strings.main.composerPlaceholderNoProj(agentNameOf(agent))
+                  : strings.main.composerPlaceholder(agentNameOf(agent))
               }
               value={draft}
               projectId={project.id}
@@ -3814,13 +3851,16 @@ function App({
                     {agentSubOpen && (
                       <div className="menu submenu" role="menu">
                         {turns.length > 0 && <small>{strings.main.switchNewChatHint}</small>}
-                        {CREATE_TARGETS.map((t) => {
+                        {createTargets.map((t) => {
                           const checked =
                             t.agent === agent && t.source === currentSource;
-                          const label =
-                            t.agent === "codex"
-                              ? names.codex
-                              : strings.main.sourceNames[t.source];
+                          const label = t.multipleTargets
+                            ? sourceDisplayName(
+                                t.source,
+                                strings,
+                                registeredAgents,
+                              )
+                            : agentNameOf(t.agent);
                           return (
                             <button
                               key={t.source}
@@ -3855,7 +3895,7 @@ function App({
               {native && permissionModes.length > 0 && (
                 <Select
                   label={strings.main.permissionMode}
-                  header={strings.main.permissionHeader(names[agent])}
+                  header={strings.main.permissionHeader(agentNameOf(agent))}
                   variant="ghost"
                   placement="top"
                   align="left"

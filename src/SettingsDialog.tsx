@@ -1,5 +1,6 @@
 import { useAvailableVersion } from "./desktopUpdate";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getPermissionModes, getRegisteredAgents } from "./agents";
 import type { Agent } from "./chat";
 import {
   initialCliEnvMap,
@@ -442,18 +443,14 @@ export function SettingsDialog({
     filteredNav.some((item) => item.id === "permissions"),
   );
 
-  const codexMode =
-    CODEX_PERMISSION_MODES.find(
-      (m) => m.value === settings.defaultPermissions.codex,
-    ) ?? CODEX_PERMISSION_MODES[0];
-  const agyMode =
-    AGY_PERMISSION_MODES.find(
-      (m) => m.value === settings.defaultPermissions.agy,
-    ) ?? AGY_PERMISSION_MODES[0];
-  const codexModeLoc =
-    strings.permissionModes[codexMode.value as PermissionModeKey];
-  const agyModeLoc =
-    strings.permissionModes[agyMode.value as PermissionModeKey];
+  const visiblePermissionAgents = getRegisteredAgents().filter((desc) => {
+    if (!desc.capabilities.approvals || desc.permissionModes.length === 0) {
+      return false;
+    }
+    if (desc.id === "codex") return showCodex;
+    if (desc.id === "agy") return showAgy;
+    return filteredNav.some((item) => item.id === "permissions");
+  });
 
   function updatePermission(agent: Agent, value: string) {
     onChange({
@@ -603,71 +600,63 @@ export function SettingsDialog({
                   />
                 )}
               </>
-            ) : activeSection === "permissions" && (showCodex || showAgy) ? (
+            ) : activeSection === "permissions" &&
+              visiblePermissionAgents.length > 0 ? (
               <div className="settings-section">
                 <h3>{strings.permissionsUi.sectionTitle}</h3>
                 <div className="settings-card">
-                  {showCodex && (
-                    <div className="settings-row">
-                      <div className="settings-row-info">
-                        <strong>{strings.permissionsUi.codexDefault}</strong>
+                  {visiblePermissionAgents.map((desc) => {
+                    const modes = getPermissionModes(desc.id);
+                    const currentVal =
+                      settings.defaultPermissions[desc.id] ??
+                      desc.defaultPermissionMode;
+                    const currentMode =
+                      modes.find((m) => m.value === currentVal) ?? modes[0];
+                    const modeLoc =
+                      strings.permissionModes[
+                        currentMode?.value as PermissionModeKey
+                      ];
+                    const rowLabel =
+                      desc.id === "codex"
+                        ? strings.permissionsUi.codexDefault
+                        : desc.id === "agy"
+                          ? strings.permissionsUi.agyDefault
+                          : `${desc.name} Default`;
+                    return (
+                      <div key={desc.id} className="settings-row">
+                        <div className="settings-row-info">
+                          <strong>{rowLabel}</strong>
+                        </div>
+                        <div className="settings-row-control">
+                          <PermissionHint
+                            id={`settings-perm-tip-${desc.id}`}
+                            label={rowLabel}
+                            description={
+                              modeLoc?.description ?? currentMode?.description
+                            }
+                            risky={currentMode?.tone === "danger"}
+                          />
+                          <Select
+                            label={rowLabel}
+                            value={currentVal}
+                            options={modes.map((m) => {
+                              const loc =
+                                strings.permissionModes[
+                                  m.value as PermissionModeKey
+                                ];
+                              return {
+                                value: m.value,
+                                label: loc?.name ?? m.name ?? m.value,
+                                description: loc?.description ?? m.description,
+                                tone: m.tone,
+                              };
+                            })}
+                            onChange={(v) => updatePermission(desc.id, v)}
+                          />
+                        </div>
                       </div>
-                      <div className="settings-row-control">
-                        <PermissionHint
-                          id="settings-perm-tip-codex"
-                          label={strings.permissionsUi.codexDefault}
-                          description={codexModeLoc?.description ?? codexMode.description}
-                          risky={codexMode.tone === "danger"}
-                        />
-                        <Select
-                          label={strings.permissionsUi.codexDefault}
-                          value={settings.defaultPermissions.codex}
-                          options={CODEX_PERMISSION_MODES.map((m) => {
-                            const loc =
-                              strings.permissionModes[m.value as PermissionModeKey];
-                            return {
-                              value: m.value,
-                              label: loc?.name ?? m.name ?? m.value,
-                              description: loc?.description ?? m.description,
-                              tone: m.tone,
-                            };
-                          })}
-                          onChange={(v) => updatePermission("codex", v)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {showAgy && (
-                    <div className="settings-row">
-                      <div className="settings-row-info">
-                        <strong>{strings.permissionsUi.agyDefault}</strong>
-                      </div>
-                      <div className="settings-row-control">
-                        <PermissionHint
-                          id="settings-perm-tip-agy"
-                          label={strings.permissionsUi.agyDefault}
-                          description={agyModeLoc?.description ?? agyMode.description}
-                          risky={agyMode.tone === "danger"}
-                        />
-                        <Select
-                          label={strings.permissionsUi.agyDefault}
-                          value={settings.defaultPermissions.agy}
-                          options={AGY_PERMISSION_MODES.map((m) => {
-                            const loc =
-                              strings.permissionModes[m.value as PermissionModeKey];
-                            return {
-                              value: m.value,
-                              label: loc?.name ?? m.name ?? m.value,
-                              description: loc?.description ?? m.description,
-                              tone: m.tone,
-                            };
-                          })}
-                          onChange={(v) => updatePermission("agy", v)}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             ) : activeSection === "cli" ? (
