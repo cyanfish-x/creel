@@ -917,7 +917,7 @@ article section {
 }
 .box {
   position: relative;
-  padding: 12px;
+  padding: 10px 10px 8px 12px;
   background: var(--composer-bg);
   border: 1px solid transparent;
   border-radius: 18px;
@@ -951,7 +951,7 @@ textarea {
   height: 16px;
 }
 .menu.plusMenu {
-  bottom: 54px;
+  bottom: 50px;
   left: 12px;
   min-width: 168px;
   padding: 6px;
@@ -1470,7 +1470,7 @@ details[open] > summary svg:last-child {
   cursor: not-allowed;
 }
 .row {
-  gap: 5px;
+  gap: 8px;
   container-type: inline-size;
 }
 #effort {
@@ -1501,7 +1501,7 @@ details[open] > summary svg:last-child {
   font-weight: 500;
 }
 .menu[data-type="effort"] {
-  bottom: 56px;
+  bottom: 52px;
   left: auto;
   right: 12px;
   width: min(286px, 100% - 24px);
