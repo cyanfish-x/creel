@@ -31,6 +31,7 @@ export const ICON_PATHS: Record<string, string> = {
   term: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
   check: "M4 12l5 5L20 6",
   copy: "M9 9h12v12H9zM15 6V3H3v12h3",
+  download: "M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
   stop: "M7 7h10v10H7z",
   maximize:
     "M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3",

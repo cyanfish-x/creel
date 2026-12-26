@@ -215,6 +215,42 @@ export async function deleteAttachment(id: string): Promise<void> {
   }
 }
 
+export async function copyAttachmentImage(id: string): Promise<void> {
+  if (!isTauri()) {
+    throw makeCodedError(
+      "DESKTOP_ONLY",
+      "This action is only available in the desktop app.",
+    );
+  }
+  await invoke("copy_attachment_image", { id });
+}
+
+export async function resolveAttachmentPath(id: string): Promise<string> {
+  if (!isTauri()) {
+    throw makeCodedError(
+      "DESKTOP_ONLY",
+      "This action is only available in the desktop app.",
+    );
+  }
+  return invoke<string>("resolve_attachment_path", { id });
+}
+
+export async function saveAttachmentCopy(
+  id: string,
+  suggestedName?: string,
+): Promise<boolean> {
+  if (!isTauri()) {
+    throw makeCodedError(
+      "DESKTOP_ONLY",
+      "This action is only available in the desktop app.",
+    );
+  }
+  return invoke<boolean>("save_attachment_copy", {
+    id,
+    suggestedName: suggestedName?.trim() || null,
+  });
+}
+
 export function formatImageSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

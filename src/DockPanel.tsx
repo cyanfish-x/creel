@@ -272,6 +272,7 @@ export function DockPanel({
                     projectLabel={projectLabel}
                     path={tab.payload.path}
                     external={tab.payload.external}
+                    displayName={tab.payload.displayName}
                     jumpTo={tab.payload.jumpTo}
                     dark={mode === "dark"}
                     recentFiles={recentFiles}

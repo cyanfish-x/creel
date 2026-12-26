@@ -189,7 +189,7 @@ impl AttachmentStore {
         }
 
         let canonical = stdfs::canonicalize(&dest).unwrap_or(dest);
-        let display_path = crate::fs::clean_display_path(&canonical);
+        let display_path = allow_attachment_path(&canonical);
 
         Ok(AttachmentMeta {
             id,
@@ -224,6 +224,25 @@ impl AttachmentStore {
         Ok(removed)
     }
 
+    pub fn resolve_by_id(&self, id: &str) -> Result<ResolvedAttachment, String> {
+        validate_id(id)?;
+        let guard = self.state.lock().unwrap();
+        let inner = ready_inner(&guard)?;
+        let (canon, mime, size) = locate_by_id(&inner.dir, &inner.canonical_dir, id)?;
+        let display_path = allow_attachment_path(&canon);
+        Ok(ResolvedAttachment {
+            meta: AttachmentMeta {
+                id: id.to_owned(),
+                path: display_path,
+                mime: mime.to_owned(),
+                size,
+                name: None,
+                missing: false,
+            },
+            canonical_path: canon,
+        })
+    }
+
     pub fn resolve_for_send(&self, ids: &[String]) -> Result<Vec<ResolvedAttachment>, String> {
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -249,9 +268,10 @@ impl AttachmentStore {
             if total_bytes > MAX_TURN_ATTACHMENT_BYTES {
                 return Err("[CREEL_ERR:ATTACHMENT_TOTAL_TOO_LARGE] Total image size in a single message exceeds the 20 MB limit.".into());
             }
+            let display_path = allow_attachment_path(&canon);
             let meta = AttachmentMeta {
                 id: id.clone(),
-                path: crate::fs::clean_display_path(&canon),
+                path: display_path,
                 mime: mime.to_owned(),
                 size,
                 name: None,
@@ -481,6 +501,9 @@ impl AttachmentStore {
                 inner.dir = target_canon.clone();
                 inner.canonical_dir = target_canon;
                 inner.index = migrated_index;
+                for p in &copied_files {
+                    let _ = allow_attachment_path(p);
+                }
 
                 // 持久化与内存句柄均已切换成功，再尽力清理旧目录文件。
                 for p in old_image_files {
@@ -950,6 +973,12 @@ fn locate_by_id(dir: &Path, canonical_dir: &Path, id: &str) -> Result<(PathBuf, 
     Err("Image attachment does not exist or has been cleaned up.".into())
 }
 
+fn allow_attachment_path(canon: &Path) -> String {
+    let display_path = crate::fs::clean_display_path(canon);
+    crate::fs::allow_external_file(&display_path);
+    display_path
+}
+
 fn refresh_meta(dir: &Path, canonical_dir: &Path, meta: &AttachmentMeta) -> AttachmentMeta {
     if validate_id(&meta.id).is_err() {
         let mut missing = meta.clone();
@@ -959,7 +988,7 @@ fn refresh_meta(dir: &Path, canonical_dir: &Path, meta: &AttachmentMeta) -> Atta
     match locate_by_id(dir, canonical_dir, &meta.id) {
         Ok((canon, mime, size)) => AttachmentMeta {
             id: meta.id.clone(),
-            path: crate::fs::clean_display_path(&canon),
+            path: allow_attachment_path(&canon),
             mime: mime.to_owned(),
             size,
             name: meta.name.clone(),
@@ -986,12 +1015,80 @@ fn meta_from_controlled_path(canonical_dir: &Path, raw: &str) -> Option<Attachme
     let size = stdfs::metadata(&canon).ok()?.len();
     Some(AttachmentMeta {
         id: stem.to_owned(),
-        path: crate::fs::clean_display_path(&canon),
+        path: allow_attachment_path(&canon),
         mime: (*mime).to_owned(),
         size,
         name: None,
         missing: false,
     })
+}
+
+const MAX_CLIPBOARD_IMAGE_DIM: u32 = 16_384;
+const MAX_CLIPBOARD_DECODE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// 将受控附件字节流解码为 RGBA8 像素数据，供系统剪贴板写入（GIF 取首帧）。
+pub fn decode_attachment_rgba(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("Failed to detect image format for clipboard: {e}"))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_CLIPBOARD_IMAGE_DIM);
+    limits.max_image_height = Some(MAX_CLIPBOARD_IMAGE_DIM);
+    limits.max_alloc = Some(MAX_CLIPBOARD_DECODE_BYTES);
+    reader.limits(limits);
+    let img = reader
+        .decode()
+        .map_err(|e| format!("Failed to decode image for clipboard: {e}"))?;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return Err("Decoded image has zero dimensions.".into());
+    }
+    Ok((w as usize, h as usize, rgba.into_raw()))
+}
+
+pub fn ext_for_mime(mime: &str) -> &'static str {
+    ALLOWED_EXTS
+        .iter()
+        .find(|(_, m)| *m == mime)
+        .map(|(ext, _)| *ext)
+        .unwrap_or("png")
+}
+
+/// 清理导出默认文件名：移除非法路径字符并确保扩展名与实际图片格式一致。
+pub fn sanitize_export_filename(id: &str, mime: &str, suggested: Option<&str>) -> String {
+    let ext = ext_for_mime(mime);
+    let raw = suggested
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.rsplit(['/', '\\']).next().unwrap_or(s))
+        .unwrap_or("");
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches('.');
+    if cleaned.is_empty() {
+        return format!("{id}.{ext}");
+    }
+    let stem = match cleaned.rfind('.') {
+        Some(0) => "",
+        Some(idx) => {
+            let cur_ext = cleaned[idx + 1..].to_ascii_lowercase();
+            let matches_actual = cur_ext == ext || (ext == "jpg" && cur_ext == "jpeg");
+            if matches_actual {
+                return cleaned.to_owned();
+            }
+            &cleaned[..idx]
+        }
+        None => cleaned,
+    };
+    let stem = stem.trim().trim_end_matches('.');
+    if stem.is_empty() {
+        format!("{id}.{ext}")
+    } else {
+        format!("{stem}.{ext}")
+    }
 }
 
 pub fn detect_image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
@@ -1280,5 +1377,115 @@ mod tests {
         assert_eq!(imgs.len(), 1);
         assert_eq!(imgs[0]["id"], png.id);
         assert!(loaded["turns"][0].get("rawImagePaths").is_none());
+    }
+
+    #[test]
+    fn saved_and_resolved_attachments_are_allowlisted_for_external_preview() {
+        let dir = tempdir().unwrap();
+        let store = AttachmentStore::with_dir(dir.path().join("attachments"));
+        let png = store.save_bytes(SAMPLE_PNG, Some("shot.png".into())).unwrap();
+        let preview = crate::fs::read_image_external(&png.path).unwrap();
+        assert_eq!(preview["mime"], "image/png");
+        assert_eq!(preview["truncated"], false);
+
+        let resolved = store.resolve_by_id(&png.id).unwrap();
+        assert_eq!(resolved.meta.id, png.id);
+        let preview2 = crate::fs::read_image_external(&resolved.meta.path).unwrap();
+        assert_eq!(preview2["mime"], "image/png");
+    }
+
+    #[test]
+    fn sanitizes_export_filenames_and_enforces_actual_ext() {
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/png", Some("报错截图.png")),
+            "报错截图.png"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/jpeg", Some("photo.jpeg")),
+            "photo.jpeg"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/webp", Some("C:\\dir\\a:b*?.png")),
+            "ab.webp"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/png", Some("noext")),
+            "noext.png"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/gif", None),
+            "abc123.gif"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/png", Some(".png")),
+            "abc123.png"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/png", Some("???.png")),
+            "abc123.png"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/png", Some("foo...")),
+            "foo.png"
+        );
+        assert_eq!(
+            sanitize_export_filename("abc123", "image/webp", Some("   ")),
+            "abc123.webp"
+        );
+    }
+
+    #[test]
+    fn decodes_all_supported_image_formats_to_rgba_and_rejects_corrupt_bytes() {
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            2,
+            3,
+            image::Rgba([10, 20, 30, 255]),
+        ));
+        for format in [
+            image::ImageFormat::Png,
+            image::ImageFormat::WebP,
+            image::ImageFormat::Gif,
+        ] {
+            let mut buf = Vec::new();
+            img.write_to(&mut std::io::Cursor::new(&mut buf), format)
+                .unwrap();
+            let (w, h, rgba) = decode_attachment_rgba(&buf).unwrap();
+            assert_eq!((w, h), (2, 3));
+            assert_eq!(rgba.len(), 2 * 3 * 4);
+            assert_eq!(&rgba[..4], &[10, 20, 30, 255]);
+        }
+
+        let mut jpg_buf = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            2,
+            3,
+            image::Rgb([10, 20, 30]),
+        ))
+        .write_to(&mut std::io::Cursor::new(&mut jpg_buf), image::ImageFormat::Jpeg)
+        .unwrap();
+        let (jw, jh, jrgba) = decode_attachment_rgba(&jpg_buf).unwrap();
+        assert_eq!((jw, jh), (2, 3));
+        assert_eq!(jrgba.len(), 2 * 3 * 4);
+
+        assert!(decode_attachment_rgba(b"not an image").is_err());
+    }
+
+    #[test]
+    fn migrated_attachments_are_immediately_allowlisted_and_resolvable() {
+        let dir = tempdir().unwrap();
+        let def = dir.path().join("default");
+        let target = dir.path().join("migrated");
+        stdfs::create_dir_all(&target).unwrap();
+        let store = AttachmentStore::with_dir(def.clone());
+        let saved = store.save_bytes(SAMPLE_PNG, Some("shot.png".into())).unwrap();
+        let policy = AttachmentsConfig::default();
+
+        store
+            .migrate_to(&target, &def, &policy, |_| Ok(()))
+            .unwrap();
+        let resolved = store.resolve_by_id(&saved.id).unwrap();
+        assert_ne!(resolved.meta.path, saved.path);
+        let preview = crate::fs::read_image_external(&resolved.meta.path).unwrap();
+        assert_eq!(preview["mime"], "image/png");
     }
 }

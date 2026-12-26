@@ -16,6 +16,7 @@ export type FilePayload = {
   projectId: number;
   jumpTo?: FileJumpTarget;
   external?: boolean;
+  displayName?: string;
 };
 export type DiffPayload = {
   key: string;
@@ -230,12 +231,15 @@ export function openFileTab(
   line?: number,
   external?: boolean,
   replaceEmptyTabId?: string,
+  displayName?: string,
 ): DockState {
   const slashed = rawPath.replace(/\\/g, "/");
   const path = external
     ? (normalizeAbsoluteFilePath(rawPath) ?? slashed)
     : slashed.replace(/^\/+/, "");
   if (!path) return state;
+  const customTitle = displayName?.trim() || undefined;
+  const tabTitle = customTitle ?? baseName(path);
   const dedupKey = external ? path.toLowerCase() : path;
   const validLine =
     line != null && Number.isInteger(line) && line > 0 ? line : undefined;
@@ -264,6 +268,7 @@ export function openFileTab(
     projectId: ctx.projectId,
     ...(validLine ? { jumpTo: { line: validLine, seq: 1 } } : {}),
     ...(external ? { external: true } : {}),
+    ...(customTitle ? { displayName: customTitle } : {}),
   };
   let id: string;
   let tabs: DockTab[];
@@ -275,19 +280,30 @@ export function openFileTab(
             !(t.id === replaceEmptyTabId && t.kind === "file" && !t.payload.path),
         )
       : state.tabs;
-    tabs = validLine
-      ? baseTabs.map((t) =>
-          t.id === existing.id && t.kind === "file"
-            ? {
-                ...t,
-                payload: {
-                  ...t.payload,
-                  jumpTo: nextJump(t.payload.jumpTo),
-                },
-              }
-            : t,
-        )
-      : baseTabs;
+    const shouldUpdateTitle =
+      Boolean(customTitle) &&
+      existing.kind === "file" &&
+      existing.payload.displayName !== customTitle;
+    tabs =
+      validLine || shouldUpdateTitle
+        ? baseTabs.map((t) =>
+            t.id === existing.id && t.kind === "file"
+              ? {
+                  ...t,
+                  ...(shouldUpdateTitle ? { title: tabTitle } : {}),
+                  payload: {
+                    ...t.payload,
+                    ...(validLine
+                      ? { jumpTo: nextJump(t.payload.jumpTo) }
+                      : {}),
+                    ...(shouldUpdateTitle
+                      ? { displayName: customTitle }
+                      : {}),
+                  },
+                }
+              : t,
+          )
+        : baseTabs;
   } else if (emptyTarget) {
     // 保留原空态标签 ID，避免 React 卸载重建 FileTab 导致目录树展开状态丢失
     id = emptyTarget.id;
@@ -295,7 +311,7 @@ export function openFileTab(
       t.id === emptyTarget.id && t.kind === "file"
         ? {
             ...t,
-            title: baseName(path),
+            title: tabTitle,
             payload: newPayload,
           }
         : t,
@@ -309,7 +325,7 @@ export function openFileTab(
         kind: "file" as const,
         scope: "chat" as const,
         scopeKey: sKey,
-        title: baseName(path),
+        title: tabTitle,
         payload: newPayload,
       },
     ];

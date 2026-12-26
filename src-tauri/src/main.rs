@@ -754,6 +754,76 @@ fn delete_attachment(
 }
 
 #[tauri::command]
+async fn copy_attachment_image(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    id: String,
+) -> Result<(), String> {
+    let store = attachment_store.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let resolved = store.resolve_by_id(&id)?;
+        let bytes = std::fs::read(&resolved.canonical_path)
+            .map_err(|e| format!("Failed to read image: {e}"))?;
+        let (width, height, rgba) = attachments::decode_attachment_rgba(&bytes)?;
+        let mut clipboard = arboard::Clipboard::new()
+            .map_err(|e| format!("Failed to open clipboard: {e}"))?;
+        clipboard
+            .set_image(arboard::ImageData {
+                width,
+                height,
+                bytes: std::borrow::Cow::Owned(rgba),
+            })
+            .map_err(|e| format!("Failed to copy image to clipboard: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Copy image task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn resolve_attachment_path(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    id: String,
+) -> Result<String, String> {
+    let store = attachment_store.inner().clone();
+    tokio::task::spawn_blocking(move || store.resolve_by_id(&id).map(|r| r.meta.path))
+        .await
+        .map_err(|e| format!("Resolve attachment task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn save_attachment_copy(
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    id: String,
+    suggested_name: Option<String>,
+) -> Result<bool, String> {
+    let store = attachment_store.inner().clone();
+    let resolved = tokio::task::spawn_blocking(move || store.resolve_by_id(&id))
+        .await
+        .map_err(|e| format!("Resolve attachment task failed: {e}"))??;
+    let file_name = attachments::sanitize_export_filename(
+        &resolved.meta.id,
+        &resolved.meta.mime,
+        suggested_name.as_deref(),
+    );
+    let ext = attachments::ext_for_mime(&resolved.meta.mime);
+    let Some(picked) = rfd::AsyncFileDialog::new()
+        .set_file_name(&file_name)
+        .add_filter(ext.to_ascii_uppercase(), &[ext])
+        .save_file()
+        .await
+    else {
+        return Ok(false);
+    };
+    let src = resolved.canonical_path;
+    let dest = picked.path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        std::fs::copy(&src, &dest).map_err(|e| format!("Failed to save image copy: {e}"))?;
+        Ok::<bool, String>(true)
+    })
+    .await
+    .map_err(|e| format!("Save image task failed: {e}"))?
+}
+
+#[tauri::command]
 async fn get_storage_stats(
     attachment_store: State<'_, attachments::AttachmentStore>,
     local_config: State<'_, config::LocalConfigStore>,
@@ -1275,6 +1345,9 @@ fn main() {
             restore_folders,
             save_attachment,
             delete_attachment,
+            copy_attachment_image,
+            resolve_attachment_path,
+            save_attachment_copy,
             get_storage_stats,
             update_storage_policy,
             pick_attachments_dir,

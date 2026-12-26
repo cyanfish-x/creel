@@ -805,6 +805,18 @@ export const en = {
     close: "Close (Esc)",
     closeLabel: "Close image preview",
   },
+  imageMenu: {
+    ariaLabel: "Image actions",
+    copyImage: "Copy image",
+    openInTab: "Open image in new tab",
+    revealInExplorer: "Reveal in File Explorer",
+    saveAs: "Save copy as…",
+    copied: "Image copied",
+    copyFailed: (err: string) => `Failed to copy image: ${err}`,
+    saved: "Copy saved",
+    saveFailed: (err: string) => `Failed to save copy: ${err}`,
+    revealFailed: (err: string) => `Failed to reveal file: ${err}`,
+  },
   openFile: {
     label: "Open file",
     badge: "File",

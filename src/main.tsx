@@ -21,6 +21,8 @@ import {
   imageSrc,
   saveAttachment,
 } from "./attachments";
+import { ImageContextMenu } from "./ImageContextMenu";
+import { useImageActions } from "./hooks/useImageActions";
 import { ImageLightbox } from "./ImageLightbox";
 import { baseName, searchFiles } from "./fs";
 import {
@@ -287,13 +289,15 @@ function QuestionImage({
   missingLabel,
   clickZoomTitle,
   onPreview,
+  onContextMenu,
 }: {
   src: string | null | undefined;
   alt: string;
   missing?: boolean;
   missingLabel: string;
   clickZoomTitle: string;
-  onPreview: (src: string) => void;
+  onPreview: () => void;
+  onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   if (missing || !src || failedSrc === src) {
@@ -309,7 +313,8 @@ function QuestionImage({
       type="button"
       className="questionImgBtn"
       title={clickZoomTitle}
-      onClick={() => onPreview(src)}
+      onClick={onPreview}
+      onContextMenu={onContextMenu}
     >
       <img src={src} alt={alt} onError={() => setFailedSrc(src)} />
     </button>
@@ -685,7 +690,6 @@ function App({
   const attachments = current.attachments ?? [];
   const [attNotice, setAttNotice] = useState("");
   const [attUploading, setAttUploading] = useState(0);
-  const [previewImg, setPreviewImg] = useState<string | null>(null);
   useEffect(() => {
     setAttNotice("");
   }, [active]);
@@ -743,6 +747,67 @@ function App({
   });
   activeTargetRef.current = { id: active, agent, projectId: project.id };
   const noProj = isNoProject(project);
+  const openFilePreview = useCallback(
+    (rawPath: string, line?: number, displayName?: string) => {
+      if (!native) return;
+      const rel = !noProj
+        ? normalizeProjectRelPath(rawPath, project.path)
+        : null;
+      if (rel) {
+        setDockState((prev) =>
+          openFileTab(
+            prev,
+            { projectId: project.id, chatId: active },
+            rel,
+            line,
+            undefined,
+            undefined,
+            displayName,
+          ),
+        );
+        setDock(true);
+        return;
+      }
+      const abs = normalizeAbsoluteFilePath(rawPath);
+      if (!abs) return;
+      setDockState((prev) =>
+        openFileTab(
+          prev,
+          { projectId: project.id, chatId: active },
+          abs,
+          line,
+          true,
+          undefined,
+          displayName,
+        ),
+      );
+      setDock(true);
+    },
+    [native, noProj, project.id, project.path, active],
+  );
+  const {
+    previewImg,
+    setPreviewImg,
+    imageMenu,
+    closeImageMenu,
+    actionToast,
+    showToast,
+    openImageContextMenu,
+    handleCopyImage,
+    handleOpenImageInTab,
+    handleRevealImage,
+    handleSaveImageAs,
+  } = useImageActions({
+    projectId: project.id,
+    stringsRef,
+    positionMenuFromPoint,
+    onBeforeOpenMenu: () => {
+      clearHoverCard();
+      setChatMenu(null);
+      setProjectMenu(null);
+    },
+    onOpenFilePreview: openFilePreview,
+  });
   const title = chatTitle(current, strings);
   const projects = [
     ...new Map(
@@ -1559,6 +1624,7 @@ function App({
         dock &&
         !chatMenu &&
         !projectMenu &&
+        !imageMenu &&
         !searchOpen &&
         !menu &&
         Boolean((e.target as HTMLElement | null)?.closest(".termHost"));
@@ -1579,10 +1645,12 @@ function App({
       }
       if (!inActiveTerminal && e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        closeImageMenu();
         openNewChat();
       }
       if (!inActiveTerminal && e.ctrlKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
+        closeImageMenu();
         const ctx = { projectId: project.id, chatId: active };
         const currentDockTabId = activeTabId(dockState, ctx);
         const currentDockTab = currentDockTabId
@@ -1868,6 +1936,7 @@ function App({
   function openChatMenu(c: Chat, trigger: HTMLElement) {
     clearHoverCard();
     setProjectMenu(null);
+    closeImageMenu();
     if (chatMenu?.chat.id === c.id) {
       setChatMenu(null);
       return;
@@ -1877,6 +1946,7 @@ function App({
   function openChatContextMenu(c: Chat, clientX: number, clientY: number) {
     clearHoverCard();
     setProjectMenu(null);
+    closeImageMenu();
     setChatMenu({
       chat: c,
       ...positionMenuFromPoint(clientX, clientY, 160, 120),
@@ -1885,6 +1955,7 @@ function App({
   function openProjectMenu(p: Project, trigger: HTMLElement) {
     clearHoverCard();
     setChatMenu(null);
+    closeImageMenu();
     if (projectMenu?.project.id === p.id) {
       setProjectMenu(null);
       return;
@@ -1898,6 +1969,7 @@ function App({
   function openProjectContextMenu(p: Project, clientX: number, clientY: number) {
     clearHoverCard();
     setChatMenu(null);
+    closeImageMenu();
     const menuHeight = isNoProject(p) ? 48 : 84;
     setProjectMenu({
       project: p,
@@ -2179,34 +2251,6 @@ function App({
       optionId,
     });
   }, [active, agent, project.id]);
-  const openFilePreview = useCallback(
-    (rawPath: string, line?: number) => {
-      if (!native) return;
-      const rel = !noProj
-        ? normalizeProjectRelPath(rawPath, project.path)
-        : null;
-      if (rel) {
-        setDockState((prev) =>
-          openFileTab(prev, { projectId: project.id, chatId: active }, rel, line),
-        );
-        setDock(true);
-        return;
-      }
-      const abs = normalizeAbsoluteFilePath(rawPath);
-      if (!abs) return;
-      setDockState((prev) =>
-        openFileTab(
-          prev,
-          { projectId: project.id, chatId: active },
-          abs,
-          line,
-          true,
-        ),
-      );
-      setDock(true);
-    },
-    [native, noProj, project.id, project.path, active],
-  );
   const openDiffPreview = useCallback(
     (input: {
       key: string;
@@ -3596,7 +3640,8 @@ function App({
                             missing={img.missing}
                             missingLabel={strings.main.imageMissing}
                             clickZoomTitle={strings.main.clickZoom}
-                            onPreview={setPreviewImg}
+                            onPreview={() => setPreviewImg(img)}
+                            onContextMenu={(e) => openImageContextMenu(img, e)}
                           />
                         ))}
                       </div>
@@ -3899,7 +3944,10 @@ function App({
                         type="button"
                         className="attThumbBtn"
                         title={img.name || strings.main.clickZoom}
-                        onClick={() => src && setPreviewImg(src)}
+                        onClick={() => src && setPreviewImg(img)}
+                        onContextMenu={
+                          src ? (e) => openImageContextMenu(img, e) : undefined
+                        }
                       >
                         {src ? (
                           <img src={src} alt={img.name || strings.main.pendingImageAlt} />
@@ -4526,9 +4574,32 @@ function App({
       />
       {previewImg && (
         <ImageLightbox
-          src={previewImg}
+          src={imageSrc(previewImg)}
+          alt={previewImg.name || strings.main.attachedImageAlt}
+          menuOpen={Boolean(imageMenu)}
           onClose={() => setPreviewImg(null)}
+          onContextMenu={(e) => openImageContextMenu(previewImg, e, true)}
         />
+      )}
+      {imageMenu && (
+        <ImageContextMenu
+          state={imageMenu}
+          native={native}
+          onCopy={handleCopyImage}
+          onOpenInTab={handleOpenImageInTab}
+          onReveal={handleRevealImage}
+          onSaveAs={handleSaveImageAs}
+          onClose={closeImageMenu}
+        />
+      )}
+      {actionToast && (
+        <div
+          className={actionToast.error ? "actionToast error" : "actionToast"}
+          role="status"
+          aria-live="polite"
+        >
+          {actionToast.text}
+        </div>
       )}
       </ThemeRoot>
     </I18nProvider>

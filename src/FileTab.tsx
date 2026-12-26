@@ -154,6 +154,7 @@ type Props = {
   projectLabel: string;
   path: string;
   external?: boolean;
+  displayName?: string;
   jumpTo?: FileJumpTarget;
   dark: boolean;
   recentFiles?: string[];
@@ -169,6 +170,7 @@ export function FileTab({
   projectLabel,
   path,
   external = false,
+  displayName,
   jumpTo,
   dark,
   recentFiles = [],
@@ -506,7 +508,7 @@ export function FileTab({
         key={path}
         active={active}
         img={img}
-        alt={segments.at(-1) ?? path}
+        alt={displayName || segments.at(-1) || path}
         imageDim={imageDim}
         onImageLoad={(width, height) => setImageDim({ width, height })}
       />
@@ -528,7 +530,7 @@ export function FileTab({
               <span className="fvSeg" key={`${idx}-${seg}`}>
                 {(!external || idx > 0) && <span className="fvSep">/</span>}
                 <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
-                  {seg}
+                  {idx === segments.length - 1 && displayName ? displayName : seg}
                 </span>
               </span>
             ))

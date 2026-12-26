@@ -5,10 +5,28 @@ import { useImagePanZoom } from "./useImagePanZoom";
 type Props = {
   src: string;
   alt?: string;
+  menuOpen?: boolean;
   onClose: () => void;
+  onContextMenu?: (e: React.MouseEvent<HTMLImageElement>) => void;
 };
 
-export function ImageLightbox({ src, alt, onClose }: Props) {
+export function classifyLightboxKey(
+  e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "defaultPrevented">,
+  menuOpen: boolean,
+): "close" | "reset" | null {
+  if (e.defaultPrevented || menuOpen) return null;
+  if (e.key === "Escape") return "close";
+  if (e.key === "0" && (e.ctrlKey || e.metaKey)) return "reset";
+  return null;
+}
+
+export function ImageLightbox({
+  src,
+  alt,
+  menuOpen = false,
+  onClose,
+  onContextMenu,
+}: Props) {
   const s = useStrings();
   const displayAlt = alt ?? s.lightbox.label;
   const stageRef = useRef<HTMLDivElement>(null);
@@ -27,15 +45,16 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      else if (e.key === "0" && (e.ctrlKey || e.metaKey)) {
+      const action = classifyLightboxKey(e, menuOpen);
+      if (action === "close") onClose();
+      else if (action === "reset") {
         e.preventDefault();
         reset();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, reset]);
+  }, [menuOpen, onClose, reset]);
 
   return (
     <div
@@ -53,6 +72,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
         draggable={false}
         style={{ transform }}
         onClick={(e) => e.stopPropagation()}
+        onContextMenu={onContextMenu}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}

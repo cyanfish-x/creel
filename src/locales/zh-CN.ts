@@ -662,6 +662,18 @@ export const zhCN: Strings = {
     close: "关闭（Esc）",
     closeLabel: "关闭图片预览",
   },
+  imageMenu: {
+    ariaLabel: "图片操作菜单",
+    copyImage: "复制图像",
+    openInTab: "在新标签页中打开图像",
+    revealInExplorer: "在资源管理器中打开",
+    saveAs: "另存为…",
+    copied: "已复制图像",
+    copyFailed: (err: string) => `复制图像失败：${err}`,
+    saved: "已保存副本",
+    saveFailed: (err: string) => `保存失败：${err}`,
+    revealFailed: (err: string) => `无法打开位置：${err}`,
+  },
   openFile: {
     label: "打开文件",
     badge: "文件",

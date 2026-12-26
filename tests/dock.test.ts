@@ -273,4 +273,21 @@ describe("dock tab registry & scope isolation", () => {
     expect(activeTabId(state, ctxA)).toBe(readmeId);
     expect(visibleTabs(state, ctxA).some((t) => t.id === emptyId2)).toBe(false);
   });
+
+  test("openFileTab uses and updates custom displayName for external attachment images", () => {
+    const extPath = "C:/Users/demo/AppData/Roaming/creel/attachments/8f3a9c2e1b4d7e60.webp";
+    let state = initialDockState(1);
+    state = openFileTab(state, ctxA, extPath, undefined, true);
+    let tab = visibleTabs(state, ctxA).find((t) => t.kind === "file");
+    expect(tab?.title).toBe("8f3a9c2e1b4d7e60.webp");
+    expect(tab?.kind === "file" ? tab.payload.displayName : undefined).toBeUndefined();
+
+    // 同一外部文件再次携带原始名称打开时，复用标签并更新显示标题
+    state = openFileTab(state, ctxA, extPath, undefined, true, undefined, "报错截图.webp");
+    const tabs = visibleTabs(state, ctxA).filter((t) => t.kind === "file");
+    expect(tabs.length).toBe(1);
+    tab = tabs[0];
+    expect(tab?.title).toBe("报错截图.webp");
+    expect(tab?.kind === "file" ? tab.payload.displayName : undefined).toBe("报错截图.webp");
+  });
 });
