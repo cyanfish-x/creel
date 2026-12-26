@@ -1285,7 +1285,7 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     assert_eq!(act["detail"], "");
     let files = act["files"].as_array().expect("files array");
     assert_eq!(files.len(), 1);
-    assert_eq!(files[0]["path"], "/d:/dev_work/creel/src/style.css");
+    assert_eq!(files[0]["path"], "d:/dev_work/creel/src/style.css");
     assert_eq!(files[0]["additions"], 2);
     assert_eq!(files[0]["deletions"], 1);
     assert_eq!(files[0]["line"], 15);
@@ -1314,7 +1314,7 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     assert_eq!(acp_read["activity"]["detail"], "");
     assert_eq!(
         acp_read["activity"]["files"],
-        json!([{"path": "/d:/dev_work/creel/src/main.tsx", "line": 42}])
+        json!([{"path": "d:/dev_work/creel/src/main.tsx", "line": 42}])
     );
 
     // 3. ACP edit 失败时保留错误 detail
@@ -1335,7 +1335,7 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     assert_eq!(acp_fail["activity"]["detail"], "permission denied");
     assert_eq!(
         acp_fail["activity"]["files"],
-        json!([{"path": "/d:/dev_work/creel/src/style.css"}])
+        json!([{"path": "d:/dev_work/creel/src/style.css"}])
     );
 
     // 4. Codex fileChange: 解析 changes 里的 unified diff 并清空原始 JSON detail
@@ -1391,11 +1391,65 @@ fn file_activities_extract_compact_diff_and_drop_full_text_detail() {
     let loaded = replay.finish(&json!({}));
     let blocks = loaded["turns"][0]["blocks"].as_array().unwrap();
     assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks[0]["files"][0]["path"], "/d:/dev_work/creel/src/style.css");
+    assert_eq!(blocks[0]["files"][0]["path"], "d:/dev_work/creel/src/style.css");
     assert_eq!(blocks[0]["files"][0]["line"], 8);
     assert_eq!(blocks[0]["files"][0]["additions"], 1);
     assert_eq!(blocks[0]["files"][0]["deletions"], 1);
     assert!(blocks[0]["files"][0]["diff"].as_str().unwrap().contains("+c\n"));
+
+    // 5b. 实时两帧路径写法差异（rawInput 反斜杠 vs locations/content 带前导斜杠）应合并为 1 条
+    let mut live_replay = history::AgyReplay::new();
+    live_replay.push(&json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "更新文案并读样式"}
+    }));
+    live_replay.push(&json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-win-read",
+        "kind": "read",
+        "title": "Read style.css",
+        "rawInput": {"Path": "D:\\dev_work\\creel\\src\\style.css"}
+    }));
+    live_replay.push(&json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tc-win-read",
+        "kind": "read",
+        "status": "completed",
+        "locations": [{"path": "/D:/dev_work/creel/src/style.css", "line": 1}]
+    }));
+    live_replay.push(&json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-win-edit",
+        "kind": "edit",
+        "title": "Edit en.ts",
+        "rawInput": {"Path": "D:\\dev_work\\creel\\src\\locales\\en.ts"}
+    }));
+    live_replay.push(&json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tc-win-edit",
+        "kind": "edit",
+        "status": "completed",
+        "locations": [{"path": "/D:/dev_work/creel/src/locales/en.ts"}],
+        "content": [{
+            "type": "diff",
+            "path": "/D:/dev_work/creel/src/locales/en.ts",
+            "oldText": "a\n",
+            "newText": "a\nb\n"
+        }]
+    }));
+    let live_loaded = live_replay.finish(&json!({}));
+    let live_blocks = live_loaded["turns"][0]["blocks"].as_array().unwrap();
+    assert_eq!(live_blocks.len(), 2);
+    let read_files = live_blocks[0]["files"].as_array().unwrap();
+    assert_eq!(read_files.len(), 1);
+    assert_eq!(read_files[0]["path"], "D:/dev_work/creel/src/style.css");
+    assert_eq!(read_files[0]["line"], 1);
+    let edit_files = live_blocks[1]["files"].as_array().unwrap();
+    assert_eq!(edit_files.len(), 1);
+    assert_eq!(edit_files[0]["path"], "D:/dev_work/creel/src/locales/en.ts");
+    assert_eq!(edit_files[0]["additions"], 1);
+    assert_eq!(edit_files[0]["deletions"], 0);
+    assert!(edit_files[0]["diff"].as_str().unwrap().contains("+b\n"));
 
     // 6. 大 diff 超过行数上限时显式标记 truncated: true
     let huge_new = (0..1700).map(|i| format!("row-{i}")).collect::<Vec<_>>().join("\n");

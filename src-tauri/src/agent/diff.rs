@@ -540,6 +540,7 @@ fn extract_path_from_raw_input(raw: &Value) -> Option<(String, Option<usize>)> {
     let obj = raw.as_object()?;
     let path = [
         "path",
+        "Path",
         "filePath",
         "file_path",
         "target_file",
@@ -563,14 +564,31 @@ fn extract_path_from_raw_input(raw: &Value) -> Option<(String, Option<usize>)> {
     }
 }
 
-fn push_or_merge_file(out: &mut Vec<Value>, entry: Value) {
-    let Some(path) = entry["path"].as_str().filter(|s| !s.is_empty()) else {
+fn file_path_key(normalized: &str) -> String {
+    let b = normalized.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' {
+        normalized.to_lowercase()
+    } else {
+        normalized.to_owned()
+    }
+}
+
+fn push_or_merge_file(out: &mut Vec<Value>, mut entry: Value) {
+    let Some(raw_path) = entry["path"].as_str().filter(|s| !s.is_empty()) else {
         return;
     };
-    crate::fs::allow_external_file(path);
+    let normalized = crate::fs::normalize_external_path(raw_path);
+    if normalized.is_empty() {
+        return;
+    }
+    if let Some(obj) = entry.as_object_mut() {
+        obj.insert("path".into(), json!(normalized));
+    }
+    crate::fs::allow_external_file(&normalized);
+    let key = file_path_key(&normalized);
     if let Some(existing) = out
         .iter_mut()
-        .find(|item| item["path"].as_str() == Some(path))
+        .find(|item| item["path"].as_str().is_some_and(|p| file_path_key(p) == key))
     {
         if let (Some(dst), Some(src)) = (existing.as_object_mut(), entry.as_object()) {
             for (k, v) in src {
