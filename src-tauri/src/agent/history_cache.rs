@@ -10,7 +10,7 @@ use std::{
 use tokio::sync::Mutex as AsyncMutex;
 
 const CACHE_FILE: &str = "sessions-cache.json";
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 pub const MAX_REPLAY_CACHE: usize = 10;
 const MAX_CODEX_SEARCH_CACHE: usize = 32;
 const CODEX_SEARCH_TTL_MS: i64 = 30 * 1000;

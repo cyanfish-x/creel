@@ -74,6 +74,24 @@ fn codex_npm_vendor_path(base: &Path) -> PathBuf {
     path
 }
 
+#[cfg(any(windows, test))]
+fn codex_desktop_executable(local_app_data: &Path) -> Option<PathBuf> {
+    let bin_root = local_app_data.join("OpenAI").join("Codex").join("bin");
+    let entries = std::fs::read_dir(&bin_root).ok()?;
+    let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let candidate = entry.path().join(format!("codex{}", std_env::consts::EXE_SUFFIX));
+        if candidate.is_file() {
+            let mtime = std::fs::metadata(&candidate)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            candidates.push((mtime, candidate));
+        }
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    candidates.into_iter().next().map(|(_, path)| path)
+}
+
 fn is_windows_script_ext(ext: &str) -> bool {
     matches!(ext.to_ascii_lowercase().as_str(), "cmd" | "bat" | "ps1")
 }
@@ -157,6 +175,17 @@ pub fn resolve_executable_with(
                 path,
                 source: CliSource::Auto,
             });
+        }
+    }
+    #[cfg(any(windows, test))]
+    if name == "codex" {
+        if let Some(root) = local_app_data {
+            if let Some(desktop) = codex_desktop_executable(Path::new(root)) {
+                return Ok(ResolvedCli {
+                    path: desktop,
+                    source: CliSource::Auto,
+                });
+            }
         }
     }
     Err(ResolveError::NotFound {
@@ -295,6 +324,14 @@ fn initialize(agy: bool) -> Value {
 
 pub const AGY_CLI_DIR: &str = "antigravity-cli";
 pub const AGY_APP_DIR: &str = "antigravity";
+
+pub fn agy_dir_for_source(source: Option<&str>) -> Option<&'static str> {
+    match source.map(str::trim) {
+        Some("agy_desktop") | Some("agy_app") | Some(AGY_APP_DIR) => Some(AGY_APP_DIR),
+        Some("agy_cli") | Some(AGY_CLI_DIR) => Some(AGY_CLI_DIR),
+        _ => None,
+    }
+}
 
 fn spawn_args<'a>(
     agy: bool,

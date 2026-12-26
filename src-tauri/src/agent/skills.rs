@@ -145,9 +145,14 @@ pub(super) fn discover_agy_skills(cwd: &Path) -> Vec<SkillEntry> {
         plugin_roots.push(home.join(".gemini").join("config").join("plugins"));
         roots.push((home.join(".agents").join("skills"), "user"));
         roots.push((home.join(".gemini").join("antigravity-cli").join("skills"), "user"));
+        roots.push((home.join(".gemini").join("antigravity").join("skills"), "user"));
         roots.push((home.join(".gemini").join("config").join("skills"), "user"));
         roots.push((
             home.join(".gemini").join("antigravity-cli").join("builtin").join("skills"),
+            "builtin",
+        ));
+        roots.push((
+            home.join(".gemini").join("antigravity").join("builtin").join("skills"),
             "builtin",
         ));
     }

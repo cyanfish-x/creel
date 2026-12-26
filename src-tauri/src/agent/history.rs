@@ -98,6 +98,14 @@ fn single_line_title(raw: &str) -> String {
     }
 }
 
+fn codex_source(originator: Option<&str>) -> &'static str {
+    if originator.is_some_and(|o| o.to_ascii_lowercase().contains("desktop")) {
+        "codex_desktop"
+    } else {
+        "codex_cli"
+    }
+}
+
 fn codex_summary(item: &Value) -> Option<Value> {
     let native_id = non_empty(&item["id"])?;
     let cwd = non_empty(&item["cwd"])?;
@@ -110,15 +118,17 @@ fn codex_summary(item: &Value) -> Option<Value> {
         .or_else(|| item["updatedAt"].as_i64())
         .or_else(|| item["createdAt"].as_i64())
         .unwrap_or(0);
+    let originator = non_empty(&item["originator"]);
     Some(json!({
         "agent": "codex",
+        "source": codex_source(originator),
         "nativeId": native_id,
         "cwd": cwd,
         "title": title,
         "updatedAt": ts.saturating_mul(1000),
         "model": non_empty(&item["model"]),
         "effort": non_empty(&item["reasoningEffort"]),
-        "originator": non_empty(&item["originator"]),
+        "originator": originator,
     }))
 }
 
@@ -129,6 +139,32 @@ pub(super) fn parse_codex_list(result: &Value) -> Vec<Value> {
         .flatten()
         .filter_map(codex_summary)
         .collect()
+}
+
+pub(super) fn codex_next_cursor(result: &Value) -> Option<String> {
+    non_empty(&result["nextCursor"]).map(str::to_owned)
+}
+
+pub(super) fn merge_codex_pages(pages: impl IntoIterator<Item = Vec<Value>>) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for page in pages {
+        for item in page {
+            let Some(id) = non_empty(&item["nativeId"]) else {
+                continue;
+            };
+            if seen.insert(id.to_owned()) {
+                out.push(item);
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        b["updatedAt"]
+            .as_i64()
+            .unwrap_or(0)
+            .cmp(&a["updatedAt"].as_i64().unwrap_or(0))
+    });
+    out
 }
 
 fn compact_snippet(raw: &str) -> String {
@@ -234,8 +270,14 @@ pub(super) fn parse_agy_list_with_source(result: &Value, app_data_dir: &str) -> 
             .map(single_line_title)
             .unwrap_or_default();
         let updated_at = non_empty(&item["updatedAt"]).and_then(parse_iso_ms).unwrap_or(0);
+        let source = if app_data_dir == AGY_APP_DIR {
+            "agy_desktop"
+        } else {
+            "agy_cli"
+        };
         out.push(json!({
             "agent": "agy",
+            "source": source,
             "nativeId": native_id,
             "cwd": cwd,
             "title": title,
@@ -919,19 +961,35 @@ pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<V
     let mut child = spawn(name, cwd, None, false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    const CODEX_LIST_MAX_PAGES: usize = 4;
     let query = async {
         request_with_updates(&mut input, &mut lines, initialize(false), |_| {}).await?;
         write(&mut input, json!({"method":"initialized"})).await?;
-        let res = request_with_updates(
-            &mut input,
-            &mut lines,
-            json!({"id":2,"method":"thread/list","params":{}}),
-            |_| {},
-        )
-        .await?;
-        Ok(parse_codex_list(&res))
+        let mut pages = Vec::new();
+        let mut cursor: Option<String> = None;
+        for page_idx in 0..CODEX_LIST_MAX_PAGES {
+            let params = match &cursor {
+                Some(c) => json!({ "cursor": c }),
+                None => json!({}),
+            };
+            let res = request_with_updates(
+                &mut input,
+                &mut lines,
+                json!({"id": 2 + page_idx as u64, "method": "thread/list", "params": params}),
+                |_| {},
+            )
+            .await?;
+            let items = parse_codex_list(&res);
+            let next = codex_next_cursor(&res);
+            pages.push(items);
+            match next {
+                Some(c) if cursor.as_deref() != Some(c.as_str()) => cursor = Some(c),
+                _ => break,
+            }
+        }
+        Ok(merge_codex_pages(pages))
     };
-    let outcome = timeout(Duration::from_secs(20), query)
+    let outcome = timeout(Duration::from_secs(25), query)
         .await
         .map_err(|_| "Timed out loading session list")?;
     let _ = child.kill().await;

@@ -11,15 +11,20 @@ import {
   formatSessionTime,
   hasActiveFilters,
   hasUnreadChats,
+  isActiveChat,
+  isChatArchived,
   isChatPinned,
   isChatUnread,
   isProjectPinned,
   markAllRead,
   markChatRead,
   markChatUnread,
+  matchesSourceFilter,
   orderPinnedProjects,
   orderProjects,
+  partitionProjectsByWorkspace,
   shortTime,
+  toggleArchivedChat,
   togglePinnedChat,
   togglePinnedKey,
   type ReadState,
@@ -277,4 +282,61 @@ test("项目置顶按置顶顺序提前，且保留未置顶项目的原有顺�
     "p2",
     "p4",
   ]);
+});
+
+test("四源筛选、单条归档过滤、活跃态判定与工作区目录拆分", () => {
+  const cCli = makeChat("c-cli", "codex", 4000, 1, { source: "codex_cli" });
+  const cDesk = makeChat("c-desk", "codex", 3000, 2, {
+    source: "codex_desktop",
+    status: "running",
+  });
+  const aCli = makeChat("a-cli", "agy", 2000, 1, { source: "agy_cli" });
+  const aDesk = makeChat("a-desk", "agy", 1000, 3, { source: "agy_desktop" });
+  const all = [cCli, cDesk, aCli, aDesk];
+
+  expect(matchesSourceFilter(cDesk, "codex")).toBe(true);
+  expect(matchesSourceFilter(cDesk, "codex_desktop")).toBe(true);
+  expect(matchesSourceFilter(cDesk, "codex_cli")).toBe(false);
+  expect(matchesSourceFilter(aDesk, "agy_desktop")).toBe(true);
+  expect(matchesSourceFilter(aCli, "agy_desktop")).toBe(false);
+
+  expect(isActiveChat(cDesk)).toBe(true);
+  expect(isActiveChat(cCli)).toBe(false);
+
+  expect(
+    filterAndSortChats(all, { ...defaultListPrefs(), agent: "agy_desktop" }, 5000).map(
+      (c) => c.id,
+    ),
+  ).toEqual(["a-desk"]);
+
+  let archived: string[] = [];
+  archived = toggleArchivedChat(archived, aCli);
+  expect(isChatArchived(archived, aCli)).toBe(true);
+
+  expect(
+    filterAndSortChats(all, defaultListPrefs(), 5000, archived).map((c) => c.id),
+  ).toEqual(["c-cli", "c-desk", "a-desk"]);
+
+  expect(
+    filterAndSortChats(
+      all,
+      { ...defaultListPrefs(), archived: true },
+      5000,
+      archived,
+    ).map((c) => c.id),
+  ).toEqual(["a-cli"]);
+  expect(hasActiveFilters({ ...defaultListPrefs(), archived: true })).toBe(true);
+
+  const projects = [
+    { key: "d:\\creel" },
+    { key: "d:\\old-temp" },
+    { key: "d:\\tellux" },
+  ];
+  const split = partitionProjectsByWorkspace(
+    projects,
+    new Set(["d:\\creel", "d:\\tellux"]),
+    (p) => p.key,
+  );
+  expect(split.workspace.map((p) => p.key)).toEqual(["d:\\creel", "d:\\tellux"]);
+  expect(split.other.map((p) => p.key)).toEqual(["d:\\old-temp"]);
 });

@@ -1,9 +1,15 @@
-import type { Agent, Chat } from "./chat";
+import {
+  resolveChatSource,
+  type Agent,
+  type Chat,
+  type SessionSource,
+} from "./chat";
 import { en, type Strings } from "./locales/en";
 
 export type GroupMode = "project" | "none";
 export type SortOrder = "desc" | "asc";
-export type AgentFilter = "all" | Agent;
+export type SourceFilter = "all" | Agent | SessionSource;
+export type AgentFilter = SourceFilter;
 export type TimeFilter = "all" | "today" | "7d" | "30d";
 
 export type ListPrefs = {
@@ -11,6 +17,7 @@ export type ListPrefs = {
   order: SortOrder;
   agent: AgentFilter;
   time: TimeFilter;
+  archived?: boolean;
 };
 
 export type ReadState = {
@@ -25,6 +32,7 @@ export type ReadState = {
 const PREFS_KEY = "creel.listPrefs.v1";
 const READ_KEY = "creel.readState.v1";
 const PINNED_KEY = "creel.pinnedChats.v1";
+const ARCHIVED_KEY = "creel.archivedChats.v1";
 const PINNED_PROJECTS_KEY = "creel.pinnedProjects.v1";
 const HIDDEN_PROJECTS_KEY = "creel.hiddenProjects.v1";
 
@@ -122,6 +130,7 @@ export function defaultListPrefs(): ListPrefs {
     order: "desc",
     agent: "all",
     time: "all",
+    archived: false,
   };
 }
 
@@ -130,8 +139,22 @@ export function hasActiveFilters(prefs: ListPrefs): boolean {
     prefs.group !== "project" ||
     prefs.order !== "desc" ||
     prefs.agent !== "all" ||
-    prefs.time !== "all"
+    prefs.time !== "all" ||
+    Boolean(prefs.archived)
   );
+}
+
+export function matchesSourceFilter(
+  c: Pick<Chat, "agent" | "source">,
+  filter: SourceFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "codex" || filter === "agy") return c.agent === filter;
+  return resolveChatSource(c) === filter;
+}
+
+export function isActiveChat(c: Pick<Chat, "status">): boolean {
+  return Boolean(c.status);
 }
 
 export function chatKey(c: Pick<Chat, "id" | "agent" | "nativeId">): string {
@@ -154,6 +177,7 @@ export function filterAndSortChats(
   chats: Chat[],
   prefs: ListPrefs,
   now = Date.now(),
+  archivedKeys?: readonly string[],
 ): Chat[] {
   const cutoff =
     prefs.time === "today"
@@ -163,9 +187,13 @@ export function filterAndSortChats(
         : prefs.time === "30d"
           ? now - 30 * DAY_MS
           : 0;
+  const archivedSet = archivedKeys?.length ? new Set(archivedKeys) : undefined;
+  const wantArchived = Boolean(prefs.archived);
 
   const filtered = chats.filter((c) => {
-    if (prefs.agent !== "all" && c.agent !== prefs.agent) return false;
+    const isArchived = archivedSet ? archivedSet.has(chatKey(c)) : false;
+    if (wantArchived ? !isArchived : isArchived) return false;
+    if (!matchesSourceFilter(c, prefs.agent)) return false;
     if (cutoff > 0 && chatUpdatedAt(c) < cutoff) return false;
     return true;
   });
@@ -176,6 +204,20 @@ export function filterAndSortChats(
     if (diff !== 0) return diff * dir;
     return a.id.localeCompare(b.id) * dir;
   });
+}
+
+export function partitionProjectsByWorkspace<P>(
+  projects: P[],
+  workspaceKeys: ReadonlySet<string>,
+  getKey: (p: P) => string,
+): { workspace: P[]; other: P[] } {
+  const workspace: P[] = [];
+  const other: P[] = [];
+  for (const p of projects) {
+    if (workspaceKeys.has(getKey(p))) workspace.push(p);
+    else other.push(p);
+  }
+  return { workspace, other };
 }
 
 export function orderProjects<P extends { id: number }>(
@@ -320,6 +362,28 @@ export function savePinnedChats(keys: readonly string[]): void {
   saveStringList(PINNED_KEY, keys);
 }
 
+export function isChatArchived(
+  archivedKeys: readonly string[],
+  c: Pick<Chat, "id" | "agent" | "nativeId">,
+): boolean {
+  return archivedKeys.includes(chatKey(c));
+}
+
+export function toggleArchivedChat(
+  archivedKeys: readonly string[],
+  c: Pick<Chat, "id" | "agent" | "nativeId">,
+): string[] {
+  return togglePinnedKey(archivedKeys, chatKey(c));
+}
+
+export function loadArchivedChats(): string[] {
+  return loadStringList(ARCHIVED_KEY);
+}
+
+export function saveArchivedChats(keys: readonly string[]): void {
+  saveStringList(ARCHIVED_KEY, keys);
+}
+
 export function isProjectPinned(
   pinnedKeys: readonly string[],
   key: string,
@@ -400,6 +464,16 @@ export function saveHiddenProjects(keys: readonly string[]): void {
   saveStringList(HIDDEN_PROJECTS_KEY, keys);
 }
 
+const VALID_SOURCE_FILTERS: ReadonlySet<string> = new Set([
+  "all",
+  "codex",
+  "codex_cli",
+  "codex_desktop",
+  "agy",
+  "agy_cli",
+  "agy_desktop",
+]);
+
 export function loadListPrefs(): ListPrefs {
   const fallback = defaultListPrefs();
   try {
@@ -410,8 +484,8 @@ export function loadListPrefs(): ListPrefs {
       group: parsed.group === "none" ? "none" : "project",
       order: parsed.order === "asc" ? "asc" : "desc",
       agent:
-        parsed.agent === "codex" || parsed.agent === "agy"
-          ? parsed.agent
+        typeof parsed.agent === "string" && VALID_SOURCE_FILTERS.has(parsed.agent)
+          ? (parsed.agent as SourceFilter)
           : "all",
       time:
         parsed.time === "today" ||
@@ -419,6 +493,7 @@ export function loadListPrefs(): ListPrefs {
         parsed.time === "30d"
           ? parsed.time
           : "all",
+      archived: Boolean(parsed.archived),
     };
   } catch {
     return fallback;

@@ -2,6 +2,49 @@ import type { ChatImage } from "./attachments";
 import { en, type ApprovalOptionKind, type ApprovalTitleKey, type Strings } from "./locales/en";
 
 export type Agent = "codex" | "agy";
+export type SessionSource =
+  | "codex_cli"
+  | "codex_desktop"
+  | "agy_cli"
+  | "agy_desktop";
+
+export function defaultSourceForAgent(agent: Agent): SessionSource {
+  return agent === "agy" ? "agy_cli" : "codex_cli";
+}
+
+export function isDesktopSource(source?: SessionSource): boolean {
+  return source === "codex_desktop" || source === "agy_desktop";
+}
+
+export function normalizeSessionSource(
+  agent: Agent,
+  raw?: string,
+  originator?: string,
+  appDataDir?: string,
+): SessionSource {
+  if (
+    raw === "codex_cli" ||
+    raw === "codex_desktop" ||
+    raw === "agy_cli" ||
+    raw === "agy_desktop"
+  ) {
+    return raw;
+  }
+  if (raw === "agy_app") return "agy_desktop";
+  if (agent === "agy") {
+    return appDataDir === "antigravity" ? "agy_desktop" : "agy_cli";
+  }
+  return originator?.toLowerCase().includes("desktop")
+    ? "codex_desktop"
+    : "codex_cli";
+}
+
+export function resolveChatSource(
+  c: Pick<Chat, "agent" | "source">,
+): SessionSource {
+  return c.source ?? defaultSourceForAgent(c.agent);
+}
+
 export type Project = { id: number; path: string; isNoProject?: boolean };
 export type ApprovalOption = {
   id: string;
@@ -104,6 +147,7 @@ export type Chat = {
   id: string;
   project: Project;
   agent: Agent;
+  source?: SessionSource;
   turns: Turn[];
   unread?: boolean;
   draft: string;
@@ -115,6 +159,8 @@ export type Chat = {
   loaded?: boolean;
   loadingHistory?: boolean;
   historyError?: string;
+  historyModel?: string;
+  historyEffort?: string;
   catalog?: import("./models").Catalog;
   contextUsage?: import("./usage").ContextUsage;
   preferredMode?: string;
@@ -124,6 +170,8 @@ export type Chat = {
 };
 export type SessionSummary = {
   agent: Agent;
+  source?: SessionSource;
+  appDataDir?: string;
   nativeId: string;
   project: number;
   cwd: string;
@@ -199,18 +247,36 @@ export function mergeRemoteSessions(
   const seenAdded = new Set<string>();
   for (const s of [...summaries].sort((a, b) => b.updatedAt - a.updatedAt)) {
     const key = `${s.agent}:${s.nativeId}`;
+    const source = normalizeSessionSource(
+      s.agent,
+      s.source,
+      s.originator,
+      s.appDataDir,
+    );
     const existingIdx = byKey.get(key);
     if (existingIdx != null) {
       const cur = (updated ?? chats)[existingIdx];
       const nextUpdatedAt = Math.max(cur.updatedAt ?? 0, s.updatedAt);
       const nextTitle =
         s.title && s.updatedAt >= (cur.updatedAt ?? 0) ? s.title : cur.title;
-      if (nextUpdatedAt !== cur.updatedAt || nextTitle !== cur.title) {
+      const nextSource = cur.source ?? source;
+      const nextModel = cur.historyModel ?? s.model;
+      const nextEffort = cur.historyEffort ?? s.effort;
+      if (
+        nextUpdatedAt !== cur.updatedAt ||
+        nextTitle !== cur.title ||
+        nextSource !== cur.source ||
+        nextModel !== cur.historyModel ||
+        nextEffort !== cur.historyEffort
+      ) {
         updated ??= [...chats];
         updated[existingIdx] = {
           ...cur,
           updatedAt: nextUpdatedAt,
           title: nextTitle,
+          source: nextSource,
+          ...(nextModel ? { historyModel: nextModel } : {}),
+          ...(nextEffort ? { historyEffort: nextEffort } : {}),
         };
       }
       continue;
@@ -233,9 +299,12 @@ export function mergeRemoteSessions(
       id: `native:${s.agent}:${s.nativeId}`,
       project,
       agent: s.agent,
+      source,
       nativeId: s.nativeId,
       title: s.title,
       updatedAt: s.updatedAt,
+      ...(s.model ? { historyModel: s.model } : {}),
+      ...(s.effort ? { historyEffort: s.effort } : {}),
       turns: [],
       draft: "",
       status: "",

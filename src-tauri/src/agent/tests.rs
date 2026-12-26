@@ -1953,3 +1953,66 @@ fn agy_skill_discovery_and_enrichment_respects_priority() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn session_sources_codex_pagination_and_desktop_fallback() {
+    assert_eq!(agy_dir_for_source(Some("agy_desktop")), Some(AGY_APP_DIR));
+    assert_eq!(agy_dir_for_source(Some("agy_app")), Some(AGY_APP_DIR));
+    assert_eq!(agy_dir_for_source(Some("agy_cli")), Some(AGY_CLI_DIR));
+    assert_eq!(agy_dir_for_source(Some("codex_desktop")), None);
+    assert_eq!(agy_dir_for_source(None), None);
+
+    let page1 = json!({
+        "data": [
+            {"id": "t1", "cwd": "D:\\creel", "name": "Desktop thread", "updatedAt": 200, "originator": "Codex Desktop"},
+            {"id": "t2", "cwd": "D:\\creel", "name": "CLI thread", "updatedAt": 150, "originator": "codex_cli_rs"}
+        ],
+        "nextCursor": "cur-2"
+    });
+    let page2 = json!({
+        "data": [
+            {"id": "t2", "cwd": "D:\\creel", "name": "CLI thread dup", "updatedAt": 150, "originator": "codex_cli_rs"},
+            {"id": "t3", "cwd": "D:\\creel", "name": "Older thread", "updatedAt": 100}
+        ],
+        "nextCursor": null
+    });
+    assert_eq!(history::codex_next_cursor(&page1).as_deref(), Some("cur-2"));
+    assert_eq!(history::codex_next_cursor(&page2), None);
+
+    let p1 = history::parse_codex_list(&page1);
+    let p2 = history::parse_codex_list(&page2);
+    assert_eq!(p1[0]["source"], "codex_desktop");
+    assert_eq!(p1[1]["source"], "codex_cli");
+    assert_eq!(p2[1]["source"], "codex_cli");
+
+    let merged = history::merge_codex_pages([p1, p2]);
+    assert_eq!(merged.len(), 3);
+    assert_eq!(merged[0]["nativeId"], "t1");
+    assert_eq!(merged[1]["nativeId"], "t2");
+    assert_eq!(merged[2]["nativeId"], "t3");
+
+    let agy_cli = history::parse_agy_list_with_source(
+        &json!({"sessions": [{"sessionId": "a1", "cwd": "D:\\creel", "title": "CLI", "updatedAt": "2026-12-26T00:00:00Z"}]}),
+        AGY_CLI_DIR,
+    );
+    let agy_app = history::parse_agy_list_with_source(
+        &json!({"sessions": [{"sessionId": "a2", "cwd": "D:\\creel", "title": "App", "updatedAt": "2026-12-26T01:00:00Z"}]}),
+        AGY_APP_DIR,
+    );
+    assert_eq!(agy_cli[0]["source"], "agy_cli");
+    assert_eq!(agy_app[0]["source"], "agy_desktop");
+
+    let root = std::env::temp_dir().join(format!("creel-codex-desktop-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let bin_dir = root.join("OpenAI").join("Codex").join("bin").join("hash123");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let exe_name = format!("codex{}", std::env::consts::EXE_SUFFIX);
+    let exe_path = bin_dir.join(&exe_name);
+    std::fs::write(&exe_path, b"fake").unwrap();
+
+    let resolved = resolve_executable_with("codex", None, None, Some(root.as_os_str())).unwrap();
+    assert_eq!(resolved.path, exe_path);
+    assert_eq!(resolved.source, CliSource::Auto);
+
+    let _ = std::fs::remove_dir_all(&root);
+}

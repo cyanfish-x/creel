@@ -396,3 +396,43 @@ test("receive 为进入 in_progress 的步骤自动绑定后续 activity 锚点�
   expect(state[0].turns[0].plan?.steps[0].anchorId).toBe("call-1");
   expect(state[0].turns[0].plan?.steps[1].anchorId).toBe("call-2");
 });
+
+test("mergeRemoteSessions 归一化四源并透传历史模型与档位", () => {
+  const merged = mergeRemoteSessions([], [
+    {
+      agent: "codex",
+      nativeId: "t-desk",
+      project: 1,
+      cwd: "D:\\creel",
+      title: "Codex Desktop Chat",
+      updatedAt: 2000,
+      originator: "Codex Desktop",
+      model: "gpt-6.2-sol",
+      effort: "medium",
+    },
+    {
+      agent: "agy",
+      nativeId: "a-desk",
+      project: 1,
+      cwd: "D:\\creel",
+      title: "Agy Desktop Chat",
+      updatedAt: 3000,
+      appDataDir: "antigravity",
+    },
+    {
+      agent: "agy",
+      nativeId: "a-cli",
+      project: 1,
+      cwd: "D:\\creel",
+      title: "Agy CLI Chat",
+      updatedAt: 1000,
+      source: "agy_cli",
+    },
+  ]);
+
+  expect(merged.map((c) => [c.nativeId, c.source, c.historyModel, c.historyEffort])).toEqual([
+    ["a-desk", "agy_desktop", undefined, undefined],
+    ["t-desk", "codex_desktop", "gpt-6.2-sol", "medium"],
+    ["a-cli", "agy_cli", undefined, undefined],
+  ]);
+});

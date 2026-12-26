@@ -57,7 +57,13 @@ fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut [Value]) {
 
 fn record_agy_sources(store: &mut Store, items: &[Value]) {
     for item in items {
-        if let (Some(id), Some(dir)) = (item["nativeId"].as_str(), item["appDataDir"].as_str()) {
+        let Some(id) = item["nativeId"].as_str() else {
+            continue;
+        };
+        let dir = item["appDataDir"]
+            .as_str()
+            .or_else(|| agent::agy_dir_for_source(item["source"].as_str()));
+        if let Some(dir) = dir {
             store.agy_sources.insert(id.to_owned(), dir.to_owned());
         }
     }
@@ -452,13 +458,20 @@ async fn load_session(
     agent: String,
     chat: Option<String>,
     native_id: String,
+    source: Option<String>,
 ) -> Result<Value, String> {
     let (cwd, app_data_dir) = {
         let store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
         let dir = (agent == "agy")
-            .then(|| store.agy_sources.get(&native_id).cloned())
+            .then(|| {
+                store
+                    .agy_sources
+                    .get(&native_id)
+                    .cloned()
+                    .or_else(|| agent::agy_dir_for_source(source.as_deref()).map(str::to_owned))
+            })
             .flatten();
         (cwd, dir)
     };
@@ -852,6 +865,7 @@ async fn send(
     mut choice: Value,
     image_ids: Option<Vec<String>>,
     turn_index: Option<usize>,
+    source: Option<String>,
     events: Channel<Value>,
 ) -> Result<(), String> {
     let resolved_images = match image_ids {
@@ -890,6 +904,7 @@ async fn send(
             native
                 .as_deref()
                 .and_then(|nid| store.agy_sources.get(nid).cloned())
+                .or_else(|| agent::agy_dir_for_source(source.as_deref()).map(str::to_owned))
         } else {
             None
         };
@@ -949,10 +964,13 @@ async fn send(
     if let Some(nid) = id.as_deref() {
         history_cache.invalidate_session(&agent, nid);
         if agent == "agy" {
+            let resolved_dir = app_data_dir
+                .clone()
+                .unwrap_or_else(|| agent::AGY_CLI_DIR.to_owned());
             store
                 .agy_sources
                 .entry(nid.to_owned())
-                .or_insert_with(|| agent::AGY_CLI_DIR.to_owned());
+                .or_insert(resolved_dir);
         }
     }
     let session = store.sessions.get_mut(&key).unwrap();

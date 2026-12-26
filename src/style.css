@@ -525,6 +525,7 @@ main {
 .listMenuActions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .menu.listMenu .listMenuActions button {
@@ -533,6 +534,10 @@ main {
   font-size: 12px;
   gap: 6px;
   border-radius: 6px;
+}
+.menu.listMenu .listMenuActions button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .menu.listMenu .listMenuActions button:disabled {
   opacity: 0.45;
@@ -1210,6 +1215,45 @@ nav > small {
 .folderRow .folder .folderPin svg:last-child:not(:first-child) {
   width: 12px;
   height: 12px;
+}
+.threadSourceBadge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  opacity: 0.72;
+  flex: none;
+}
+.threadSourceBadge svg {
+  width: 12px;
+  height: 12px;
+}
+.activeSection .navSectionToggle > span:first-child {
+  color: var(--accent);
+}
+.otherProjectsSection {
+  margin-top: 4px;
+}
+.otherProjectsSection .folderRow .folder {
+  color: var(--muted);
+  font-weight: 500;
+}
+.otherProjectsSection .folderRow:hover .folder {
+  color: var(--ink);
+}
+.sourcePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--row-hover);
+  flex: none;
+}
+.sourcePill svg {
+  width: 11px;
+  height: 11px;
 }
 .folderEnd {
   position: absolute;
