@@ -8,6 +8,7 @@ import {
   type SearchStatus,
 } from "./CodeViewer";
 import {
+  baseName,
   formatBytes,
   isImageFile,
   isMarkdownFile,
@@ -22,6 +23,7 @@ import {
   type ReadImageResult,
 } from "./fs";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { clampFileTreeWidth } from "./persistence";
 import { useImagePanZoom } from "./useImagePanZoom";
 
 import type { FileJumpTarget } from "./dock";
@@ -154,6 +156,10 @@ type Props = {
   external?: boolean;
   jumpTo?: FileJumpTarget;
   dark: boolean;
+  recentFiles?: string[];
+  treeWidth?: number | null;
+  onTreeWidthChange?: (width: number) => void;
+  onRequestOpenFileSearch?: () => void;
   onOpenFile: (relPath: string, line?: number) => void;
 };
 
@@ -165,12 +171,17 @@ export function FileTab({
   external = false,
   jumpTo,
   dark,
+  recentFiles = [],
+  treeWidth = null,
+  onTreeWidthChange,
+  onRequestOpenFileSearch,
   onOpenFile,
 }: Props) {
   const s = useStrings();
-  const isMd = isMarkdownFile(path);
-  const isSvg = isSvgFile(path);
-  const isBitmap = isImageFile(path);
+  const isEmpty = !path;
+  const isMd = !isEmpty && isMarkdownFile(path);
+  const isSvg = !isEmpty && isSvgFile(path);
+  const isBitmap = !isEmpty && isImageFile(path);
   const hasPreviewToggle = isMd || isSvg;
 
   const [data, setData] = useState<ReadFileResult | null>(null);
@@ -179,10 +190,11 @@ export function FileTab({
   const [viewMode, setViewMode] = useState<"preview" | "raw">(
     hasPreviewToggle ? "preview" : "raw",
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!isEmpty);
   const [error, setError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [treeOpen, setTreeOpen] = useState(false);
+  const [treeOpen, setTreeOpen] = useState(isEmpty && !external);
+  const [treeResizing, setTreeResizing] = useState(false);
   const [notice, setNotice] = useState("");
   const [entriesByDir, setEntriesByDir] = useState<Record<string, DirEntry[]>>(
     {},
@@ -198,6 +210,7 @@ export function FileTab({
     count: 0,
     index: 0,
   });
+  const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const viewerRef = useRef<CodeViewerHandle>(null);
   const seqRef = useRef(0);
@@ -255,6 +268,13 @@ export function FileTab({
   }, [searchOpen, viewMode, searchQuery, caseSensitive, wholeWord, regexp, data?.content]);
 
   async function loadFile() {
+    if (!path) {
+      setData(null);
+      setImageData(null);
+      setError("");
+      setLoading(false);
+      return;
+    }
     const id = ++seqRef.current;
     setLoading(true);
     setError("");
@@ -457,8 +477,16 @@ export function FileTab({
     });
   }
 
-  const segments = pathSegments(path);
-  const absPathTitle = data?.absPath || imageData?.absPath || path;
+  const segments = isEmpty ? [] : pathSegments(path);
+  const absPathTitle = isEmpty ? projectLabel : (data?.absPath || imageData?.absPath || path);
+  const visibleRecent = recentFiles.slice(0, 6);
+
+  function treeWidthFromPointer(clientX: number): number | null {
+    const body = bodyRef.current;
+    if (!body) return null;
+    const rect = body.getBoundingClientRect();
+    return clampFileTreeWidth(rect.right - clientX, rect.width);
+  }
 
   function renderImageStage(img: ReadImageResult) {
     if (img.truncated || !img.dataUrl) {
@@ -490,17 +518,24 @@ export function FileTab({
       <div className="fvBar">
         <div className="fvCrumb clip" title={absPathTitle}>
           {!external && <span className="fvSeg muted">{projectLabel}</span>}
-          {segments.map((seg, idx) => (
-            <span className="fvSeg" key={`${idx}-${seg}`}>
-              {(!external || idx > 0) && <span className="fvSep">/</span>}
-              <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
-                {seg}
-              </span>
+          {isEmpty ? (
+            <span className="fvSeg">
+              <span className="fvSep">/</span>
+              <span className="fvLeaf">{s.openFile.label}</span>
             </span>
-          ))}
+          ) : (
+            segments.map((seg, idx) => (
+              <span className="fvSeg" key={`${idx}-${seg}`}>
+                {(!external || idx > 0) && <span className="fvSep">/</span>}
+                <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
+                  {seg}
+                </span>
+              </span>
+            ))
+          )}
         </div>
         <div className="fvActions">
-          {hasPreviewToggle && (
+          {!isEmpty && hasPreviewToggle && (
             <div className="fvModeSwitch" role="group" aria-label={s.fileTab.viewMode}>
               <button
                 type="button"
@@ -520,53 +555,57 @@ export function FileTab({
               </button>
             </div>
           )}
-          <div className="fvMoreWrap">
+          {!isEmpty && (
+            <div className="fvMoreWrap">
+              <button
+                className="fvIconBtn fvMore"
+                title={s.fileTab.moreActions}
+                aria-label={s.fileTab.moreActions}
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                <Icon name="more" />
+              </button>
+              {menuOpen && (
+                <div className="fvMenu" role="menu">
+                  <button
+                    role="menuitem"
+                    disabled={!data?.content}
+                    onClick={() => void copyContent()}
+                  >
+                    <Icon name="copy" />
+                    {s.fileTab.copyContent}
+                  </button>
+                  <button role="menuitem" onClick={() => void copyPath()}>
+                    <Icon name="copy" />
+                    {s.fileTab.copyPath}
+                  </button>
+                  <button
+                    role="menuitem"
+                    disabled={!data?.content}
+                    onClick={openSearch}
+                  >
+                    <Icon name="search" />
+                    {s.fileTab.findInFile}
+                  </button>
+                  <button role="menuitem" onClick={() => void reveal()}>
+                    <Icon name="external" />
+                    {s.fileTab.revealInExplorer}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {!isEmpty && (
             <button
-              className="fvIconBtn fvMore"
-              title={s.fileTab.moreActions}
-              aria-label={s.fileTab.moreActions}
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
+              className="fvIconBtn"
+              title={s.fileTab.refreshFile}
+              aria-label={s.fileTab.refreshFile}
+              onClick={() => void loadFile()}
             >
-              <Icon name="more" />
+              <Icon name="refresh" />
             </button>
-            {menuOpen && (
-              <div className="fvMenu" role="menu">
-                <button
-                  role="menuitem"
-                  disabled={!data?.content}
-                  onClick={() => void copyContent()}
-                >
-                  <Icon name="copy" />
-                  {s.fileTab.copyContent}
-                </button>
-                <button role="menuitem" onClick={() => void copyPath()}>
-                  <Icon name="copy" />
-                  {s.fileTab.copyPath}
-                </button>
-                <button
-                  role="menuitem"
-                  disabled={!data?.content}
-                  onClick={openSearch}
-                >
-                  <Icon name="search" />
-                  {s.fileTab.findInFile}
-                </button>
-                <button role="menuitem" onClick={() => void reveal()}>
-                  <Icon name="external" />
-                  {s.fileTab.revealInExplorer}
-                </button>
-              </div>
-            )}
-          </div>
-          <button
-            className="fvIconBtn"
-            title={s.fileTab.refreshFile}
-            aria-label={s.fileTab.refreshFile}
-            onClick={() => void loadFile()}
-          >
-            <Icon name="refresh" />
-          </button>
+          )}
           {!external && (
             <button
               className={treeOpen ? "fvIconBtn active" : "fvIconBtn"}
@@ -680,9 +719,54 @@ export function FileTab({
         </div>
       )}
 
-      <div className={treeOpen ? "fvBody treeOpen" : "fvBody"}>
+      <div
+        ref={bodyRef}
+        className={`fvBody${treeOpen ? " treeOpen" : ""}${treeResizing ? " treeResizing" : ""}`}
+        style={
+          treeWidth
+            ? ({ "--fv-tree-w": `${treeWidth}px` } as React.CSSProperties)
+            : undefined
+        }
+      >
         <div className="fvViewer">
-          {loading && !data && !imageData ? (
+          {isEmpty ? (
+            <div className="fvEmptyState">
+              <button
+                type="button"
+                className="fvEmptyOpenBtn"
+                onClick={() => onRequestOpenFileSearch?.()}
+              >
+                <span>{s.fileTab.openFileAction}</span>
+                <kbd>Ctrl+P</kbd>
+              </button>
+              {visibleRecent.length > 0 && (
+                <div className="fvRecent">
+                  <div className="fvRecentTitle">{s.fileTab.recentFilesTitle}</div>
+                  <div className="fvRecentList">
+                    {visibleRecent.map((relPath) => {
+                      const name = baseName(relPath);
+                      const dir = relPath.includes("/")
+                        ? relPath.slice(0, relPath.lastIndexOf("/"))
+                        : "";
+                      return (
+                        <button
+                          key={relPath}
+                          type="button"
+                          className="fvRecentItem"
+                          title={relPath}
+                          onClick={() => onOpenFile(relPath)}
+                        >
+                          <Icon name="file" />
+                          <span className="fvRecentName clip">{name}</span>
+                          {dir && <span className="fvRecentDir clip">{dir}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : loading && !data && !imageData ? (
             <div className="fvState">{s.fileTab.loadingFile}</div>
           ) : error ? (
             <div className="fvState error">
@@ -744,6 +828,36 @@ export function FileTab({
           aria-label={s.fileTab.fileTreeAria}
           aria-hidden={!treeOpen}
         >
+          {treeOpen && (
+            <div
+              className={treeResizing ? "fvTreeGrip active" : "fvTreeGrip"}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={s.fileTab.resizeTreeAria}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setTreeResizing(true);
+              }}
+              onPointerMove={(e) => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const next = treeWidthFromPointer(e.clientX);
+                if (next !== null) {
+                  bodyRef.current?.style.setProperty("--fv-tree-w", `${next}px`);
+                }
+              }}
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                  const next = treeWidthFromPointer(e.clientX);
+                  if (next !== null) onTreeWidthChange?.(next);
+                }
+                setTreeResizing(false);
+              }}
+              onPointerCancel={() => setTreeResizing(false)}
+            />
+          )}
           <div className="fvTreeInner">
             <div className="fvTreeHead">
               <span className="clip">{projectLabel}</span>

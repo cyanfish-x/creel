@@ -24,6 +24,7 @@ type Props = {
   onStopTurn: () => void;
   onOpenGit: () => void;
   onOpenFiles: () => void;
+  onOpenTerminal: () => void;
   onLocateActivity: (activityId: string) => void;
   onLocateTurn?: (turnIndex: number) => void;
 };
@@ -95,6 +96,7 @@ export function OverviewPopover({
   onStopTurn,
   onOpenGit,
   onOpenFiles,
+  onOpenTerminal,
   onLocateActivity,
   onLocateTurn,
 }: Props) {
@@ -358,6 +360,17 @@ export function OverviewPopover({
             >
               <Icon name="file" />
               <span className="overviewNavLabel">{s.overview.files}</span>
+            </button>
+            <button
+              type="button"
+              className="overviewNavItem"
+              onClick={() => {
+                onOpenTerminal();
+                setOpen(false);
+              }}
+            >
+              <Icon name="term" />
+              <span className="overviewNavLabel">{s.overview.terminal}</span>
             </button>
           </div>
 

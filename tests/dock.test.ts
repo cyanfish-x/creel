@@ -6,6 +6,7 @@ import {
   focusTab,
   initialDockState,
   openDiffTab,
+  openEmptyFileTab,
   openFileTab,
   openGitTab,
   openTerminalTab,
@@ -241,5 +242,35 @@ describe("dock tab registry & scope isolation", () => {
     state = openGitTab(state, ctxA);
     expect(activeTabId(state, ctxA)).toBe("git:1");
     expect(activeTabId(state, ctxB)).toBe("git:1");
+  });
+
+  test("openEmptyFileTab opens a singleton explorer tab and replaces in place", () => {
+    let state = initialDockState(1);
+    state = openEmptyFileTab(state, ctxA, "打开文件");
+    const emptyId = activeTabId(state, ctxA)!;
+    const emptyTab = visibleTabs(state, ctxA).find((t) => t.id === emptyId);
+    expect(emptyTab?.kind).toBe("file");
+    expect(emptyTab?.kind === "file" ? emptyTab.payload.path : null).toBe("");
+
+    // 重复打开空态标签不新增重复 tab
+    state = openEmptyFileTab(state, ctxA, "打开文件");
+    expect(visibleTabs(state, ctxA).filter((t) => t.kind === "file").length).toBe(1);
+
+    // 从空态标签选择新文件时原地替换并保留 ID
+    state = openFileTab(state, ctxA, "src/dock.ts", undefined, false, emptyId);
+    expect(activeTabId(state, ctxA)).toBe(emptyId);
+    const replaced = visibleTabs(state, ctxA).find((t) => t.id === emptyId);
+    expect(replaced?.title).toBe("dock.ts");
+    expect(replaced?.kind === "file" ? replaced.payload.path : "").toBe("src/dock.ts");
+    expect(state.recentFiles[1]).toEqual(["src/dock.ts"]);
+
+    // 若目标文件已在其他标签打开，则关闭空态标签并聚焦已有标签
+    state = openFileTab(state, ctxA, "README.md");
+    const readmeId = activeTabId(state, ctxA)!;
+    state = openEmptyFileTab(state, ctxA, "打开文件");
+    const emptyId2 = activeTabId(state, ctxA)!;
+    state = openFileTab(state, ctxA, "README.md", undefined, false, emptyId2);
+    expect(activeTabId(state, ctxA)).toBe(readmeId);
+    expect(visibleTabs(state, ctxA).some((t) => t.id === emptyId2)).toBe(false);
   });
 });

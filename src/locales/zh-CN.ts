@@ -243,6 +243,7 @@ export const zhCN: Strings = {
     moreActions: "更多操作",
     review: "审查",
     files: "文件",
+    terminal: "终端",
     gitChanges: (count: number) => `${count} 项变更`,
     gitConflicts: "有冲突",
     steps: "步骤",
@@ -632,6 +633,9 @@ export const zhCN: Strings = {
     searchingFiles: "正在搜索文件…",
     noMatches: "未找到匹配的文件",
     emptyRecent: "暂无最近打开的文件，输入关键词搜索项目文件",
+    scopeChats: "对话",
+    scopeFiles: "文件",
+    switchScopeAria: "切换搜索类型",
   },
   markdown: {
     clickToPreview: (path: string) => `${path}（点击预览）`,
@@ -959,6 +963,9 @@ export const zhCN: Strings = {
       `文件过大（${size}），已跳过预览（上限 2 MB）`,
     fileTreeAria: "项目文件树",
     refreshTree: "刷新文件树",
+    resizeTreeAria: "调整文件树宽度",
+    openFileAction: "打开文件",
+    recentFilesTitle: "最近打开",
   },
   turnIndicator: {
     navAria: "会话轮次",

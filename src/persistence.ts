@@ -9,11 +9,14 @@ const MAX_FOLDERS = 50;
 const MAX_DRAFTS_PER_BUCKET = 100;
 const DOCK_MIN_WIDTH = 275;
 const DOCK_MAX_WIDTH = 1200;
+const FILE_TREE_MIN_WIDTH = 140;
+const FILE_TREE_MAX_WIDTH = 480;
 
 export type LayoutState = {
   side: boolean;
   dock: boolean;
   dockWidth: number | null;
+  fileTreeWidth: number | null;
   foldedPaths: string[];
 };
 
@@ -33,6 +36,7 @@ export function defaultLayout(): LayoutState {
     side: true,
     dock: false,
     dockWidth: null,
+    fileTreeWidth: null,
     foldedPaths: [],
   };
 }
@@ -68,6 +72,20 @@ export function clampDockWidth(width: number | null | undefined): number | null 
     return null;
   }
   return Math.round(Math.min(DOCK_MAX_WIDTH, Math.max(DOCK_MIN_WIDTH, width)));
+}
+
+export function clampFileTreeWidth(
+  width: number | null | undefined,
+  containerWidth?: number,
+): number | null {
+  if (width === null || width === undefined || !Number.isFinite(width)) {
+    return null;
+  }
+  const dynamicMax =
+    containerWidth !== undefined && Number.isFinite(containerWidth) && containerWidth > 0
+      ? Math.max(FILE_TREE_MIN_WIDTH, Math.min(FILE_TREE_MAX_WIDTH, Math.floor(containerWidth * 0.6)))
+      : FILE_TREE_MAX_WIDTH;
+  return Math.round(Math.min(dynamicMax, Math.max(FILE_TREE_MIN_WIDTH, width)));
 }
 
 function dedupeStrings(values: unknown, limit: number): string[] {
@@ -112,6 +130,7 @@ export function loadLayout(
       side: typeof parsed.side === "boolean" ? parsed.side : true,
       dock: typeof parsed.dock === "boolean" ? parsed.dock : false,
       dockWidth: clampDockWidth(parsed.dockWidth),
+      fileTreeWidth: clampFileTreeWidth(parsed.fileTreeWidth),
       foldedPaths: dedupeStrings(parsed.foldedPaths, MAX_FOLDERS),
     };
   } catch {
@@ -128,6 +147,7 @@ export function saveLayout(
       side: state.side,
       dock: state.dock,
       dockWidth: clampDockWidth(state.dockWidth),
+      fileTreeWidth: clampFileTreeWidth(state.fileTreeWidth),
       foldedPaths: dedupeStrings(state.foldedPaths, MAX_FOLDERS),
     };
     storage?.setItem(LAYOUT_KEY, JSON.stringify(payload));

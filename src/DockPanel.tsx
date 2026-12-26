@@ -6,7 +6,6 @@ import { GitPanel } from "./GitPanel";
 import { FileTab } from "./FileTab";
 import { DiffTab } from "./DiffTab";
 import { TerminalTab } from "./TerminalTab";
-import { OpenFileDialog } from "./OpenFileDialog";
 import type { Status } from "./git";
 import {
   TAB_REGISTRY,
@@ -14,6 +13,7 @@ import {
   closeTab,
   focusTab,
   isTabVisible,
+  openEmptyFileTab,
   openFileTab,
   openGitTab,
   openTerminalTab,
@@ -44,6 +44,9 @@ type Props = {
   onGitDraft?: (projectId: number, text: string) => void;
   width?: number | null;
   onWidthChange?: (width: number) => void;
+  fileTreeWidth?: number | null;
+  onFileTreeWidthChange?: (width: number) => void;
+  onRequestOpenFileSearch?: () => void;
   close: () => void;
 };
 
@@ -65,13 +68,15 @@ export function DockPanel({
   onGitDraft,
   width,
   onWidthChange,
+  fileTreeWidth = null,
+  onFileTreeWidthChange,
+  onRequestOpenFileSearch,
   close,
 }: Props) {
   const { mode } = useTheme();
   const panelRef = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState(false);
   const s = useStrings();
-  const [openFileOpen, setOpenFileOpen] = useState(false);
 
   const tabs = visibleTabs(state, ctx);
   const currentId = activeTabId(state, ctx);
@@ -81,7 +86,7 @@ export function DockPanel({
     if (kind === "git") {
       setState((prev) => openGitTab(prev, ctx));
     } else if (kind === "file") {
-      setOpenFileOpen(true);
+      setState((prev) => openEmptyFileTab(prev, ctx, s.openFile.label));
     } else if (kind === "terminal") {
       setState((prev) => openTerminalTab(prev, ctx));
     }
@@ -100,8 +105,15 @@ export function DockPanel({
     return "file";
   }
 
-  function handleOpenFile(relPath: string, line?: number, external?: boolean) {
-    setState((prev) => openFileTab(prev, ctx, relPath, line, external));
+  function handleOpenFile(
+    relPath: string,
+    line?: number,
+    external?: boolean,
+    replaceEmptyTabId?: string,
+  ) {
+    setState((prev) =>
+      openFileTab(prev, ctx, relPath, line, external, replaceEmptyTabId),
+    );
   }
 
   const gitChangeCount = gitStatus[ctx.projectId]?.files.length ?? 0;
@@ -262,7 +274,18 @@ export function DockPanel({
                     external={tab.payload.external}
                     jumpTo={tab.payload.jumpTo}
                     dark={mode === "dark"}
-                    onOpenFile={handleOpenFile}
+                    recentFiles={recentFiles}
+                    treeWidth={fileTreeWidth}
+                    onTreeWidthChange={onFileTreeWidthChange}
+                    onRequestOpenFileSearch={onRequestOpenFileSearch}
+                    onOpenFile={(relPath, line) =>
+                      handleOpenFile(
+                        relPath,
+                        line,
+                        undefined,
+                        !tab.payload.path ? tab.id : undefined,
+                      )
+                    }
                   />
                 )}
               </div>
@@ -316,16 +339,6 @@ export function DockPanel({
           </div>
         )}
       </div>
-
-      {!noProject && (
-        <OpenFileDialog
-          open={openFileOpen}
-          projectId={ctx.projectId}
-          recentFiles={recentFiles}
-          onPick={handleOpenFile}
-          onClose={() => setOpenFileOpen(false)}
-        />
-      )}
     </div>
   );
 }

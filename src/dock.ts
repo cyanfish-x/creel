@@ -185,12 +185,51 @@ export function openGitTab(state: DockState, ctx: DockContext): DockState {
   };
 }
 
+export function openEmptyFileTab(
+  state: DockState,
+  ctx: DockContext,
+  title: string,
+): DockState {
+  const sKey = scopeKeyFor("chat", ctx);
+  const existing = state.tabs.find(
+    (t) => t.kind === "file" && t.scopeKey === sKey && !t.payload.path,
+  );
+  if (existing) {
+    return {
+      ...state,
+      activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: existing.id },
+    };
+  }
+  const uid = state.nextTabUid ?? 1;
+  const id = `file:${ctx.projectId}:${ctx.chatId}:__empty__:${uid}`;
+  return {
+    ...state,
+    tabs: [
+      ...state.tabs,
+      {
+        id,
+        kind: "file" as const,
+        scope: "chat" as const,
+        scopeKey: sKey,
+        title,
+        payload: {
+          path: "",
+          projectId: ctx.projectId,
+        },
+      },
+    ],
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+    nextTabUid: uid + 1,
+  };
+}
+
 export function openFileTab(
   state: DockState,
   ctx: DockContext,
   rawPath: string,
   line?: number,
   external?: boolean,
+  replaceEmptyTabId?: string,
 ): DockState {
   const slashed = rawPath.replace(/\\/g, "/");
   const path = external
@@ -206,17 +245,38 @@ export function openFileTab(
       t.kind === "file" &&
       t.scopeKey === sKey &&
       t.payload.projectId === ctx.projectId &&
+      Boolean(t.payload.path) &&
       (Boolean(t.payload.external)
         ? (normalizeAbsoluteFilePath(t.payload.path) ?? t.payload.path.replace(/\\/g, "/")).toLowerCase()
         : t.payload.path) === dedupKey &&
       Boolean(t.payload.external) === Boolean(external),
   );
-  const id = existing?.id ?? `file:${ctx.projectId}:${ctx.chatId}:${external ? "ext:" : ""}${path}`;
+  const emptyTarget =
+    replaceEmptyTabId && !existing
+      ? state.tabs.find(
+          (t) => t.id === replaceEmptyTabId && t.kind === "file" && !t.payload.path,
+        )
+      : undefined;
   const nextJump = (prev?: FileJumpTarget): FileJumpTarget | undefined =>
     validLine ? { line: validLine, seq: (prev?.seq ?? 0) + 1 } : prev;
-  const tabs = existing
-    ? validLine
-      ? state.tabs.map((t) =>
+  const newPayload: FilePayload = {
+    path,
+    projectId: ctx.projectId,
+    ...(validLine ? { jumpTo: { line: validLine, seq: 1 } } : {}),
+    ...(external ? { external: true } : {}),
+  };
+  let id: string;
+  let tabs: DockTab[];
+  if (existing) {
+    id = existing.id;
+    const baseTabs = replaceEmptyTabId
+      ? state.tabs.filter(
+          (t) =>
+            !(t.id === replaceEmptyTabId && t.kind === "file" && !t.payload.path),
+        )
+      : state.tabs;
+    tabs = validLine
+      ? baseTabs.map((t) =>
           t.id === existing.id && t.kind === "file"
             ? {
                 ...t,
@@ -227,23 +287,33 @@ export function openFileTab(
               }
             : t,
         )
-      : state.tabs
-    : [
-        ...state.tabs,
-        {
-          id,
-          kind: "file" as const,
-          scope: "chat" as const,
-          scopeKey: sKey,
-          title: baseName(path),
-          payload: {
-            path,
-            projectId: ctx.projectId,
-            ...(validLine ? { jumpTo: { line: validLine, seq: 1 } } : {}),
-            ...(external ? { external: true } : {}),
-          },
-        },
-      ];
+      : baseTabs;
+  } else if (emptyTarget) {
+    // 保留原空态标签 ID，避免 React 卸载重建 FileTab 导致目录树展开状态丢失
+    id = emptyTarget.id;
+    tabs = state.tabs.map((t) =>
+      t.id === emptyTarget.id && t.kind === "file"
+        ? {
+            ...t,
+            title: baseName(path),
+            payload: newPayload,
+          }
+        : t,
+    );
+  } else {
+    id = `file:${ctx.projectId}:${ctx.chatId}:${external ? "ext:" : ""}${path}`;
+    tabs = [
+      ...state.tabs,
+      {
+        id,
+        kind: "file" as const,
+        scope: "chat" as const,
+        scopeKey: sKey,
+        title: baseName(path),
+        payload: newPayload,
+      },
+    ];
+  }
   const prevRecent = state.recentFiles[ctx.projectId] ?? [];
   const nextRecent = external
     ? prevRecent

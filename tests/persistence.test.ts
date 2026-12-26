@@ -5,6 +5,7 @@ import {
   NO_PROJECT_KEY,
   WORKSPACE_KEY,
   clampDockWidth,
+  clampFileTreeWidth,
   loadDrafts,
   loadLayout,
   loadWorkspace,
@@ -59,12 +60,22 @@ describe("persistence helpers", () => {
     expect(clampDockWidth(5000)).toBe(1200);
   });
 
+  test("clamps file tree width and respects container limit", () => {
+    expect(clampFileTreeWidth(null)).toBeNull();
+    expect(clampFileTreeWidth(Number.NaN)).toBeNull();
+    expect(clampFileTreeWidth(80)).toBe(140);
+    expect(clampFileTreeWidth(240.4)).toBe(240);
+    expect(clampFileTreeWidth(900)).toBe(480);
+    expect(clampFileTreeWidth(400, 500)).toBe(300);
+  });
+
   test("persists and sanitizes layout state", () => {
     const storage = memoryStorage();
     expect(loadLayout(storage)).toEqual({
       side: true,
       dock: false,
       dockWidth: null,
+      fileTreeWidth: null,
       foldedPaths: [],
     });
 
@@ -73,6 +84,7 @@ describe("persistence helpers", () => {
         side: false,
         dock: true,
         dockWidth: 380,
+        fileTreeWidth: 260,
         foldedPaths: ["D:/Repo/A", "d:\\repo\\a\\", NO_PROJECT_KEY, ""],
       },
       storage,
@@ -82,6 +94,7 @@ describe("persistence helpers", () => {
       side: false,
       dock: true,
       dockWidth: 380,
+      fileTreeWidth: 260,
       foldedPaths: ["D:/Repo/A", NO_PROJECT_KEY],
     });
 

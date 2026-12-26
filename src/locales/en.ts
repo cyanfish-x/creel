@@ -373,6 +373,7 @@ export const en = {
     moreActions: "More actions",
     review: "Review",
     files: "Files",
+    terminal: "Terminal",
     gitChanges: (count: number) => `${count} changed`,
     gitConflicts: "Conflicts",
     steps: "Steps",
@@ -774,6 +775,9 @@ export const en = {
     searchingFiles: "Searching files…",
     noMatches: "No matching files found",
     emptyRecent: "No recent files. Type a keyword to search project files.",
+    scopeChats: "Chats",
+    scopeFiles: "Files",
+    switchScopeAria: "Switch search type",
   },
   markdown: {
     clickToPreview: (path: string) => `${path} (click to preview)`,
@@ -1104,6 +1108,9 @@ export const en = {
       `File too large (${size}); preview skipped (2 MB limit).`,
     fileTreeAria: "Project file tree",
     refreshTree: "Refresh file tree",
+    resizeTreeAria: "Resize file tree",
+    openFileAction: "Open file",
+    recentFilesTitle: "Recent files",
   },
   turnIndicator: {
     navAria: "Conversation turns",

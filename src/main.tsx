@@ -3,7 +3,17 @@ import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
 import { OverviewPopover } from "./OverviewPopover";
 import { installHoverScroll } from "./hoverScroll";
-import { closeProjectTabs, initialDockState, openDiffTab, openFileTab, openGitTab, showNewTab } from "./dock";
+import {
+  activeTabId,
+  closeProjectTabs,
+  initialDockState,
+  openDiffTab,
+  openEmptyFileTab,
+  openFileTab,
+  openGitTab,
+  openTerminalTab,
+  visibleTabs,
+} from "./dock";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import {
   MAX_IMAGES_PER_TURN,
@@ -13,7 +23,7 @@ import {
   type ChatImage,
 } from "./attachments";
 import { ImageLightbox } from "./ImageLightbox";
-import { baseName } from "./fs";
+import { baseName, searchFiles } from "./fs";
 import {
   normalizeAbsoluteFilePath,
   normalizeProjectRelPath,
@@ -525,6 +535,9 @@ function App({
   };
   const [dock, setDock] = useState(savedLayout.dock);
   const [dockWidth, setDockWidth] = useState<number | null>(savedLayout.dockWidth);
+  const [fileTreeWidth, setFileTreeWidth] = useState<number | null>(
+    savedLayout.fileTreeWidth,
+  );
   const [dockMax, setDockMax] = useState(false);
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
@@ -535,10 +548,16 @@ function App({
   );
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchScope, setSearchScope] = useState<"chats" | "files">("chats");
+  const [searchScopeMenuOpen, setSearchScopeMenuOpen] = useState(false);
   const [searchIdx, setSearchIdx] = useState(0);
   const [remoteHits, setRemoteHits] = useState<SessionSummary[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [fileSearchResults, setFileSearchResults] = useState<string[]>([]);
+  const [fileSearchLoading, setFileSearchLoading] = useState(false);
+  const [fileSearchError, setFileSearchError] = useState("");
   const searchSeq = useRef(0);
+  const fileSearchSeq = useRef(0);
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState("");
@@ -1209,8 +1228,8 @@ function App({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [chatMenu, projectMenu]);
   useEffect(() => {
-    saveLayout({ side, dock, dockWidth, foldedPaths });
-  }, [side, dock, dockWidth, foldedPaths]);
+    saveLayout({ side, dock, dockWidth, fileTreeWidth, foldedPaths });
+  }, [side, dock, dockWidth, fileTreeWidth, foldedPaths]);
   useEffect(() => {
     saveWorkspace({
       folders: openedFoldersRef.current,
@@ -1297,17 +1316,32 @@ function App({
     if (!dialog) return;
     if (searchOpen) {
       setSearchIdx(0);
+      setSearchScopeMenuOpen(false);
       if (!dialog.open) dialog.showModal();
-      searchInput.current?.focus();
+      requestAnimationFrame(() => searchInput.current?.focus());
     } else if (dialog.open) {
       dialog.close();
       setSearch("");
+      setSearchScopeMenuOpen(false);
       setRemoteHits(null);
       setSearching(false);
+      setFileSearchResults([]);
+      setFileSearchError("");
+      setFileSearchLoading(false);
     }
   }, [searchOpen]);
   useEffect(() => {
-    if (!searchOpen || !native) return;
+    if (!searchScopeMenuOpen) return;
+    function onPointerDown(e: PointerEvent) {
+      if (!(e.target as Element).closest(".searchScopeWrap")) {
+        setSearchScopeMenuOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [searchScopeMenuOpen]);
+  useEffect(() => {
+    if (!searchOpen || searchScope !== "chats" || !native) return;
     const q = search.trim();
     if (!q) {
       searchSeq.current++;
@@ -1330,7 +1364,44 @@ function App({
         });
     }, 250);
     return () => clearTimeout(timer);
-  }, [search, searchOpen, native]);
+  }, [search, searchOpen, searchScope, native]);
+  useEffect(() => {
+    if (!searchOpen || searchScope !== "files" || !native || noProj) {
+      fileSearchSeq.current++;
+      setFileSearchLoading(false);
+      setFileSearchError("");
+      setFileSearchResults([]);
+      return;
+    }
+    const q = search.trim();
+    if (!q) {
+      fileSearchSeq.current++;
+      setFileSearchLoading(false);
+      setFileSearchError("");
+      setFileSearchResults([]);
+      return;
+    }
+    const seq = ++fileSearchSeq.current;
+    setFileSearchLoading(true);
+    const timer = setTimeout(() => {
+      searchFiles(project.id, q, 50)
+        .then((res) => {
+          if (seq !== fileSearchSeq.current) return;
+          setFileSearchResults(res.files);
+          setSearchIdx(0);
+          setFileSearchError("");
+        })
+        .catch((err) => {
+          if (seq !== fileSearchSeq.current) return;
+          setFileSearchError(formatError(err, strings.errors));
+          setFileSearchResults([]);
+        })
+        .finally(() => {
+          if (seq === fileSearchSeq.current) setFileSearchLoading(false);
+        });
+    }, 90);
+    return () => clearTimeout(timer);
+  }, [search, searchOpen, searchScope, native, noProj, project.id]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       const inActiveTerminal =
@@ -1361,6 +1432,14 @@ function App({
       }
       if (!inActiveTerminal && e.ctrlKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
+        const ctx = { projectId: project.id, chatId: active };
+        const currentDockTabId = activeTabId(dockState, ctx);
+        const currentDockTab = currentDockTabId
+          ? visibleTabs(dockState, ctx).find((t) => t.id === currentDockTabId)
+          : undefined;
+        const preferFiles =
+          native && !noProj && dock && currentDockTab?.kind === "file";
+        setSearchScope(preferFiles ? "files" : "chats");
         setSearchOpen(true);
       }
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "m") {
@@ -2071,7 +2150,10 @@ function App({
               title={strings.main.searchChatsTitle}
               aria-label={strings.main.searchChatsAria}
               aria-pressed={searchOpen}
-              onClick={() => setSearchOpen(true)}
+              onClick={() => {
+                setSearchScope("chats");
+                setSearchOpen(true);
+              }}
             >
               <Icon name="search" />
             </button>
@@ -2136,8 +2218,14 @@ function App({
                     },
                   };
                 }
-                return showNewTab(prev, ctx);
+                return openEmptyFileTab(prev, ctx, strings.openFile.label);
               });
+              setDock(true);
+            }}
+            onOpenTerminal={() => {
+              setDockState((prev) =>
+                openTerminalTab(prev, { projectId: project.id, chatId: active }),
+              );
               setDock(true);
             }}
             onLocateActivity={(activityId) => {
@@ -3445,6 +3533,13 @@ function App({
           }}
           width={dockWidth}
           onWidthChange={setDockWidth}
+          fileTreeWidth={fileTreeWidth}
+          onFileTreeWidthChange={setFileTreeWidth}
+          onRequestOpenFileSearch={() => {
+            if (noProj) return;
+            setSearchScope("files");
+            setSearchOpen(true);
+          }}
           close={() => {
             setDockMax(false);
             setDock(false);
@@ -3453,83 +3548,253 @@ function App({
       )}
       </div>
       </div>
-      <dialog
-        ref={searchDialog}
-        className="searchDialog"
-        aria-label={strings.main.searchChatsAria}
-        onCancel={(e) => {
-          e.preventDefault();
+      {(() => {
+        const effectiveScope: "chats" | "files" =
+          searchScope === "files" && native && !noProj ? "files" : "chats";
+        const trimmedSearch = search.trim();
+        const recentFiles = dockState.recentFiles[project.id] ?? [];
+        const fileList = trimmedSearch ? fileSearchResults : recentFiles;
+        const activeListLen =
+          effectiveScope === "files" ? fileList.length : searchResults.length;
+
+        function pickFileHit(relPath: string) {
           setSearchOpen(false);
-        }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setSearchOpen(false);
-        }}
-      >
-        <div className="searchHead">
-          <Icon name="search" />
-          <input
-            ref={searchInput}
-            type="search"
-            placeholder={strings.main.searchPlaceholder}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setSearchIdx(0);
-            }}
-            onKeyDown={(e) => {
-              if (!searchResults.length) return;
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setSearchIdx((i) => Math.min(i + 1, searchResults.length - 1));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setSearchIdx((i) => Math.max(i - 1, 0));
-              } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                const picked = searchResults[searchIdx];
-                if (picked) openSearchHit(picked);
+          const ctx = { projectId: project.id, chatId: active };
+          const curId = activeTabId(dockState, ctx);
+          const curTab = curId
+            ? visibleTabs(dockState, ctx).find((t) => t.id === curId)
+            : undefined;
+          const replaceId =
+            curTab?.kind === "file" && !curTab.payload.path
+              ? curTab.id
+              : undefined;
+          setDockState((prev) =>
+            openFileTab(prev, ctx, relPath, undefined, false, replaceId),
+          );
+          setDock(true);
+        }
+
+        function switchSearchScope(next: "chats" | "files") {
+          setSearchScopeMenuOpen(false);
+          if (next === "files" && (!native || noProj)) return;
+          setSearchScope(next);
+          setSearchIdx(0);
+          requestAnimationFrame(() => searchInput.current?.focus());
+        }
+
+        return (
+          <dialog
+            ref={searchDialog}
+            className="searchDialog"
+            aria-label={
+              effectiveScope === "files"
+                ? strings.openFile.label
+                : strings.main.searchChatsAria
+            }
+            onCancel={(e) => {
+              e.preventDefault();
+              if (searchScopeMenuOpen) {
+                setSearchScopeMenuOpen(false);
+              } else {
+                setSearchOpen(false);
               }
             }}
-          />
-          {searching && <small className="searchStatus">{strings.main.searching}</small>}
-          <kbd>Esc</kbd>
-        </div>
-        <div className="searchResults">
-          {searchResults.length ? (
-            searchResults.map((c, i) => (
-              <button
-                key={c.key}
-                className={i === searchIdx ? "searchItem active" : "searchItem"}
-                onMouseEnter={() => setSearchIdx(i)}
-                onClick={() => openSearchHit(c)}
-              >
-                <Icon name={c.agent} />
-                <div className="searchText">
-                  <div className="searchRow">
-                    <span className="clip">{highlight(c.title, search)}</span>
-                    <span className="searchMeta clip">
-                      <Icon name={c.project.isNoProject ? "chat" : "folder"} />
-                      <span className="clip">{projectName(c.project, strings.main.noProject)}</span>
-                    </span>
-                    <span className="searchTime">
-                      {relativeTime(c.updatedAt, strings.sidebar.justNow)}
-                    </span>
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSearchOpen(false);
+            }}
+          >
+            <div className="searchHead">
+              <div className="searchScopeWrap">
+                <button
+                  type="button"
+                  className="searchScopeBtn"
+                  aria-label={strings.openFile.switchScopeAria}
+                  aria-haspopup="menu"
+                  aria-expanded={searchScopeMenuOpen}
+                  onClick={() => setSearchScopeMenuOpen((v) => !v)}
+                >
+                  <span>
+                    {effectiveScope === "files"
+                      ? strings.openFile.scopeFiles
+                      : strings.openFile.scopeChats}
+                  </span>
+                  <Icon name="down" />
+                </button>
+                {searchScopeMenuOpen && (
+                  <div className="searchScopeMenu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={effectiveScope === "chats"}
+                      className={
+                        effectiveScope === "chats"
+                          ? "searchScopeItem active"
+                          : "searchScopeItem"
+                      }
+                      onClick={() => switchSearchScope("chats")}
+                    >
+                      <span>{strings.openFile.scopeChats}</span>
+                      {effectiveScope === "chats" && <Icon name="check" />}
+                    </button>
+                    {native && !noProj && (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={effectiveScope === "files"}
+                        className={
+                          effectiveScope === "files"
+                            ? "searchScopeItem active"
+                            : "searchScopeItem"
+                        }
+                        onClick={() => switchSearchScope("files")}
+                      >
+                        <span>{strings.openFile.scopeFiles}</span>
+                        {effectiveScope === "files" && <Icon name="check" />}
+                      </button>
+                    )}
                   </div>
-                  {c.snippet && (
-                    <div className="searchSnippet clip">
-                      {highlight(c.snippet, search)}
+                )}
+              </div>
+              <input
+                ref={searchInput}
+                type="search"
+                placeholder={
+                  effectiveScope === "files"
+                    ? strings.openFile.placeholder
+                    : strings.main.searchPlaceholder
+                }
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setSearchIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (!activeListLen) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSearchIdx((i) => Math.min(i + 1, activeListLen - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSearchIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (effectiveScope === "files") {
+                      const picked = fileList[searchIdx];
+                      if (picked) pickFileHit(picked);
+                    } else {
+                      const picked = searchResults[searchIdx];
+                      if (picked) openSearchHit(picked);
+                    }
+                  }
+                }}
+              />
+              {effectiveScope === "files"
+                ? fileSearchLoading && (
+                    <small className="searchStatus">
+                      {strings.openFile.searching}
+                    </small>
+                  )
+                : searching && (
+                    <small className="searchStatus">
+                      {strings.main.searching}
+                    </small>
+                  )}
+              <kbd>Esc</kbd>
+            </div>
+            <div className="searchResults">
+              {effectiveScope === "files" ? (
+                <>
+                  {!trimmedSearch && fileList.length > 0 && (
+                    <div className="openFileGroup">
+                      {strings.openFile.recentGroup}
                     </div>
                   )}
+                  {fileSearchError ? (
+                    <div className="searchEmpty">{fileSearchError}</div>
+                  ) : fileList.length ? (
+                    fileList.map((relPath, i) => {
+                      const name = baseName(relPath);
+                      const dir = relPath.includes("/")
+                        ? relPath.slice(0, relPath.lastIndexOf("/"))
+                        : "";
+                      return (
+                        <button
+                          key={relPath}
+                          className={
+                            i === searchIdx ? "searchItem active" : "searchItem"
+                          }
+                          onMouseEnter={() => setSearchIdx(i)}
+                          onClick={() => pickFileHit(relPath)}
+                        >
+                          <Icon name="file" />
+                          <div className="searchText">
+                            <div className="searchRow">
+                              <span className="clip">
+                                {highlight(name, trimmedSearch)}
+                              </span>
+                              {dir && (
+                                <span className="openFileDir clip">
+                                  {highlight(dir, trimmedSearch)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="searchEmpty">
+                      {trimmedSearch
+                        ? fileSearchLoading
+                          ? strings.openFile.searchingFiles
+                          : strings.openFile.noMatches
+                        : strings.openFile.emptyRecent}
+                    </div>
+                  )}
+                </>
+              ) : searchResults.length ? (
+                searchResults.map((c, i) => (
+                  <button
+                    key={c.key}
+                    className={
+                      i === searchIdx ? "searchItem active" : "searchItem"
+                    }
+                    onMouseEnter={() => setSearchIdx(i)}
+                    onClick={() => openSearchHit(c)}
+                  >
+                    <Icon name={c.agent} />
+                    <div className="searchText">
+                      <div className="searchRow">
+                        <span className="clip">{highlight(c.title, search)}</span>
+                        <span className="searchMeta clip">
+                          <Icon name={c.project.isNoProject ? "chat" : "folder"} />
+                          <span className="clip">
+                            {projectName(c.project, strings.main.noProject)}
+                          </span>
+                        </span>
+                        <span className="searchTime">
+                          {relativeTime(c.updatedAt, strings.sidebar.justNow)}
+                        </span>
+                      </div>
+                      {c.snippet && (
+                        <div className="searchSnippet clip">
+                          {highlight(c.snippet, search)}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                ))
+              ) : (
+                <div className="searchEmpty">
+                  {searching
+                    ? strings.main.searchingContent
+                    : strings.main.noMatchingChats}
                 </div>
-              </button>
-            ))
-          ) : (
-            <div className="searchEmpty">
-              {searching ? strings.main.searchingContent : strings.main.noMatchingChats}
+              )}
             </div>
-          )}
-        </div>
-      </dialog>
+          </dialog>
+        );
+      })()}
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

@@ -208,12 +208,14 @@ test("OverviewPopover 触发器显示进行中任务角标并使用本地化文�
         onStopTurn={() => {}}
         onOpenGit={() => {}}
         onOpenFiles={() => {}}
+        onOpenTerminal={() => {}}
         onLocateActivity={() => {}}
       />
     </I18nProvider>,
   );
   expect(html).toContain('class="overviewBadge">1</span>');
   expect(html).toContain(zhCN.overview.triggerActiveAria(1));
+  expect(html).toContain(zhCN.overview.terminal);
   expect(html).toContain('class="overviewPopover"');
   expect(html).toContain('aria-hidden="true"');
 });
@@ -257,6 +259,7 @@ test("latestStepPlan 返回最新含步骤轮次并在 OverviewPopover 默认展
         onStopTurn={() => {}}
         onOpenGit={() => {}}
         onOpenFiles={() => {}}
+        onOpenTerminal={() => {}}
         onLocateActivity={() => {}}
       />
     </I18nProvider>,
