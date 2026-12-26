@@ -9,6 +9,7 @@ import {
   formatLoginMessage,
   formatUpdateMessage,
   hasAnyCliUpdate,
+  mergeCliChecks,
   hasCliUpdate,
   initialCliEnvMap,
   installAltCommand,
@@ -559,6 +560,14 @@ describe("SettingsDialog CLI section", () => {
       />,
     );
 
+    expect(html).toContain("https://github.com/openai/codex/releases");
+    expect(html).toContain("https://antigravity.google/docs/changelog/?tab=cli");
+    const partial = mergeCliChecks(latest, { agy: latest.agy });
+    expect(partial.codex?.failed).toBe(true);
+    expect(partial.codex?.checkedAt).toBe(latest.codex.checkedAt);
+    expect(hasCliUpdate(cliEnv.codex, partial)).toBe(false);
+    expect(hasCliUpdate(cliEnv.agy, partial)).toBe(true);
+    expect(mergeCliChecks(partial, latest).codex?.failed).toBeUndefined();
     expect(html).toContain(en.cli.updateAvailableBadge("0.180.0"));
     expect(html).toContain(en.cli.updateAvailableBadge("1.6.4"));
     expect(html).toContain(en.cli.updateToVersion("1.6.4"));

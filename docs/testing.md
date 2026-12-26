@@ -17,7 +17,8 @@
 
 ## 何时扩大验证
 
-- “版本与更新”的三个外链要在真实 Tauri 窗口逐个打开，确认系统浏览器收到对应地址、设置页仍在原处。默认新窗口策略会拦截裸 `target="_blank"`。桌面端由 [ExternalLink](../src/ExternalLink.tsx) 显式调用 opener，关闭插件全局点击监听以免接管聊天链接。增改目标时同步核对[授权范围](../src-tauri/capabilities/default.json)，并验证未列出的地址仍被拒绝。
+- CLI 更新覆盖 [版本判断与提醒](../tests/cliEnv.test.tsx) 和 [任务互斥、路径与版本复核](../src-tauri/src/agent/env/tests.rs)。Windows x64 桌面验收用独立 WebView2 数据目录和临时 npm 前缀，前缀内放置 Node、npm 和旧版 Codex，放在测试进程 PATH 首位。点击前确认卡片路径指向临时目录，完成后核对版本、登录、两个提醒入口及原安装未变。其他安装布局保留手动路径，增加支持前先验证能唯一定位安装目标。
+- “版本与更新”的三个外链及 CLI 环境的两个官方公告入口要在真实 Tauri 窗口逐个打开，确认系统浏览器收到对应地址、设置页仍在原处。默认新窗口策略会拦截裸 `target="_blank"`。桌面端由 [ExternalLink](../src/ExternalLink.tsx) 显式调用 opener，关闭插件全局点击监听以免接管聊天链接。增改目标时同步核对[授权范围](../src-tauri/capabilities/default.json)，并验证未列出的地址仍被拒绝。
 - 概览同时显示一条执行中和一条已完成的后台任务时，仅执行中的状态文字前有一个垂直居中的圆点。计数和任务图标只高亮。开启减少动态效果后圆点静止，同时核对回复进度和处理过程标题的运行指示仍在。
 - 外观配色用 `bun test tests/theme.test.ts` 覆盖对比度和配置回退。桌面端分别修改两套配色，检查 HEX、色块、预设与恢复默认，切换时保留草稿，重启后核对两套配色。预设菜单应勾选当前项，修改 HEX 后显示“自定义”，Esc 只关闭菜单。模式仍用 `theme`，`creel.themes.v1` 只保存输入色，避免自动校正覆盖原值。
 

@@ -923,6 +923,7 @@ fn open_attachments_dir(
 
 #[tauri::command]
 async fn send(
+    tasks: State<'_, agent::env::CliTaskRegistry>,
     state: State<'_, Shared>,
     cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
@@ -968,6 +969,9 @@ async fn send(
         let mut store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
+        if tasks.updating(&agent) {
+            return Err("CLI update in progress".into());
+        }
         let session = store.sessions.entry(key.clone()).or_default();
         if session.busy {
             return Err("正在生成".into());

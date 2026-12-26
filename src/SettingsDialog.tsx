@@ -305,6 +305,7 @@ export function SettingsDialog({
   initialSection = "general",
   cliEnv,
   cliLatestVersions,
+  tasksRunning,
   cliChecking = false,
   cliLogin = {},
   cliUpdate = {},
@@ -342,6 +343,7 @@ export function SettingsDialog({
   onChange: (next: Settings) => void;
   initialSection?: SectionId;
   cliEnv?: CliEnvMap;
+  tasksRunning?: boolean;
   cliLatestVersions?: CliLatestVersionMap;
   cliChecking?: boolean;
   cliLogin?: Partial<Record<Agent, CliLoginState>>;
@@ -898,7 +900,7 @@ export function SettingsDialog({
                 {open && <TokenStatsPanel active session={statsSession} />}
               </div>
             ) : activeSection === "about" ? (
-              <AboutSection />
+              <AboutSection tasksRunning={tasksRunning} />
             ) : (
               <div className="settings-empty-pane">
                 {strings.settings.emptyBody}

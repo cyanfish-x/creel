@@ -1,3 +1,4 @@
+import { ExternalLink } from "./ExternalLink";
 import { useEffect, useRef, useState } from "react";
 import { getRegisteredAgents } from "./agents";
 import type { Agent } from "./chat";
@@ -144,6 +145,7 @@ export function CliEnvSection({
   onOpenOnboarding?: () => void;
 }) {
   const strings = useStrings();
+  const [failedUrl, setFailedUrl] = useState<string>();
   const [copiedKey, setCopiedKey] = useState("");
   const copyTimerRef = useRef<number | null>(null);
 
@@ -222,7 +224,10 @@ export function CliEnvSection({
           const isLoggingIn = loginState?.phase === "running";
           const isUpdating = updateState?.phase === "running";
           const isInstalling = installState?.phase === "running";
-          const latestVersion = cliLatestVersions[a]?.latestVersion;
+          const check = cliLatestVersions[a];
+          const latestVersion = check?.latestVersion;
+          const notes = a === "codex" ? "https://github.com/openai/codex/releases"
+            : a === "agy" ? "https://antigravity.google/docs/changelog/?tab=cli" : undefined;
           const versionCmp =
             !isChecking && env.version && latestVersion
               ? compareCliVersions(env.version, latestVersion)
@@ -238,8 +243,10 @@ export function CliEnvSection({
                 ))]
               : [];
           // 单一真值：以后端探测返回的 canUpdate 为准，updateCommand 仅用于展示命令字符串。
-          const canUpdate = !isChecking && Boolean(env.canUpdate);
-          const updateCmd = updateCommand(a);
+          const canUpdate = !isChecking && Boolean(env.canUpdate) && (a !== "codex" || hasUpdate);
+          const updateCmd = a === "codex" && latestVersion && /^\d+\.\d+\.\d+$/.test(latestVersion)
+            ? "npm install -g @openai/codex@" + latestVersion
+            : updateCommand(a);
           const upgradeHintCmd =
             !canUpdate && hasUpdate ? installAltCommand(a) ?? installCommand(a) : null;
           const isLoginUnsupported =
@@ -283,7 +290,7 @@ export function CliEnvSection({
               <dl className="cli-meta">
                 <div className="cli-meta-row">
                   <dt>{strings.cli.versionLabel}</dt>
-                  <dd className="cli-version-cell">
+                  <dd className="cli-version-cell" title={check?.checkedAt ? strings.cli.lastCheck + " " + new Date(check.checkedAt).toLocaleString() : undefined}>
                     <span>
                       {isChecking ? strings.cli.checking : env.version || "—"}
                     </span>
@@ -298,6 +305,18 @@ export function CliEnvSection({
                         {strings.cli.upToDate}
                       </span>
                     )}
+                    {check?.failed && !isChecking && env.version && (
+                      <span className="cli-profiles-text">{strings.cli.checkFailed}</span>
+                    )}
+                    {a === "codex" && !isChecking && env.canUpdate && (
+                      <span className="cli-profiles-text">npm</span>
+                    )}
+                    {notes && (
+                      <ExternalLink className="cli-release-link" href={notes} onErrorChange={setFailedUrl}>
+                        {strings.cli.releaseNotes} ↗
+                      </ExternalLink>
+                    )}
+                    {notes && failedUrl === notes && <code>{notes}</code>}
                   </dd>
                 </div>
                 {profileLabels.length > 1 && (

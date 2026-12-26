@@ -11,8 +11,8 @@ const RELEASES_URL = "https://github.com/cyanfish-x/creel/releases";
 const REPO_URL = "https://github.com/cyanfish-x/creel";
 const ISSUES_URL = "https://github.com/cyanfish-x/creel/issues";
 
-export function AboutSection() {
-  const { settings: { about } } = useStrings();
+export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean }) {
+  const { cli, settings: { about } } = useStrings();
   const [failedUrl, setFailedUrl] = useState<string>();
   const isDesktop = isTauri();
   const { state: updateState, check, install } = useDesktopUpdate();
@@ -58,7 +58,8 @@ export function AboutSection() {
                 <button
                   type="button"
                   className="cli-btn cli-btn-primary"
-                  disabled={busyUpdate}
+                  disabled={busyUpdate || tasksRunning}
+                  title={tasksRunning ? cli.busyUpdate : undefined}
                   onClick={install}
                 >
                   {about.updateInstall}

@@ -97,10 +97,11 @@ fn start_cli_task(
     tasks: &agent::env::CliTaskRegistry,
     agent: &str,
     kind: agent::env::CliTaskKind,
+    target: Option<(String, String)>,
     event_name: &'static str,
 ) -> Result<Value, String> {
     let handle = app.clone();
-    let started = tasks.start(agent, kind, local_config.clone(), move |payload| {
+    let started = tasks.start(agent, kind, local_config.clone(), target, move |payload| {
         let _ = handle.emit(event_name, payload);
     })?;
     Ok(json!({ "started": started }))
@@ -131,6 +132,7 @@ pub fn start_cli_login(
         tasks.inner(),
         &agent,
         agent::env::CliTaskKind::Login,
+        None,
         "cli-login-state",
     )
 }
@@ -145,17 +147,26 @@ pub fn cancel_cli_login(
 
 #[tauri::command]
 pub fn start_cli_update(
+    state: State<'_, Shared>,
+    path: Option<String>,
+    version: Option<String>,
     app: tauri::AppHandle,
     local_config: State<'_, config::LocalConfigStore>,
     tasks: State<'_, agent::env::CliTaskRegistry>,
     agent: String,
 ) -> Result<Value, String> {
+    // 与 send 在同一把锁下检查并登记，避免两者同时启动。
+    let store = state.lock().unwrap();
+    if store.sessions.iter().any(|((_, id, _), session)| id == &agent && session.busy) {
+        return Err("agent_busy".into());
+    }
     start_cli_task(
         &app,
         local_config.inner(),
         tasks.inner(),
         &agent,
         agent::env::CliTaskKind::Update,
+        path.zip(version),
         "cli-update-state",
     )
 }
@@ -181,6 +192,7 @@ pub fn start_cli_install(
         tasks.inner(),
         &agent,
         agent::env::CliTaskKind::Install,
+        None,
         "cli-install-state",
     )
 }

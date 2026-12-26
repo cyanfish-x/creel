@@ -54,6 +54,7 @@ export type CliEnvMap = Record<Agent, CliEnvState>;
 
 export type CliLatestVersion = {
   latestVersion: string;
+  failed?: boolean;
   checkedAt: number;
 };
 
@@ -90,6 +91,14 @@ export function hasCliUpdate(
   if (!env || env.status === "checking" || !env.version) return false;
   const latest = latestVersions?.[env.agent]?.latestVersion;
   return compareCliVersions(env.version, latest) === -1;
+}
+
+export function mergeCliChecks(previous: CliLatestVersionMap, results: CliLatestVersionMap) {
+  const next = { ...results };
+  for (const id of ["codex", "agy"]) {
+    if (!results[id]) next[id] = { latestVersion: "", checkedAt: previous[id]?.checkedAt ?? 0, failed: true };
+  }
+  return next;
 }
 
 export function hasAnyCliUpdate(
@@ -479,8 +488,9 @@ function reduceCliTaskEvent<
 ): Partial<Record<Agent, CliUpdateState>> {
   const existing = prev[event.agent];
   if (event.phase === "running") {
-    let lines = existing?.lines ? [...existing.lines] : [];
-    let lastLine = existing?.lastLine;
+    const running = existing?.phase === "running" ? existing : undefined;
+    let lines = [...(running?.lines ?? [])];
+    let lastLine = running?.lastLine;
     // 保留行首缩进供等宽滚动日志框展示，仅剔除行尾换行或空白。
     const incoming = event.line?.trimEnd();
     if (incoming && incoming.trim()) {
@@ -562,9 +572,9 @@ export async function listenCliInstallState(
 }
 
 export async function startCliUpdate(
-  agent: Agent,
+  agent: Agent, path?: string, version?: string,
 ): Promise<{ started: boolean }> {
-  return invoke<{ started: boolean }>("start_cli_update", { agent });
+  return invoke<{ started: boolean }>("start_cli_update", { agent, path, version });
 }
 
 export async function cancelCliUpdate(agent: Agent): Promise<void> {

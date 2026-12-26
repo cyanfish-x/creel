@@ -232,14 +232,17 @@ use tokio::sync::mpsc;
     }
 
     #[test]
-    fn registry_replaces_cancelled_task_and_ignores_stale_finish() {
+    fn registry_waits_for_cancelled_task_and_ignores_stale_finish() {
         let registry = CliTaskRegistry::default();
-        let (id1, mut rx1) = registry.begin("agy", CliTaskKind::Update);
+        let (id1, mut rx1) = registry.begin("agy", CliTaskKind::Update).unwrap();
+        assert!(registry.updating("agy"));
+        assert!(registry.begin("agy", CliTaskKind::Update).is_err());
         assert!(registry.cancel("agy", Some(CliTaskKind::Update)));
         assert!(rx1.try_recv().is_ok());
 
-        // 取消后立刻启动新任务不会被旧任务阻塞，且旧任务 finish 不会误删新任务。
-        let (id2, mut rx2) = registry.begin("agy", CliTaskKind::Install);
+        assert!(registry.begin("agy", CliTaskKind::Install).is_err());
+        registry.finish("agy", id1);
+        let (id2, mut rx2) = registry.begin("agy", CliTaskKind::Install).unwrap();
         assert_ne!(id1, id2);
         registry.finish("agy", id1);
         assert!(rx2.try_recv().is_err());
@@ -311,4 +314,31 @@ use tokio::sync::mpsc;
                 ("Step 2b".into(), true),
             ]
         );
+    }
+
+    #[test]
+    fn npm_update_pins_package_and_prefix() {
+        let root = std::path::Path::new("Node installation");
+        let (node, args) = npm_update(root, "0.180.0").unwrap();
+        assert_eq!(node, root.join("node.exe"));
+        assert_eq!(&args[3..], ["--prefix", "Node installation", "@openai/codex@0.180.0"]);
+        assert!(npm_update(root, "latest").is_err());
+        assert!(codex_npm_root(&root.join("codex.exe")).is_none());
+    }
+
+    #[test]
+    fn update_requires_the_selected_binary_and_version() {
+        let mut env: CliEnvStatus = serde_json::from_value(json!({
+            "agent": "codex", "status": "ready", "source": "auto", "path": "selected",
+            "version": "1.2.3", "checkedAt": 1
+        })).unwrap();
+        let target = ("selected".to_owned(), "1.2.3".to_owned());
+        assert!(verified_update(&env, Some(&target)));
+        env.version = Some("1.2.2".into());
+        assert!(!verified_update(&env, Some(&target)));
+        env.version = Some("1.2.3".into());
+        env.path = Some("other".into());
+        assert!(!verified_update(&env, Some(&target)));
+        env.status = "error".into();
+        assert!(!verified_update(&env, None));
     }

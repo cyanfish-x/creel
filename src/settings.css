@@ -557,6 +557,14 @@
   gap: 8px;
   min-width: 0;
 }
+.cli-release-link {
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+}
+.cli-release-link:hover {
+  text-decoration: underline;
+}
 .cli-update-pill {
   display: inline-flex;
   align-items: center;

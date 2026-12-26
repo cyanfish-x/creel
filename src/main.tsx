@@ -1,4 +1,4 @@
-import { useAvailableVersion, startUpdateChecks } from "./desktopUpdate";
+import { useDesktopUpdate, startUpdateChecks } from "./desktopUpdate";
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
 import { OverviewPopover } from "./OverviewPopover";
@@ -56,6 +56,7 @@ import {
 import { loadSettings, saveSettings, type Settings } from "./settings";
 import {
   areBothCliUnavailable,
+  hasAnyCliUpdate,
   cliInlineNotice,
   shouldRefreshEnvOnError,
 } from "./cliEnv";
@@ -473,7 +474,9 @@ function App({
   });
   const activeLocale = resolveLocale(settings.locale);
   const strings = getStrings(activeLocale);
-  const availableVersion = useAvailableVersion();
+  const { state: desktopUpdate } = useDesktopUpdate();
+  const availableVersion = desktopUpdate.status === "available" ? desktopUpdate.version : undefined;
+  const installingDesktop = desktopUpdate.status === "downloading" || desktopUpdate.status === "installing";
   useEffect(startUpdateChecks, []);
   const stringsRef = useRef(strings);
   stringsRef.current = strings;
@@ -2244,7 +2247,7 @@ function App({
   const canSteer = capabilities?.steer;
   const canRedirect = canSteer || capabilities?.cancel;
   const hasInput = !!(draft.trim() || attachments.length);
-  const canSend = native && !loading && !attUploading && hasInput &&
+  const canSend = native && !installingDesktop && cliUpdate[agent]?.phase !== "running" && !loading && !attUploading && hasInput &&
     status !== "stopping" && !current.steering;
   const steerTurnId = turns.at(-1)?.steerTurnId;
   const steerHint = canSteer && (attachments.length ? strings.main.steerTextOnly :
@@ -3430,8 +3433,8 @@ function App({
             >
               <Icon name="settings" />
               <span>{strings.settings.title}</span>
-              {availableVersion && (
-                <i className="update-dot" role="img" aria-label={strings.settings.about.updateAvailable(availableVersion)} />
+              {(availableVersion || hasAnyCliUpdate(cliEnv, cliLatestVersions)) && (
+                <i className="update-dot" role="img" aria-label={availableVersion ? strings.settings.about.updateAvailable(availableVersion) : strings.cli.agentUpdates} />
               )}
             </button>
           </footer>
@@ -4431,6 +4434,8 @@ function App({
         );
       })()}
       <SettingsDialog
+        tasksRunning={chats.some((chat) => Boolean(chat.status)) ||
+          [cliUpdate, cliInstall, cliLogin].some((tasks) => Object.values(tasks).some((item) => item?.phase === "running"))}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
@@ -4467,7 +4472,7 @@ function App({
         onClearCli={(target) => void handleClearCli(target)}
         onStartCliLogin={(target) => void handleStartCliLogin(target)}
         onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
-        onStartCliUpdate={(target) => void handleStartCliUpdate(target)}
+        onStartCliUpdate={installingDesktop ? undefined : (target) => void handleStartCliUpdate(target)}
         onCancelCliUpdate={(target) => void handleCancelCliUpdate(target)}
         onStartCliInstall={(target) => void handleStartCliInstall(target)}
         onCancelCliInstall={(target) => void handleCancelCliInstall(target)}
@@ -4508,7 +4513,7 @@ function App({
         onClearCli={(target) => void handleClearCli(target)}
         onStartCliLogin={(target) => void handleStartCliLogin(target)}
         onCancelCliLogin={(target) => void handleCancelCliLogin(target)}
-        onStartCliUpdate={(target) => void handleStartCliUpdate(target)}
+        onStartCliUpdate={installingDesktop ? undefined : (target) => void handleStartCliUpdate(target)}
         onCancelCliUpdate={(target) => void handleCancelCliUpdate(target)}
         onStartCliInstall={(target) => void handleStartCliInstall(target)}
         onCancelCliInstall={(target) => void handleCancelCliInstall(target)}

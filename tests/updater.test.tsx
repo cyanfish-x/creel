@@ -96,7 +96,11 @@ describe("SettingsDialog about section", () => {
     const opener = capabilities.permissions.find(
       (permission) => typeof permission === "object" && permission.identifier === "opener:allow-open-url",
     );
-    expect(opener?.allow.map(({ url }) => url).sort()).toEqual(urls.sort());
+    expect(opener?.allow.map(({ url }) => url).sort()).toEqual([
+      ...urls,
+      "https://github.com/openai/codex/releases",
+      "https://antigravity.google/docs/changelog/?tab=cli",
+    ].sort());
     expect(html).toContain("问题反馈");
     expect(html).not.toContain("软件更新");
   });

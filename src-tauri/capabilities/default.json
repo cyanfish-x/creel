@@ -13,6 +13,8 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
+        { "url": "https://github.com/openai/codex/releases" },
+        { "url": "https://antigravity.google/docs/changelog/?tab=cli" },
         { "url": "https://github.com/cyanfish-x/creel/releases" },
         { "url": "https://github.com/cyanfish-x/creel" },
         { "url": "https://github.com/cyanfish-x/creel/issues" }

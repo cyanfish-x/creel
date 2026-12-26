@@ -27,6 +27,43 @@ pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const UPDATE_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+fn codex_npm_root(path: &std::path::Path) -> Option<&std::path::Path> {
+    #[cfg(any(windows, test))]
+    for root in path.ancestors().skip(1) {
+        if super::codex_runtime::codex_npm_vendor_path(root) == path
+            && ["node.exe", "node_modules/npm/bin/npm-cli.js", "codex.cmd", "node_modules/@openai/codex/package.json"]
+                .iter().all(|file| root.join(file).is_file())
+        {
+            return Some(root);
+        }
+    }
+    None
+}
+
+fn codex_version(version: &str) -> Option<[u64; 3]> {
+    let mut parts = version.split('.');
+    let mut numbers = [0; 3];
+    for number in &mut numbers {
+        let part = parts.next()?;
+        if !part.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        *number = part.parse().ok()?;
+    }
+    parts.next().is_none().then_some(numbers)
+}
+
+fn npm_update(root: &std::path::Path, version: &str) -> Result<(std::path::PathBuf, Vec<String>), String> {
+    if codex_version(version).is_none() {
+        return Err("Invalid Codex version".into());
+    }
+    Ok((root.join("node.exe"), vec![
+        root.join("node_modules/npm/bin/npm-cli.js").display().to_string(),
+        "install".into(), "--global".into(), "--prefix".into(), root.display().to_string(),
+        format!("@openai/codex@{version}"),
+    ]))
+}
+
 pub fn can_self_update(agent: &str) -> bool {
     crate::adapters::registry()
         .get(agent)
@@ -259,7 +296,7 @@ pub async fn probe_agent_with_timeouts(
         }
     };
 
-    let can_update = can_self_update(agent);
+    let can_update = can_self_update(agent) || (agent == "codex" && codex_npm_root(&resolved.path).is_some());
     let path_str = resolved.path.display().to_string();
     let (ver_ok, ver_out, ver_err) =
         match run_capture_with_timeout(&resolved.path, &["--version"], version_timeout, proxy_url)
@@ -451,7 +488,7 @@ pub async fn check_latest_versions(
     let mut out = std::collections::HashMap::new();
     let mut to_fetch = Vec::new();
     {
-        let guard = latest_version_cache().lock().unwrap();
+        let mut guard = latest_version_cache().lock().unwrap();
         for (id, spec) in specs {
             if !force {
                 if let Some(cached) = guard.get(&id) {
@@ -461,6 +498,7 @@ pub async fn check_latest_versions(
                     }
                 }
             }
+            guard.remove(&id);
             to_fetch.push((id, spec));
         }
     }
@@ -590,14 +628,22 @@ struct TaskCodes {
     failed: &'static str,
 }
 
+fn verified_update(env: &CliEnvStatus, target: Option<&(String, String)>) -> bool {
+    matches!(env.status.as_str(), "ready" | "not_logged_in")
+        && env.version.is_some()
+        && target.is_none_or(|(path, version)| {
+            env.path.as_ref() == Some(path) && env.version.as_ref() == Some(version)
+        })
+}
+
 struct ActiveTask {
     id: u64,
     kind: CliTaskKind,
-    cancel: oneshot::Sender<()>,
+    cancel: Option<oneshot::Sender<()>>,
 }
 
 /// 统一管理每个 agent 的登录 / 更新 / 安装后台子进程。
-/// 同一 agent 任意时刻最多运行一个任务，通过单调 `task_id` 防止取消与立即重启时的误删竞态。
+/// 每个 agent 的任务互斥，取消请求不会提前释放执行权。
 #[derive(Clone, Default)]
 pub struct CliTaskRegistry {
     next_id: Arc<AtomicU64>,
@@ -605,21 +651,26 @@ pub struct CliTaskRegistry {
 }
 
 impl CliTaskRegistry {
-    fn begin(&self, agent: &str, kind: CliTaskKind) -> (u64, oneshot::Receiver<()>) {
+    pub fn updating(&self, agent: &str) -> bool {
+        self.active.lock().unwrap().get(agent).is_some_and(|t| t.kind == CliTaskKind::Update)
+    }
+
+    fn begin(&self, agent: &str, kind: CliTaskKind) -> Result<(u64, oneshot::Receiver<()>), String> {
+        let mut active = self.active.lock().unwrap();
+        if active.contains_key(agent) {
+            return Err("cli_task_busy".into());
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let (cancel_tx, cancel_rx) = oneshot::channel();
-        let previous = self.active.lock().unwrap().insert(
+        active.insert(
             agent.to_owned(),
             ActiveTask {
                 id,
                 kind,
-                cancel: cancel_tx,
+                cancel: Some(cancel_tx),
             },
         );
-        if let Some(prev) = previous {
-            let _ = prev.cancel.send(());
-        }
-        (id, cancel_rx)
+        Ok((id, cancel_rx))
     }
 
     fn finish(&self, agent: &str, id: u64) {
@@ -631,24 +682,17 @@ impl CliTaskRegistry {
 
     pub fn cancel(&self, agent: &str, only_kind: Option<CliTaskKind>) -> bool {
         let mut active = self.active.lock().unwrap();
-        let should_cancel = active
-            .get(agent)
-            .is_some_and(|entry| only_kind.is_none_or(|k| entry.kind == k));
-        if !should_cancel {
-            return false;
-        }
-        if let Some(entry) = active.remove(agent) {
-            let _ = entry.cancel.send(());
-            true
-        } else {
-            false
-        }
+        // 等子进程确实退出再释放互斥，避免取消和下一次发送交错。
+        active.get_mut(agent)
+            .filter(|entry| only_kind.is_none_or(|k| entry.kind == k))
+            .and_then(|entry| entry.cancel.take())
+            .is_some_and(|cancel| cancel.send(()).is_ok())
     }
 
     pub fn cancel_all(&self) {
         let tasks: Vec<ActiveTask> = self.active.lock().unwrap().drain().map(|(_, v)| v).collect();
         for task in tasks {
-            let _ = task.cancel.send(());
+            if let Some(cancel) = task.cancel { let _ = cancel.send(()); }
         }
     }
 
@@ -657,6 +701,7 @@ impl CliTaskRegistry {
         agent: &str,
         kind: CliTaskKind,
         config: LocalConfigStore,
+        target: Option<(String, String)>,
         emit: impl Fn(Value) -> () + Send + Sync + 'static,
     ) -> Result<bool, String> {
         if !crate::adapters::registry().contains(agent) {
@@ -670,12 +715,36 @@ impl CliTaskRegistry {
                 (resolved.path, vec!["login".to_owned()], LOGIN_TIMEOUT)
             }
             CliTaskKind::Update => {
-                if !can_self_update(agent) {
-                    return Err("This CLI does not support in-app update".into());
-                }
                 let resolved = resolve_executable(agent, config.cli_path(agent).as_deref())
                     .map_err(|e| e.message().to_owned())?;
-                (resolved.path, vec!["update".to_owned()], UPDATE_TIMEOUT)
+                if let Some((path, version)) = &target {
+                    if resolved.path != std::path::Path::new(path)
+                        || !latest_version_cache().lock().unwrap().get(agent).is_some_and(|v| v.latest_version == *version)
+                    {
+                        return Err("CLI path or version changed. Check again.".into());
+                    }
+                }
+                if agent == "codex" {
+                    let root = codex_npm_root(&resolved.path).ok_or("Unknown Codex installation")?;
+                    let (_, version) = target.as_ref().ok_or("Check for updates first")?;
+                    // 用户可能在提示出现后从外部升级，避免用旧提示覆盖新安装。
+                    let package = std::fs::read(root.join("node_modules/@openai/codex/package.json"))
+                        .ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                        .filter(|pkg| pkg["name"] == "@openai/codex");
+                    let current = package.as_ref()
+                        .and_then(|pkg| pkg["version"].as_str())
+                        .and_then(codex_version)
+                        .ok_or("Cannot confirm installed Codex version")?;
+                    if codex_version(version).is_none_or(|next| next <= current) {
+                        return Err("Codex version changed. Check again.".into());
+                    }
+                    let (exe, args) = npm_update(root, version)?;
+                    (exe, args, UPDATE_TIMEOUT)
+                } else if can_self_update(agent) {
+                    (resolved.path, vec!["update".to_owned()], UPDATE_TIMEOUT)
+                } else {
+                    return Err("This CLI does not support in-app update".into());
+                }
             }
             CliTaskKind::Install => {
                 if !can_install_in_app(agent) {
@@ -686,7 +755,7 @@ impl CliTaskRegistry {
             }
         };
 
-        let (task_id, cancel_rx) = self.begin(agent, kind);
+        let (task_id, cancel_rx) = self.begin(agent, kind)?;
         let agent_owned = agent.to_owned();
         let registry = self.clone();
         let codes = kind.codes();
@@ -738,17 +807,22 @@ impl CliTaskRegistry {
             )
             .await;
 
-            registry.finish(&agent_owned, task_id);
-
             match outcome {
                 CliProcessOutcome::Completed { .. } => {
                     let manual = config.cli_path(&agent_owned);
                     let env = probe_agent(&agent_owned, manual.as_deref(), proxy.as_deref()).await;
-                    emit(json!({
-                        "agent": agent_owned,
-                        "phase": "completed",
-                        "env": env,
-                    }));
+                    if kind == CliTaskKind::Update && !verified_update(&env, target.as_ref()) {
+                        emit(json!({
+                            "agent": agent_owned, "phase": "failed", "env": env,
+                            "messageCode": "update_unverified",
+                        }));
+                    } else {
+                        emit(json!({
+                            "agent": agent_owned,
+                            "phase": "completed",
+                            "env": env,
+                        }));
+                    }
                 }
                 CliProcessOutcome::Cancelled => {
                     emit(json!({
@@ -773,6 +847,7 @@ impl CliTaskRegistry {
                     emit(payload);
                 }
             }
+            registry.finish(&agent_owned, task_id);
         });
 
         Ok(true)

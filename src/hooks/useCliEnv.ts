@@ -7,6 +7,7 @@ import {
   cancelCliUpdate,
   checkCliEnv,
   checkCliUpdates,
+  mergeCliChecks,
   clearCliExecutable,
   getProxyConfig,
   initialCliEnvMap,
@@ -65,20 +66,36 @@ export function useCliEnv({
   const onAgentReadyRef = useRef(onAgentReady);
   onAgentReadyRef.current = onAgentReady;
 
-  const refreshCliUpdates = useCallback(
-    async (force = false) => {
-      if (!native) return;
-      try {
-        const latest = await checkCliUpdates(force);
-        if (latest && Object.keys(latest).length > 0) {
-          setCliLatestVersions((prev) => ({ ...prev, ...latest }));
-        }
-      } catch {
-        // 远程版本探测失败静默降级，不影响本地 CLI 可用性。
-      }
-    },
-    [native],
-  );
+  const pendingCheck = useRef<Promise<void> | null>(null);
+  const refreshCliUpdates = useCallback((force = false) => {
+    if (!native || pendingCheck.current) return pendingCheck.current;
+    pendingCheck.current = checkCliUpdates(force)
+      .catch(() => ({}))
+      .then((result) => setCliLatestVersions((prev) => mergeCliChecks(prev, result)))
+      .finally(() => { pendingCheck.current = null; });
+    return pendingCheck.current;
+  }, [native]);
+
+  useEffect(() => {
+    if (!native) return;
+    const interval = 6 * 60 * 60 * 1000;
+    let last = Date.now();
+    const refresh = () => {
+      last = Date.now();
+      void refreshCliUpdates(true);
+    };
+    const resume = () => {
+      if (Date.now() - last >= interval) refresh();
+    };
+    const timer = window.setInterval(resume, 60_000);
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("online", refresh);
+    };
+  }, [native, refreshCliUpdates]);
 
   const refreshCliEnv = useCallback(
     async (target?: Agent, forceUpdates = false) => {
@@ -162,22 +179,22 @@ export function useCliEnv({
     async (target: Agent) => {
       setCliError("");
       try {
-        const res = await startCliUpdate(target);
-        if (res.started) {
-          setCliUpdate((prev) => ({
-            ...prev,
-            [target]: { phase: "running", startedAt: Date.now(), lines: [] },
-          }));
-        }
+        const env = cliEnv[target];
+        if (!env || env.status === "checking") return;
+        // running 和终态都来自同一事件流，避免迟到的 IPC 回执覆盖进度。
+        await startCliUpdate(target, env.path, cliLatestVersions[target]?.latestVersion || undefined);
       } catch (err) {
-        const message = formatError(err, stringsRef.current.errors);
+        if (err === "cli_task_busy") return;
+        const message = err === "agent_busy"
+          ? stringsRef.current.cli.busyUpdate
+          : formatError(err, stringsRef.current.errors);
         setCliUpdate((prev) => ({
           ...prev,
           [target]: { phase: "failed", messageCode: "update_failed", message },
         }));
       }
     },
-    [stringsRef],
+    [cliEnv, cliLatestVersions, stringsRef],
   );
 
   const handleCancelCliUpdate = useCallback(

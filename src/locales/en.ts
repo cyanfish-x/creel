@@ -107,6 +107,7 @@ export type CliUpdateMessageCode =
   | "update_cancelled"
   | "update_timeout"
   | "update_exited"
+  | "update_unverified"
   | "update_failed";
 
 export type PermissionModeKey =
@@ -477,6 +478,7 @@ export const en = {
       "This CLI version does not support one-click sign-in; please update",
   } satisfies Record<CliLoginMessageCode, string>,
   cliUpdateMessages: {
+    update_unverified: "Could not verify the target version at the selected path. Recheck the CLI path.",
     update_cancelled: "Update cancelled",
     update_timeout: "Update timed out. Retry or run the command manually.",
     update_exited: "Update process exited before completion",
@@ -584,6 +586,11 @@ export const en = {
     update: "Update",
     updateToVersion: (version: string) => `Update to ${version}`,
     updateAvailableBadge: (version: string) => `→ ${version} available`,
+    agentUpdates: "CLI updates available",
+    busyUpdate: "Wait for running tasks to finish before updating.",
+    releaseNotes: "Release notes",
+    checkFailed: "Update check failed. Check again.",
+    lastCheck: "Last successful check",
     upToDate: "Up to date",
     profilesLabel: "Sources",
     profileCli: "CLI",
