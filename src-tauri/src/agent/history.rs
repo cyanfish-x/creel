@@ -376,6 +376,9 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
     let thread = &result["thread"];
     let mut turns = Vec::new();
     for t in thread["turns"].as_array().into_iter().flatten() {
+        let automation = t["items"].as_array().is_some_and(|items| {
+            items.iter().any(|i| i["type"] == "functionCallOutput" && i["name"] == "automation_run")
+        });
         let mut question = String::new();
         let mut raw_image_paths: Vec<String> = Vec::new();
         let mut blocks: Vec<Value> = Vec::new();
@@ -399,6 +402,17 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                         super::activity::memory_entries(item),
                     );
                     if let Some(text) = item["text"].as_str() {
+                        let text = if automation {
+                            text.trim().strip_prefix("<heartbeat>")
+                                .and_then(|s| s.strip_suffix("</heartbeat>"))
+                                .and_then(|s| s.split_once("<message>"))
+                                .and_then(|(_, s)| s.rsplit_once("</message>"))
+                                .map(|(message, _)| message.trim())
+                                .filter(|message| !message.is_empty())
+                                .unwrap_or(text)
+                        } else {
+                            text
+                        };
                         if !text.is_empty() {
                             blocks.push(json!(text));
                             reply_parts.push(text.to_owned());
@@ -442,7 +456,10 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                 }
             }
         }
-        if question.is_empty() && raw_image_paths.is_empty() && blocks.is_empty() {
+        if question.trim().is_empty() && raw_image_paths.is_empty() && blocks.is_empty()
+            && !automation && non_empty(&t["error"]["message"]).is_none()
+            && !matches!(t["status"].as_str(), Some("failed" | "interrupted"))
+        {
             continue;
         }
         let outcome = match t["status"].as_str() {
@@ -462,6 +479,9 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
             "started": started,
             "ended": ended,
         });
+        if automation {
+            turn_obj["automation"] = json!(true);
+        }
         if !references.is_empty() {
             turn_obj["memoryReferences"] = json!(references);
         }
@@ -611,6 +631,7 @@ impl AgyReplay {
                 }
             }
         }
+        let missing_reply = self.current_blocks.is_empty() && self.current_plan.is_none();
         let mut turn = json!({
             "question": std::mem::take(&mut self.current_question),
             "reply": reply,
@@ -618,6 +639,10 @@ impl AgyReplay {
             "outcome": "completed",
             "blocks": std::mem::take(&mut self.current_blocks),
         });
+        if missing_reply {
+            turn["noticeCode"] = json!("missing_reply");
+            turn["outcome"] = Value::Null;
+        }
         if let Some(mut plan) = self.current_plan.take() {
             if let Some(steps) = plan["steps"].as_array_mut() {
                 for step in steps.iter_mut() {

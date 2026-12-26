@@ -1049,6 +1049,7 @@ export const Reply = memo(function Reply({
 
   return (
     <>
+      {turn.automation && <small className="progress">{s.reply.automation}</small>}
       <div className="reply">
         {hasProcessFold && (
           <details
@@ -1106,6 +1107,7 @@ export const Reply = memo(function Reply({
             turn.noticeCode === "approval_denied"
               ? s.chat.approvalDeniedNotice
               : "",
+            turn.noticeCode === "missing_reply" ? s.reply.missingReply : "",
             turn.notice,
             turn.error ? formatError(turn.error, s.errors) : "",
           ]

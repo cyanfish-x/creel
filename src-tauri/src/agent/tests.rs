@@ -2297,3 +2297,24 @@ async fn steer_targets_active_turn_and_rejection_keeps_stream_alive() {
     write(&mut outgoing, json!({"method":"turn/completed","params":{"turn":{"status":"completed"}}})).await.unwrap();
     assert!(matches!(task.await.unwrap(), Ok(RunOutcome::Completed)));
 }
+
+#[test]
+fn history_distinguishes_scheduled_messages_and_missing_replies() {
+    let msg = json!({"type":"agentMessage","text":"<heartbeat><message>hello</message></heartbeat>"});
+    let data = history::parse_codex_thread(&json!({"thread":{"turns":[
+        {"items":[{"type":"functionCallOutput","name":"automation_run"},msg]},
+        {"items":[msg]}, {"items":[]}, {"items":[],"status":"failed","error":{"message":"oops"}}
+    ]}}));
+    let turns = &data["turns"];
+    assert_eq!(turns[0]["automation"], true);
+    assert_eq!(turns[0]["blocks"], json!(["hello"]));
+    assert_eq!(turns[0]["reply"], "hello");
+    assert_eq!(turns[1]["reply"], msg["text"]);
+    assert_eq!(turns[2]["notice"], "oops");
+
+    let mut replay = history::AgyReplay::new();
+    replay.push(&json!({"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"test"}}));
+    let history = replay.finish(&json!({}));
+    assert_eq!(history["turns"][0]["noticeCode"], "missing_reply");
+    assert!(history["turns"][0]["outcome"].is_null());
+}

@@ -129,7 +129,7 @@ export type StepPlan = {
   steps: StepItem[];
   updatedAt?: number;
 };
-export type TurnNoticeCode = "approval_denied";
+export type TurnNoticeCode = "approval_denied" | "missing_reply";
 export type FollowUp = {
   text: string;
   images: ChatImage[];
@@ -141,6 +141,7 @@ export type FollowUp = {
 export type MemoryReference = { location: string; note: string };
 
 export type Turn = {
+  automation?: boolean;
   memoryReferences?: MemoryReference[];
   steerTurnId?: string;
   guidance?: string[];

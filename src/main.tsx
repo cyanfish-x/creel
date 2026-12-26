@@ -3755,6 +3755,7 @@ function App({
               )}
             {turns.map((t, i) => (
               <section key={`${active}-${i}`} data-turn-index={i}>
+                {(t.question.trim() || !!t.images?.length) && (
                 <div className="questionBlock">
                   <div className="question">
                     {t.images && t.images.length > 0 && (
@@ -3851,6 +3852,7 @@ function App({
                     align="right"
                   />
                 </div>
+                )}
                 {t.guidance?.map((text, j) => (
                   <div className="questionBlock" key={j}>
                     <div className="question"><small>{strings.main.steer}</small>

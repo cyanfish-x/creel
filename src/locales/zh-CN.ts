@@ -714,6 +714,8 @@ export const zhCN: Strings = {
     durationMin: (mins: number) => `${mins} 分`,
     durationMinSec: (mins: number, secs: number) => `${mins} 分 ${secs} 秒`,
     durationSec: (secs: number) => `${secs} 秒`,
+    automation: "定时任务",
+    missingReply: "历史记录中没有助手回复",
     tookDuration: (duration: string) => `用时 ${duration}`,
     reasoningActive: "思考中",
     reasoningDone: "已思考",

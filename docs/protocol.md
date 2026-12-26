@@ -117,3 +117,8 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **新进程列表可见性与跨进程续聊**：新启动的 `agy acp --app-data-dir antigravity` 在 `session/list` 中立即检索到该会话（含自动生成标题），而 `antigravity-cli` 的 `session/list` 中不可见；随后以新进程执行 `session/load`（回放 3 条 update）+ 第二轮 `session/prompt` 要求不提供原码复述，准确复述测试码（耗时约 8.7 s，零 stderr 报错）。`Antigravity.exe` 进程全程稳定运行。
 - **官方桌面端 UI 热刷新观察**：实测在未重启官方 Antigravity Desktop 时，在桌面端搜索框检索新写入的测试码（`CREEL-PROBE-842`）返回「未找到结果」，说明官方桌面端 UI **不会自动热刷新**由外部 `agy acp --app-data-dir antigravity` 写入的新会话（需要桌面端重载/重启后才可见）。
 - **仍未验证的边界**：官方 Antigravity Desktop UI 与 Creel **同时打开并并发写入同一条会话**时的锁/覆盖行为。因此在设计上将桌面端数据作为独立 Profile（`agy_desktop`）显式标记，默认允许续聊并支持按需新建，同时通过来源角标提醒用户该会话归属桌面端目录。
+
+### 2026-12-26 无项目历史回放
+
+- Codex 桌面端定时任务经 `thread/read` 返回同轮的 `functionCallOutput(name=automation_run)` 和 `agentMessage`。仅有该任务标记时提取 heartbeat 的 message，普通轮次保留原文。实测 8 次通知均有正文。
+- Antigravity CLI 的 `session/load` 在一次缺回复的会话中只回放了用户、助手、用户三条消息。原生库另有系统通知，协议未返回，无法确定该轮停止原因。仅提示历史缺少回复。若 ACP 后续提供明确终态，优先展示协议原因。

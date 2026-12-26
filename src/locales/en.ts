@@ -857,6 +857,8 @@ export const en = {
     durationMin: (mins: number) => `${mins}m`,
     durationMinSec: (mins: number, secs: number) => `${mins}m ${secs}s`,
     durationSec: (secs: number) => `${secs}s`,
+    automation: "Scheduled task",
+    missingReply: "No assistant reply in the conversation history.",
     tookDuration: (duration: string) => `Took ${duration}`,
     reasoningActive: "Thinking",
     reasoningDone: "Thought",
