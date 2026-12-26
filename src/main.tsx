@@ -24,7 +24,7 @@ import {
 import { ImageContextMenu } from "./ImageContextMenu";
 import { useImageActions } from "./hooks/useImageActions";
 import { ImageLightbox } from "./ImageLightbox";
-import { baseName, searchFiles } from "./fs";
+import { baseName, revealFile, searchFiles } from "./fs";
 import {
   normalizeAbsoluteFilePath,
   normalizeProjectRelPath,
@@ -1933,6 +1933,13 @@ function App({
         : clientY;
     return { top, left };
   }
+  function projectMenuSize(p: Project): { width: number; height: number } {
+    const noProjectTarget = isNoProject(p);
+    return {
+      width: !noProjectTarget && native ? 196 : 160,
+      height: noProjectTarget ? 48 : native ? 120 : 84,
+    };
+  }
   function openChatMenu(c: Chat, trigger: HTMLElement) {
     clearHoverCard();
     setProjectMenu(null);
@@ -1960,20 +1967,20 @@ function App({
       setProjectMenu(null);
       return;
     }
-    const menuHeight = isNoProject(p) ? 48 : 84;
+    const { width, height } = projectMenuSize(p);
     setProjectMenu({
       project: p,
-      ...positionMenuFromTrigger(trigger, 160, menuHeight),
+      ...positionMenuFromTrigger(trigger, width, height),
     });
   }
   function openProjectContextMenu(p: Project, clientX: number, clientY: number) {
     clearHoverCard();
     setChatMenu(null);
     closeImageMenu();
-    const menuHeight = isNoProject(p) ? 48 : 84;
+    const { width, height } = projectMenuSize(p);
     setProjectMenu({
       project: p,
-      ...positionMenuFromPoint(clientX, clientY, 160, menuHeight),
+      ...positionMenuFromPoint(clientX, clientY, width, height),
     });
   }
   function removeProject(target: Project) {
@@ -3424,6 +3431,26 @@ function App({
                         : strings.main.pinProject}
                     </span>
                   </button>
+                  {canRemove && native && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProjectMenu(null);
+                        void revealFile(target.id, "").catch((err) => {
+                          showToast(
+                            stringsRef.current.main.revealProjectFailed(
+                              formatError(err, stringsRef.current.errors),
+                            ),
+                            true,
+                          );
+                        });
+                      }}
+                    >
+                      <Icon name="folder" />
+                      <span>{strings.main.revealProject}</span>
+                    </button>
+                  )}
                   {canRemove && (
                     <button
                       type="button"

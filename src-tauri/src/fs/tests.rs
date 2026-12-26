@@ -134,3 +134,39 @@ fn read_external_handles_absolute_and_rejects_relative() {
     let rel_err = read_file_external("relative/path.ts").unwrap_err();
     assert!(rel_err.contains("absolute"));
 }
+
+#[test]
+fn reveal_command_opens_directory_directly_and_selects_files() {
+    let dir = tempdir().unwrap();
+    let root = stdfs::canonicalize(dir.path()).unwrap();
+    let file = root.join("hello.txt");
+    stdfs::write(&file, "hi").unwrap();
+
+    let (_, resolved_root) = resolve_inside(&root, "").unwrap();
+    assert_eq!(resolved_root, root);
+
+    let (dir_cmd, dir_args, _) = reveal_command_args(&resolved_root);
+    let (file_cmd, file_args, _) = reveal_command_args(&file);
+
+    #[cfg(windows)]
+    {
+        assert_eq!(dir_cmd, "explorer");
+        assert_eq!(dir_args, vec![clean_display_path(&resolved_root)]);
+        assert_eq!(file_cmd, "explorer");
+        assert_eq!(file_args, vec![format!("/select,{}", clean_display_path(&file))]);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(dir_cmd, "open");
+        assert_eq!(dir_args, vec![clean_display_path(&resolved_root)]);
+        assert_eq!(file_cmd, "open");
+        assert_eq!(file_args, vec!["-R".to_owned(), clean_display_path(&file)]);
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        assert_eq!(dir_cmd, "xdg-open");
+        assert_eq!(dir_args, vec![clean_display_path(&resolved_root)]);
+        assert_eq!(file_cmd, "xdg-open");
+        assert_eq!(file_args, vec![clean_display_path(&resolved_root)]);
+    }
+}

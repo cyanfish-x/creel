@@ -823,6 +823,8 @@ export const zhCN: Strings = {
     projectActions: "项目操作",
     pinProject: "置顶项目",
     unpinProject: "取消置顶",
+    revealProject: "在资源管理器中打开",
+    revealProjectFailed: (err: string) => `无法打开项目文件夹：${err}`,
     removeProject: "移除项目",
     chatActions: "对话操作",
     pinChat: "置顶",

@@ -427,30 +427,42 @@ pub fn search_files(root: &Path, query: &str, limit: usize) -> Result<Value, Str
     Ok(json!({ "files": files }))
 }
 
-fn reveal_at(target: &Path) -> Result<Value, String> {
+fn reveal_command_args(target: &Path) -> (&'static str, Vec<String>, &'static str) {
     let display = clean_display_path(target);
+    let is_dir = target.is_dir();
     #[cfg(windows)]
     {
-        std::process::Command::new("explorer")
-            .arg(format!("/select,{display}"))
-            .spawn()
-            .map_err(|e| format!("Failed to open File Explorer: {e}"))?;
+        if is_dir {
+            ("explorer", vec![display], "File Explorer")
+        } else {
+            ("explorer", vec![format!("/select,{display}")], "File Explorer")
+        }
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .args(["-R", &display])
-            .spawn()
-            .map_err(|e| format!("Failed to open Finder: {e}"))?;
+        if is_dir {
+            ("open", vec![display], "Finder")
+        } else {
+            ("open", vec!["-R".to_owned(), display], "Finder")
+        }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let parent = target.parent().unwrap_or(target);
-        std::process::Command::new("xdg-open")
-            .arg(parent)
-            .spawn()
-            .map_err(|e| format!("Failed to open file manager: {e}"))?;
+        if is_dir {
+            ("xdg-open", vec![display], "file manager")
+        } else {
+            let parent = target.parent().unwrap_or(target);
+            ("xdg-open", vec![clean_display_path(parent)], "file manager")
+        }
     }
+}
+
+pub(crate) fn reveal_at(target: &Path) -> Result<Value, String> {
+    let (program, args, manager_label) = reveal_command_args(target);
+    std::process::Command::new(program)
+        .args(&args)
+        .spawn()
+        .map_err(|e| format!("Failed to open {manager_label}: {e}"))?;
     Ok(json!({ "ok": true }))
 }
 

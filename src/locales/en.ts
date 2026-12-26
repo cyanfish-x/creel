@@ -967,6 +967,8 @@ export const en = {
     projectActions: "Project actions",
     pinProject: "Pin project",
     unpinProject: "Unpin project",
+    revealProject: "Reveal in File Explorer",
+    revealProjectFailed: (err: string) => `Failed to open project folder: ${err}`,
     removeProject: "Remove project",
     chatActions: "Chat actions",
     pinChat: "Pin",
