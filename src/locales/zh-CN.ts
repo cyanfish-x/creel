@@ -814,7 +814,6 @@ export const zhCN: Strings = {
     viewingArchived: "仅看已归档",
     resetFilters: "重置",
     hasUnread: "有未读对话",
-    activeSectionLabel: "进行中",
     pinnedLabel: "置顶",
     projectsSectionLabel: "项目",
     chatsSectionLabel: "对话",

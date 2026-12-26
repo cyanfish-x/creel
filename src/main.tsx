@@ -138,15 +138,15 @@ import {
 } from "./chat";
 import {
   chatKey,
+  chatSortAt,
   chatUpdatedAt,
   clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  folderIndicatorKind,
   formatFullTime,
   formatSessionTime,
   hasActiveFilters,
-  hasUnreadChats,
-  isActiveChat,
   isChatArchived,
   isChatPinned,
   isChatUnread,
@@ -170,6 +170,7 @@ import {
   saveReadState,
   saveSidebarWidth,
   shortTime,
+  threadIndicatorKind,
   toggleArchivedChat,
   togglePinnedChat,
   togglePinnedKey,
@@ -209,16 +210,51 @@ const projectName = (p: Project, noProjectLabel = "No project") =>
   p.isNoProject
     ? noProjectLabel
     : p.path.split(/[\\/]/).filter(Boolean).at(-1) || p.path;
-function UnreadDot({ title }: { title?: string }) {
+function UnreadDot({
+  title,
+  tone = "accent",
+}: {
+  title?: string;
+  tone?: "accent" | "waiting" | "failed";
+}) {
+  const className = tone === "accent" ? "unreadDot" : `unreadDot ${tone}`;
   return (
     <svg
-      className="unreadDot"
+      className={className}
       viewBox="0 0 8 8"
       aria-label={title}
       aria-hidden={title ? undefined : true}
     >
       {title && <title>{title}</title>}
       <circle cx="4" cy="4" r="2.75" fill="currentColor" />
+    </svg>
+  );
+}
+function StatusSpinner({ title }: { title?: string }) {
+  return (
+    <svg
+      className="statusSpinner"
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-label={title}
+      aria-hidden={title ? undefined : true}
+    >
+      {title && <title>{title}</title>}
+      <circle
+        className="statusSpinnerTrack"
+        cx="7"
+        cy="7"
+        r="5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      />
+      <path
+        className="statusSpinnerArc"
+        d="M7 2a5 5 0 0 1 5 5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -835,7 +871,6 @@ function App({
   const archivedCount = history.filter((c) =>
     isChatArchived(archivedKeys, c),
   ).length;
-  const activeChats = history.filter((c) => isActiveChat(c));
   const filteredHistory = filterAndSortChats(
     history,
     listPrefs,
@@ -2022,14 +2057,17 @@ function App({
     flat: boolean,
     opts?: { projectLabel?: string; showPin?: boolean },
   ) {
-    const unread = isChatUnread(c, readState, active);
-    const updatedAt = chatUpdatedAt(c);
+    const indicator = threadIndicatorKind(c, readState, active);
+    const sortAt = chatSortAt(c);
     const timeText = formatSessionTime(
-      updatedAt,
+      sortAt,
       nowTick,
       c.turns.at(-1)?.time,
       strings,
     );
+    const statusLabel = c.status
+      ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
+      : undefined;
     const isMenuOpen = chatMenu?.chat.id === c.id;
     const rowClasses = [
       "threadRow",
@@ -2090,29 +2128,26 @@ function App({
         </button>
         <div className="threadEnd">
           <small className="threadTime">
-            {c.status === "waiting_approval" ? (
-              <span className="waiting">
-                {strings.phases.waiting_approval}
+            {indicator === "waiting" ? (
+              <span className="threadStatus" title={statusLabel}>
+                <UnreadDot tone="waiting" title={statusLabel} />
+              </span>
+            ) : indicator === "running" ? (
+              <span className="threadStatus" title={statusLabel}>
+                <StatusSpinner title={statusLabel} />
+              </span>
+            ) : indicator === "unread_failed" ? (
+              <span className="unread">
+                <UnreadDot tone="failed" title={strings.outcomes.failed} />
+                {timeText}
+              </span>
+            ) : indicator === "unread" ? (
+              <span className="unread">
+                <UnreadDot />
+                {timeText}
               </span>
             ) : (
-              (c.status
-                ? (strings.phases[c.status as ChatPhaseKey] ?? c.status)
-                : "") ||
-              (unread ? (
-                <span className="unread">
-                  <UnreadDot />
-                  {c.unread
-                    ? (() => {
-                        const o = c.turns.at(-1)?.outcome;
-                        return o
-                          ? (strings.outcomes[o as TurnOutcomeKey] ?? o)
-                          : "";
-                      })()
-                    : timeText}
-                </span>
-              ) : (
-                timeText
-              ))
+              timeText
             )}
           </small>
           <button
@@ -2422,20 +2457,29 @@ function App({
       setAway(false);
     }
     const index = turns.length;
+    const startedAt = Date.now();
+    let boundNativeId = chat.nativeId;
+    if (!queued) {
+      setReadState((prev) =>
+        markChatRead(prev, { ...chat, updatedAt: startedAt }, startedAt),
+      );
+    }
     patch(active, (c) => ({
       ...c,
       status: "connecting",
       steerError: undefined,
+      lastPromptAt: startedAt,
+      updatedAt: Math.max(c.updatedAt ?? 0, startedAt),
       ...(queued
         ? { queue: c.queue?.slice(1), queuePaused: !!next.pauseAfter }
         : { draft: "", attachments: [] }),
       turns: [
         ...c.turns,
         {
-          started: Date.now(),
+          started: startedAt,
           question: draft,
           ...(sentImages.length ? { images: sentImages } : {}),
-          time: new Date().toTimeString().slice(0, 5),
+          time: new Date(startedAt).toTimeString().slice(0, 5),
           reply: "",
           notice: "",
         },
@@ -2446,6 +2490,9 @@ function App({
     const enqueue = eventQueue(
       (batch) => {
         const background = selectedId.current !== active;
+        for (const e of batch) {
+          if (e.nativeId && !boundNativeId) boundNativeId = e.nativeId;
+        }
         if (batch.some((e) => e.contextUsage)) sawContext = true;
         const latestRateLimits = [...batch]
           .reverse()
@@ -2465,7 +2512,25 @@ function App({
           ),
         );
         const ended = batch.find((e) => e.finished);
-        if (ended) dispatching.current.delete(active);
+        if (ended) {
+          dispatching.current.delete(active);
+          if (!background) {
+            const endedAt = ended.receivedAt ?? Date.now();
+            setReadState((prev) =>
+              markChatRead(
+                prev,
+                {
+                  id: active,
+                  agent,
+                  nativeId: boundNativeId,
+                  updatedAt: endedAt,
+                  turns: [],
+                },
+                endedAt,
+              ),
+            );
+          }
+        }
         if (ended?.error && shouldRefreshEnvOnError(ended.error)) {
           void refreshCliEnv(agent);
         }
@@ -2897,48 +2962,6 @@ function App({
               if (projectMenu) setProjectMenu(null);
             }}
           >
-            {activeChats.length > 0 && (() => {
-              const isCollapsed = collapsedSections.includes("active");
-              return (
-                <section
-                  className={
-                    isCollapsed
-                      ? "rootSection activeSection folded"
-                      : "rootSection activeSection"
-                  }
-                >
-                  <div className="navSectionHead">
-                    <button
-                      type="button"
-                      className="navSectionToggle"
-                      aria-expanded={!isCollapsed}
-                      onClick={() => toggleSection("active")}
-                    >
-                      <span>{strings.main.activeSectionLabel}</span>
-                      <span className="navSectionChevron" aria-hidden="true">
-                        <Icon name="down" />
-                      </span>
-                    </button>
-                  </div>
-                  <div
-                    className="folderBody"
-                    aria-hidden={isCollapsed}
-                    {...(isCollapsed ? { inert: true } : {})}
-                  >
-                    <div className="folderBodyInner">
-                      {activeChats.map((c) => {
-                        const np = normalizeProject(c.project);
-                        return renderThreadRow(c, true, {
-                          projectLabel: isNoProject(np)
-                            ? undefined
-                            : projectName(np, strings.main.noProject),
-                        });
-                      })}
-                    </div>
-                  </div>
-                </section>
-              );
-            })()}
             {hasPinnedSection && (() => {
               const isCollapsed = collapsedSections.includes("pinned");
               const renderFolder = (p: Project, projectChats: Chat[]) => {
@@ -2946,10 +2969,11 @@ function App({
                 const pName = projectName(p, strings.main.noProject);
                 const isFolded = foldedPaths.includes(pKey);
                 const isProjMenuOpen = projectMenu?.project.id === p.id;
-                const hasUnread = hasUnreadChats(
+                const folderStatus = folderIndicatorKind(
                   projectChats,
                   readState,
                   active,
+                  isFolded,
                 );
                 return (
                   <section
@@ -2990,9 +3014,16 @@ function App({
                         </span>
                       </button>
                       <div className="folderEnd">
-                        {hasUnread && (
+                        {folderStatus === "waiting" ? (
+                          <UnreadDot
+                            tone="waiting"
+                            title={strings.phases.waiting_approval}
+                          />
+                        ) : folderStatus === "running" ? (
+                          <StatusSpinner title={strings.phases.running} />
+                        ) : folderStatus === "unread" ? (
                           <UnreadDot title={strings.main.hasUnread} />
-                        )}
+                        ) : null}
                         <div className="folderActions">
                           <button
                             type="button"
@@ -3133,10 +3164,11 @@ function App({
                                 projectMenu?.project.id === p.id;
                               const projectChats =
                                 unpinnedProjectChats.get(p.id) ?? [];
-                              const hasUnread = hasUnreadChats(
+                              const folderStatus = folderIndicatorKind(
                                 projectChats,
                                 readState,
                                 active,
+                                isFolded,
                               );
                               return (
                                 <section
@@ -3180,11 +3212,22 @@ function App({
                                       <span className="clip">{pName}</span>
                                     </button>
                                     <div className="folderEnd">
-                                      {hasUnread && (
+                                      {folderStatus === "waiting" ? (
+                                        <UnreadDot
+                                          tone="waiting"
+                                          title={
+                                            strings.phases.waiting_approval
+                                          }
+                                        />
+                                      ) : folderStatus === "running" ? (
+                                        <StatusSpinner
+                                          title={strings.phases.running}
+                                        />
+                                      ) : folderStatus === "unread" ? (
                                         <UnreadDot
                                           title={strings.main.hasUnread}
                                         />
-                                      )}
+                                      ) : null}
                                       <div className="folderActions">
                                         <button
                                           type="button"
@@ -3512,6 +3555,33 @@ function App({
                   {projectName(hoverCard.chat.project, strings.main.noProject)}
                 </span>
               </div>
+              {(() => {
+                const status = hoverCard.chat.status;
+                if (status) {
+                  const label =
+                    strings.phases[status as ChatPhaseKey] ?? status;
+                  return (
+                    <div className="threadHoverMeta">
+                      {status === "waiting_approval" ? (
+                        <UnreadDot tone="waiting" />
+                      ) : (
+                        <StatusSpinner />
+                      )}
+                      <span>{label}</span>
+                    </div>
+                  );
+                }
+                const outcome = hoverCard.chat.turns.at(-1)?.outcome;
+                if (outcome === "failed") {
+                  return (
+                    <div className="threadHoverMeta">
+                      <UnreadDot tone="failed" />
+                      <span>{strings.outcomes.failed}</span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
               {(() => {
                 const updated = formatFullTime(
                   chatUpdatedAt(hoverCard.chat),

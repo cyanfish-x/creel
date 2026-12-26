@@ -4,9 +4,11 @@ import { en } from "../src/locales/en";
 import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
+  chatSortAt,
   clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  folderIndicatorKind,
   formatFullTime,
   formatSessionTime,
   hasActiveFilters,
@@ -24,6 +26,7 @@ import {
   orderProjects,
   partitionPinnedSidebar,
   shortTime,
+  threadIndicatorKind,
   toggleArchivedChat,
   togglePinnedChat,
   togglePinnedKey,
@@ -388,4 +391,88 @@ test("方案B置顶分区：整项目移入置顶区，子会话叠加排项目�
   expect(flatPart.pinnedProjects).toEqual([]);
   expect(flatPart.pinnedFlatChats.map((c) => c.id)).toEqual(["s1", "c1", "t2"]);
   expect(flatPart.flatUnpinnedChats.map((c) => c.id)).toEqual(["c2", "t1", "s2"]);
+});
+
+test("按最后提问时间（Last Prompt）排序：并行执行与后台完成不导致项目或会话跳动", () => {
+  const pA = { id: 1, path: "D:\\proj-a" };
+  const pB = { id: 2, path: "D:\\proj-b" };
+  // A 先发起（1000），B 后发起（2000）
+  const chatA = makeChat("a", "codex", 1000, 1, {
+    lastPromptAt: 1000,
+    status: "generating",
+    turns: [{ started: 1000, question: "q-a", reply: "", notice: "" }],
+  });
+  const chatB = makeChat("b", "agy", 2000, 2, {
+    lastPromptAt: 2000,
+    status: "running",
+    turns: [{ started: 2000, question: "q-b", reply: "", notice: "" }],
+  });
+  const historyOnly = makeChat("h", "codex", 1500, 3);
+
+  expect(chatSortAt(chatA)).toBe(1000);
+  expect(chatSortAt(historyOnly)).toBe(1500);
+
+  // 即使 A 后台远端同步或先完成把 updatedAt 推高到 6000，顺序依然保持 [b, h, a]
+  const chatAUpdated = {
+    ...chatA,
+    status: "",
+    updatedAt: 6000,
+    turns: [{ started: 1000, ended: 6000, question: "q-a", reply: "done", notice: "" }],
+  };
+  const ordered = filterAndSortChats(
+    [chatAUpdated, chatB, historyOnly],
+    defaultListPrefs(),
+    7000,
+  );
+  expect(ordered.map((c) => c.id)).toEqual(["b", "h", "a"]);
+  expect(orderProjects([pA, pB], ordered, true).map((p) => p.id)).toEqual([2, 1]);
+
+  // 只有用户在 A 中再次发起提问，A 和项目 A 才会排到 B 前面
+  const chatAPromptedAgain = {
+    ...chatAUpdated,
+    lastPromptAt: 8000,
+    updatedAt: 8000,
+    status: "connecting",
+  };
+  const reordered = filterAndSortChats(
+    [chatAPromptedAgain, chatB, historyOnly],
+    defaultListPrefs(),
+    9000,
+  );
+  expect(reordered.map((c) => c.id)).toEqual(["a", "b", "h"]);
+  expect(orderProjects([pA, pB], reordered, true).map((p) => p.id)).toEqual([1, 2]);
+});
+
+test("侧栏状态收敛：会话与折叠项目按克制图形优先级分类", () => {
+  const readState: ReadState = { baseline: 1000, readAt: {} };
+  const waiting = makeChat("w", "codex", 1200, 1, { status: "waiting_approval" });
+  const running = makeChat("r", "agy", 1200, 1, { status: "generating" });
+  const stopping = makeChat("s", "codex", 1200, 1, { status: "stopping" });
+  const unreadFailed = makeChat("uf", "codex", 1500, 1, {
+    unread: true,
+    turns: [{ question: "q", reply: "", notice: "", outcome: "failed" }],
+  });
+  const unreadDone = makeChat("ud", "agy", 1500, 1, {
+    unread: true,
+    turns: [{ question: "q", reply: "ok", notice: "", outcome: "completed" }],
+  });
+  const idle = makeChat("i", "codex", 900, 1);
+
+  expect(threadIndicatorKind(waiting, readState)).toBe("waiting");
+  expect(threadIndicatorKind(running, readState)).toBe("running");
+  expect(threadIndicatorKind(stopping, readState)).toBe("running");
+  expect(threadIndicatorKind(unreadFailed, readState)).toBe("unread_failed");
+  expect(threadIndicatorKind(unreadDone, readState)).toBe("unread");
+  expect(threadIndicatorKind(unreadDone, readState, unreadDone.id)).toBe("idle");
+  expect(threadIndicatorKind(idle, readState)).toBe("idle");
+
+  // 折叠文件夹按 等待审批 > 运行中 > 未读 > 无 聚合
+  expect(folderIndicatorKind([idle, unreadDone, running, waiting], readState, undefined, true)).toBe("waiting");
+  expect(folderIndicatorKind([idle, unreadDone, running], readState, undefined, true)).toBe("running");
+  expect(folderIndicatorKind([idle, unreadDone], readState, undefined, true)).toBe("unread");
+  expect(folderIndicatorKind([idle], readState, undefined, true)).toBe("none");
+
+  // 展开文件夹不重复显示转圈或等待审批，仅保留未读聚合点
+  expect(folderIndicatorKind([idle, running, waiting], readState, undefined, false)).toBe("unread");
+  expect(folderIndicatorKind([idle, { ...running, updatedAt: 900 }], readState, undefined, false)).toBe("none");
 });

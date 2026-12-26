@@ -168,6 +168,61 @@ export function chatUpdatedAt(
   return c.updatedAt ?? c.turns.at(-1)?.ended ?? c.turns.at(-1)?.started ?? 0;
 }
 
+/** 侧栏排序基准时间：优先取最后一次用户发起提问的时间（Last Prompt），历史会话无此记录时回退到更新时间。 */
+export function chatSortAt(
+  c: Pick<Chat, "lastPromptAt" | "updatedAt" | "turns">,
+): number {
+  return (
+    c.lastPromptAt ??
+    c.turns.at(-1)?.started ??
+    c.updatedAt ??
+    c.turns.at(-1)?.ended ??
+    0
+  );
+}
+
+export type ThreadIndicatorKind =
+  | "waiting"
+  | "running"
+  | "unread_failed"
+  | "unread"
+  | "idle";
+
+export function threadIndicatorKind(
+  c: Pick<
+    Chat,
+    "id" | "agent" | "nativeId" | "status" | "unread" | "updatedAt" | "turns"
+  >,
+  state: ReadState,
+  activeId?: string,
+): ThreadIndicatorKind {
+  if (c.status === "waiting_approval") return "waiting";
+  if (isActiveChat(c)) return "running";
+  if (isChatUnread(c, state, activeId)) {
+    return c.turns.at(-1)?.outcome === "failed" ? "unread_failed" : "unread";
+  }
+  return "idle";
+}
+
+export type FolderIndicatorKind = "waiting" | "running" | "unread" | "none";
+
+export function folderIndicatorKind(
+  chats: Pick<
+    Chat,
+    "id" | "agent" | "nativeId" | "status" | "unread" | "updatedAt" | "turns"
+  >[],
+  state: ReadState,
+  activeId: string | undefined,
+  folded: boolean,
+): FolderIndicatorKind {
+  if (folded) {
+    if (chats.some((c) => c.status === "waiting_approval")) return "waiting";
+    if (chats.some((c) => isActiveChat(c))) return "running";
+  }
+  if (hasUnreadChats(chats, state, activeId)) return "unread";
+  return "none";
+}
+
 function startOfToday(now: number): number {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
@@ -195,13 +250,15 @@ export function filterAndSortChats(
     const isArchived = archivedSet ? archivedSet.has(chatKey(c)) : false;
     if (wantArchived ? !isArchived : isArchived) return false;
     if (!matchesSourceFilter(c, prefs.agent)) return false;
-    if (cutoff > 0 && chatUpdatedAt(c) < cutoff) return false;
+    if (cutoff > 0 && Math.max(chatSortAt(c), chatUpdatedAt(c)) < cutoff) {
+      return false;
+    }
     return true;
   });
 
   const dir = prefs.order === "asc" ? 1 : -1;
   return [...filtered].sort((a, b) => {
-    const diff = chatUpdatedAt(a) - chatUpdatedAt(b);
+    const diff = chatSortAt(a) - chatSortAt(b);
     if (diff !== 0) return diff * dir;
     return a.id.localeCompare(b.id) * dir;
   });

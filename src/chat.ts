@@ -174,6 +174,7 @@ export type Chat = {
   status: string;
   nativeId?: string;
   title?: string;
+  lastPromptAt?: number;
   updatedAt?: number;
   loaded?: boolean;
   loadingHistory?: boolean;
@@ -742,13 +743,13 @@ export function receive(
           ...c,
           status,
           ...(event.finished && {
+            updatedAt: Math.max(c.updatedAt ?? 0, now),
             queuePaused: !!chat.queue?.length && !interrupted &&
               (!!chat.queuePaused || !!event.error || !!event.stopped || chat.status === "stopping"),
             ...(interrupt && !interrupted && {
               queue: chat.queue?.map(item => ({ ...item, interrupt: false, pauseAfter: false })),
             }),
           }),
-          updatedAt: Math.max(c.updatedAt ?? 0, now),
           unread: event.finished ? background : c.unread,
           turns: [...c.turns.slice(0, index), updated],
         }

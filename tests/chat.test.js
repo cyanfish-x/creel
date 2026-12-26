@@ -298,6 +298,46 @@ test("receive 绑定 nativeId 后刷新列表不会重复显示同一会话", ()
   });
 });
 
+test("流式分片与工具进度不刷新 updatedAt，仅终态更新且远端同步保留 lastPromptAt", () => {
+  const initial = {
+    ...chat("stream-1"),
+    nativeId: "s-stream",
+    lastPromptAt: 1000,
+    updatedAt: 1000,
+    status: "connecting",
+  };
+  let list = receive([initial], "stream-1", 1, { phase: "thinking" }, 1200);
+  list = receive(list, "stream-1", 1, { delta: "正在回复" }, 1500);
+  list = receive(
+    list,
+    "stream-1",
+    1,
+    { activity: { id: "cmd-1", status: "in_progress", label: "rg" } },
+    1800,
+  );
+  expect(list[0].updatedAt).toBe(1000);
+  expect(list[0].lastPromptAt).toBe(1000);
+
+  // 远端历史同步带来更高的文件 mtime 时，仍保留本地 lastPromptAt
+  const synced = mergeRemoteSessions(list, [
+    {
+      agent: "codex",
+      nativeId: "s-stream",
+      project: 0,
+      cwd: "demo",
+      title: "远端标题",
+      updatedAt: 2100,
+    },
+  ]);
+  expect(synced[0].lastPromptAt).toBe(1000);
+
+  // 终态到达后才刷新 updatedAt，且仍不改变 lastPromptAt
+  const done = receive(synced, "stream-1", 1, { finished: true }, 2500, true);
+  expect(done[0].updatedAt).toBe(2500);
+  expect(done[0].lastPromptAt).toBe(1000);
+  expect(done[0].unread).toBe(true);
+});
+
 test("receive 处理步骤清单整表覆盖、清空与终态收口", () => {
   let state = [
     {

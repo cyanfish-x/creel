@@ -1310,9 +1310,6 @@ nav > small {
 .pinnedSection > .folderBody > .folderBodyInner > .folderGroup:first-child > .folderRow {
   margin-top: 2px;
 }
-.activeSection .navSectionToggle > span:first-child {
-  color: var(--accent);
-}
 .sourcePill {
   display: inline-flex;
   align-items: center;
@@ -1342,6 +1339,9 @@ nav > small {
 }
 .folderEnd .unreadDot {
   margin-right: 6px;
+}
+.folderEnd .statusSpinner {
+  margin-right: 4px;
 }
 .folderActions {
   position: absolute;
@@ -1375,7 +1375,10 @@ nav > small {
 }
 .folderRow:hover .folderEnd .unreadDot,
 .folderRow:focus-within .folderEnd .unreadDot,
-.folderRow.menuOpen .folderEnd .unreadDot {
+.folderRow.menuOpen .folderEnd .unreadDot,
+.folderRow:hover .folderEnd .statusSpinner,
+.folderRow:focus-within .folderEnd .statusSpinner,
+.folderRow.menuOpen .folderEnd .statusSpinner {
   opacity: 0;
 }
 .folderRow:hover .folderActions,
@@ -1417,6 +1420,7 @@ nav > small {
       visibility 0s linear var(--transition-duration);
   }
   .folderEnd .unreadDot,
+  .folderEnd .statusSpinner,
   .folderActions,
   .folderMoreBtn,
   .folderAddBtn {
@@ -1433,6 +1437,30 @@ button svg.unreadDot:last-child:not(:first-child) {
   height: 8px;
   color: var(--accent);
   flex: none;
+}
+svg.unreadDot.waiting {
+  color: #d97706;
+}
+svg.unreadDot.failed {
+  color: var(--negative);
+}
+svg.statusSpinner {
+  display: block;
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  flex: none;
+}
+.statusSpinnerTrack {
+  opacity: 0.22;
+}
+.statusSpinnerArc {
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  svg.statusSpinner {
+    animation: navSpin 0.9s linear infinite;
+  }
 }
 kbd {
   font: 12px "Segoe UI";
@@ -1772,8 +1800,18 @@ details[open] > summary svg:last-child {
   height: 24px;
 }
 .threadTime {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.threadStatus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
 }
 .threadMoreBtn {
   position: absolute;
@@ -1913,6 +1951,11 @@ details[open] > summary svg:last-child {
   width: 13px;
   height: 13px;
   flex: none;
+}
+.threadHoverMeta svg.unreadDot {
+  width: 8px;
+  height: 8px;
+  margin: 0 2.5px;
 }
 .badge {
   font-size: 12px;
@@ -2307,8 +2350,8 @@ button:focus-visible {
 .unread {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  color: var(--accent);
+  gap: 4px;
+  color: var(--muted);
 }
 :is(.turnProcess > summary, .progress, .overviewStatusText).live::before {
   content: "";

@@ -958,7 +958,6 @@ export const en = {
     viewingArchived: "Archived",
     resetFilters: "Reset",
     hasUnread: "Unread chats",
-    activeSectionLabel: "Active",
     pinnedLabel: "Pinned",
     projectsSectionLabel: "Projects",
     chatsSectionLabel: "Chats",
