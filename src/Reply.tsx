@@ -442,7 +442,11 @@ const FileOperation = memo(function FileOperation({
             key={`${file.path}:${idx}`}
             className={`fileOpRow${isFailed ? " error" : ""}`}
           >
-            <span className="fileOpVerb">{verb}</span>
+            <span
+              className={isRunning ? "fileOpVerb statusShimmer" : "fileOpVerb"}
+            >
+              {verb}
+            </span>
             {canOpenFile && targetPath ? (
               <button
                 type="button"
@@ -613,6 +617,7 @@ const Operation = memo(function Operation({
     item.status === "failed" ||
     item.status === "declined" ||
     subState === "errored";
+  const isRunning = running(item) && !isError;
   return (
     <details
       className={knownKind === "reasoning" ? "reasoningOp" : undefined}
@@ -620,7 +625,7 @@ const Operation = memo(function Operation({
     >
       <summary className={isError ? "error" : ""}>
         <Icon name={activityIcon(item.kind)} />
-        <span className="clip" title={label}>
+        <span className={isRunning ? "clip statusShimmer" : "clip"} title={label}>
           {label}
         </span>
         <span>{statusText}</span>
@@ -886,7 +891,9 @@ function renderGroups(
               g[0].label ??
               s.reply.groupNouns.other,
           )}
-          {count > 0 && <span>{s.reply.groupRunning(count)}</span>}
+          {count > 0 && (
+            <span className="statusShimmer">{s.reply.groupRunning(count)}</span>
+          )}
           {failed > 0 && (
             <span className="error">{s.reply.groupFailed(failed)}</span>
           )}
@@ -1019,9 +1026,14 @@ export const Reply = memo(function Reply({
       ? (s.outcomes[turn.outcome as TurnOutcomeKey] ?? turn.outcome)
       : "";
   const replyTs = turn.ended ?? turn.started;
+  const isShimmering = isLive && status !== "waiting_approval";
   const statusContent = outcomeLabel ? (
     <>
-      {outcomeLabel}
+      {isShimmering ? (
+        <span className="statusShimmer">{outcomeLabel}</span>
+      ) : (
+        outcomeLabel
+      )}
       {turn.started != null && (
         <>
           {" "}

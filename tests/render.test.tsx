@@ -825,3 +825,92 @@ test("Reply 执行中隐藏操作栏，结束后仅针对最终正文展示操�
     }).copyText,
   ).toBe("第一段\n\n第二段");
 });
+
+test("运行态状态文案应用 statusShimmer，完成与失败态移除扫光", () => {
+  const started = Date.now() - 3000;
+  const liveHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        status="thinking"
+        turn={{
+          question: "测试",
+          reply: "",
+          notice: "",
+          started,
+          blocks: [
+            { id: "r1", kind: "reasoning", status: "in_progress", detail: "分析中" },
+            { id: "f1", kind: "other", status: "in_progress", files: [{ path: "src/a.ts" }] },
+            { id: "c1", kind: "commandExecution", status: "in_progress", command: "bun test" },
+            { id: "c2", kind: "commandExecution", status: "completed", command: "echo ok" },
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  // 过程标题圆点仍保留在 summary.live，扫光仅作用在文字 span 上
+  expect(liveHtml).toContain('<summary class="live"><span class="turnProcessLabel"><span class="statusShimmer">思考中</span>');
+  expect(liveHtml).toContain('<span class="clip statusShimmer" title="思考中">思考中</span>');
+  expect(liveHtml).toContain('<span class="fileOpVerb statusShimmer">正在处理</span>');
+  expect(liveHtml).toContain('<span class="statusShimmer">1 项进行中</span>');
+  expect(liveHtml).toContain('<span class="clip statusShimmer" title="命令">命令</span>');
+  expect(liveHtml).toContain('<span class="clip" title="命令">命令</span><span>已完成</span>');
+
+  // 无过程折叠的 progress.live 也只给阶段文字加扫光
+  const liveProgressHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        status="thinking"
+        turn={{ question: "测试", reply: "输出", notice: "", started }}
+      />
+    </I18nProvider>,
+  );
+  expect(liveProgressHtml).toContain('<small class="progress live"><span class="statusShimmer">思考中</span>');
+
+  // 等待审批与子 Agent 已出错（即使外层仍为 in_progress）不扫光
+  const waitingHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        status="waiting_approval"
+        turn={{
+          question: "测试",
+          reply: "",
+          notice: "",
+          started,
+          blocks: [
+            {
+              id: "sa-err",
+              kind: "subAgent",
+              status: "in_progress",
+              subAgent: { role: "helper", state: "errored" },
+            },
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  expect(waitingHtml).toContain('<summary class="live"><span class="turnProcessLabel">等待审批');
+  expect(waitingHtml).not.toContain("statusShimmer");
+
+  // 已完成或失败态不应用扫光
+  const doneHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply
+        turn={{
+          question: "测试",
+          reply: "完成",
+          notice: "",
+          outcome: "completed",
+          started,
+          ended: started + 2000,
+          blocks: [
+            { id: "r1", kind: "reasoning", status: "completed", detail: "分析完毕" },
+            { id: "f1", kind: "read", status: "failed", files: [{ path: "src/a.ts" }] },
+            { id: "f2", kind: "edit", status: "completed", files: [{ path: "src/b.ts" }] },
+          ],
+        }}
+      />
+    </I18nProvider>,
+  );
+  expect(doneHtml).not.toContain("statusShimmer");
+  expect(doneHtml).toContain('title="已思考"');
+});
