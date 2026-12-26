@@ -52,6 +52,54 @@ export type CliEnvState =
 
 export type CliEnvMap = Record<Agent, CliEnvState>;
 
+export type CliLatestVersion = {
+  latestVersion: string;
+  checkedAt: number;
+};
+
+export type CliLatestVersionMap = Partial<Record<Agent, CliLatestVersion>>;
+
+function parseVersionParts(raw?: string): number[] | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^v/i, "").split(/[-+\s]/)[0];
+  if (!cleaned || !/^\d+(?:\.\d+)*$/.test(cleaned)) return null;
+  return cleaned.split(".").map((n) => Number.parseInt(n, 10));
+}
+
+export function compareCliVersions(
+  current?: string,
+  latest?: string,
+): number | null {
+  const a = parseVersionParts(current);
+  const b = parseVersionParts(latest);
+  if (!a || !b) return null;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  return 0;
+}
+
+export function hasCliUpdate(
+  env: CliEnvState | undefined,
+  latestVersions?: CliLatestVersionMap,
+): boolean {
+  if (!env || env.status === "checking" || !env.version) return false;
+  const latest = latestVersions?.[env.agent]?.latestVersion;
+  return compareCliVersions(env.version, latest) === -1;
+}
+
+export function hasAnyCliUpdate(
+  envMap: CliEnvMap,
+  latestVersions?: CliLatestVersionMap,
+): boolean {
+  if (!latestVersions) return false;
+  return Object.values(envMap).some((env) => hasCliUpdate(env, latestVersions));
+}
+
 export type CliLoginPhase = "running" | "completed" | "cancelled" | "failed";
 
 export type CliLoginEvent = {
@@ -375,6 +423,12 @@ export function shouldRefreshEnvOnError(error: unknown): boolean {
 
 export async function checkCliEnv(agent?: Agent): Promise<CliEnvStatus[]> {
   return invoke<CliEnvStatus[]>("check_cli_env", agent ? { agent } : {});
+}
+
+export async function checkCliUpdates(
+  force = false,
+): Promise<CliLatestVersionMap> {
+  return invoke<CliLatestVersionMap>("check_cli_updates", { force });
 }
 
 export async function pickCliExecutable(

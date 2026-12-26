@@ -376,6 +376,128 @@ pub async fn probe_agent_with_timeouts(
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CliLatestVersion {
+    pub latest_version: String,
+    pub checked_at: i64,
+}
+
+const LATEST_VERSION_TTL_MS: i64 = 30 * 60 * 1000;
+const LATEST_VERSION_TIMEOUT: Duration = Duration::from_secs(6);
+
+fn latest_version_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, CliLatestVersion>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, CliLatestVersion>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+async fn fetch_json_field(
+    url: &str,
+    json_field: &str,
+    proxy_url: Option<&str>,
+) -> Option<String> {
+    #[cfg(windows)]
+    let bin = "curl.exe";
+    #[cfg(not(windows))]
+    let bin = "curl";
+    let mut cmd = tokio::process::Command::new(bin);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    crate::config::apply_proxy_env(&mut cmd, proxy_url);
+    cmd.args([
+        "-fsSL",
+        "--max-time",
+        "6",
+        "-A",
+        concat!("creel/", env!("CARGO_PKG_VERSION")),
+    ]);
+    if let Some(p) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.args(["--proxy", p]);
+    }
+    cmd.arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(LATEST_VERSION_TIMEOUT + Duration::from_secs(2), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let body: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let raw = body.get(json_field)?.as_str()?.trim();
+    let clean = raw.strip_prefix('v').unwrap_or(raw).trim();
+    if clean.is_empty() {
+        return None;
+    }
+    Some(compact_text(&redact_sensitive(clean), 32))
+}
+
+pub async fn check_latest_versions(
+    force: bool,
+    proxy_url: Option<&str>,
+) -> std::collections::HashMap<String, CliLatestVersion> {
+    let now = now_ms();
+    let specs: Vec<(String, crate::adapters::LatestVersionSpec)> = crate::adapters::registry()
+        .all()
+        .into_iter()
+        .filter_map(|a| a.latest_version_spec().map(|s| (a.id().to_owned(), s)))
+        .collect();
+    let mut out = std::collections::HashMap::new();
+    let mut to_fetch = Vec::new();
+    {
+        let guard = latest_version_cache().lock().unwrap();
+        for (id, spec) in specs {
+            if !force {
+                if let Some(cached) = guard.get(&id) {
+                    if now.saturating_sub(cached.checked_at) < LATEST_VERSION_TTL_MS {
+                        out.insert(id, cached.clone());
+                        continue;
+                    }
+                }
+            }
+            to_fetch.push((id, spec));
+        }
+    }
+    if to_fetch.is_empty() {
+        return out;
+    }
+    let proxy_owned = proxy_url.map(str::to_owned);
+    let mut set = tokio::task::JoinSet::new();
+    for (id, spec) in to_fetch {
+        let proxy = proxy_owned.clone();
+        set.spawn(async move {
+            let latest = fetch_json_field(spec.url, spec.json_field, proxy.as_deref()).await?;
+            Some((
+                id,
+                CliLatestVersion {
+                    latest_version: latest,
+                    checked_at: now_ms(),
+                },
+            ))
+        });
+    }
+    let mut fetched = Vec::new();
+    while let Some(res) = set.join_next().await {
+        if let Ok(Some(pair)) = res {
+            fetched.push(pair);
+        }
+    }
+    if !fetched.is_empty() {
+        let mut guard = latest_version_cache().lock().unwrap();
+        for (id, entry) in fetched {
+            guard.insert(id.clone(), entry.clone());
+            out.insert(id, entry);
+        }
+    }
+    out
+}
+
 pub async fn probe_agent(
     agent: &str,
     manual_path: Option<&str>,

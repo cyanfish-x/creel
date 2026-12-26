@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getPermissionModes, getRegisteredAgents } from "./agents";
 import type { Agent } from "./chat";
 import {
+  hasAnyCliUpdate,
   initialCliEnvMap,
   type CliEnvMap,
   type CliInstallState,
+  type CliLatestVersionMap,
   type CliLoginState,
   type CliUpdateState,
   type ProxyConfigState,
@@ -302,6 +304,7 @@ export function SettingsDialog({
   onChange,
   initialSection = "general",
   cliEnv,
+  cliLatestVersions,
   cliChecking = false,
   cliLogin = {},
   cliUpdate = {},
@@ -339,6 +342,7 @@ export function SettingsDialog({
   onChange: (next: Settings) => void;
   initialSection?: SectionId;
   cliEnv?: CliEnvMap;
+  cliLatestVersions?: CliLatestVersionMap;
   cliChecking?: boolean;
   cliLogin?: Partial<Record<Agent, CliLoginState>>;
   cliUpdate?: Partial<Record<Agent, CliUpdateState>>;
@@ -383,6 +387,7 @@ export function SettingsDialog({
   const [section, setSection] = useState<SectionId>(initialSection);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const envMap = cliEnv ?? initialCliEnvMap();
+  const cliHasUpdate = hasAnyCliUpdate(envMap, cliLatestVersions);
   const navItems = useMemo(() => buildNavItems(strings), [strings]);
 
   useEffect(() => {
@@ -537,6 +542,7 @@ export function SettingsDialog({
                       <Icon name={item.icon} />
                       <span>{item.label}</span>
                       {item.id === "about" && availableVersion && <i className="update-dot" />}
+                      {item.id === "cli" && cliHasUpdate && <i className="update-dot" />}
                     </button>
                   ))}
                 </div>
@@ -663,6 +669,7 @@ export function SettingsDialog({
               <CliEnvSection
                 open={open}
                 envMap={envMap}
+                cliLatestVersions={cliLatestVersions}
                 cliChecking={cliChecking}
                 cliLogin={cliLogin}
                 cliUpdate={cliUpdate}

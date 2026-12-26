@@ -11,6 +11,15 @@ pub async fn check_cli_env(
 }
 
 #[tauri::command]
+pub async fn check_cli_updates(
+    local_config: State<'_, config::LocalConfigStore>,
+    force: Option<bool>,
+) -> Result<std::collections::HashMap<String, agent::env::CliLatestVersion>, String> {
+    let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
+    Ok(agent::env::check_latest_versions(force.unwrap_or(false), proxy.as_deref()).await)
+}
+
+#[tauri::command]
 pub async fn pick_cli_executable(
     state: State<'_, Shared>,
     local_config: State<'_, config::LocalConfigStore>,

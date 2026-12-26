@@ -23,6 +23,12 @@ use std::{
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LatestVersionSpec {
+    pub url: &'static str,
+    pub json_field: &'static str,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomLaunch {
     pub command: String,
@@ -136,6 +142,10 @@ pub trait AgentAdapter: Send + Sync {
     }
 
     fn install_script(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn latest_version_spec(&self) -> Option<LatestVersionSpec> {
         None
     }
 
@@ -474,6 +484,9 @@ mod tests {
         assert_eq!(desc.name, "Zcode");
         assert!(!desc.capabilities.quota_usage);
         assert!(desc.capabilities.streaming);
+        assert!(zcode.latest_version_spec().is_none());
+        assert!(reg.get("codex").unwrap().latest_version_spec().is_some());
+        assert!(reg.get("agy").unwrap().latest_version_spec().is_some());
         assert_eq!(zcode.custom_launch().unwrap().args, vec!["acp"]);
         assert!(!reg.contains("disabled-agent"));
 

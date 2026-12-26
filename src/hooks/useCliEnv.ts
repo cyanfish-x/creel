@@ -6,6 +6,7 @@ import {
   cancelCliLogin,
   cancelCliUpdate,
   checkCliEnv,
+  checkCliUpdates,
   clearCliExecutable,
   getProxyConfig,
   initialCliEnvMap,
@@ -24,6 +25,7 @@ import {
   type CliEnvMap,
   type CliEnvStatus,
   type CliInstallState,
+  type CliLatestVersionMap,
   type CliLoginState,
   type CliUpdateState,
   type ProxyConfigState,
@@ -42,6 +44,8 @@ export function useCliEnv({
   onAgentReady: (agent: Agent) => void;
 }) {
   const [cliEnv, setCliEnv] = useState<CliEnvMap>(initialCliEnvMap);
+  const [cliLatestVersions, setCliLatestVersions] =
+    useState<CliLatestVersionMap>({});
   const [cliChecking, setCliChecking] = useState(false);
   const [cliLogin, setCliLogin] = useState<
     Partial<Record<Agent, CliLoginState>>
@@ -61,11 +65,27 @@ export function useCliEnv({
   const onAgentReadyRef = useRef(onAgentReady);
   onAgentReadyRef.current = onAgentReady;
 
+  const refreshCliUpdates = useCallback(
+    async (force = false) => {
+      if (!native) return;
+      try {
+        const latest = await checkCliUpdates(force);
+        if (latest && Object.keys(latest).length > 0) {
+          setCliLatestVersions((prev) => ({ ...prev, ...latest }));
+        }
+      } catch {
+        // 远程版本探测失败静默降级，不影响本地 CLI 可用性。
+      }
+    },
+    [native],
+  );
+
   const refreshCliEnv = useCallback(
-    async (target?: Agent) => {
+    async (target?: Agent, forceUpdates = false) => {
       if (!native) return;
       const seq = ++cliCheckSeq.current;
       setCliChecking(true);
+      void refreshCliUpdates(forceUpdates);
       try {
         const results = await checkCliEnv(target);
         setCliEnv((prev) => applyCliEnvUpdates(prev, results));
@@ -75,7 +95,7 @@ export function useCliEnv({
         if (cliCheckSeq.current === seq) setCliChecking(false);
       }
     },
-    [native, stringsRef],
+    [native, refreshCliUpdates, stringsRef],
   );
 
   const handlePickCli = useCallback(
@@ -277,6 +297,7 @@ export function useCliEnv({
 
   return {
     cliEnv,
+    cliLatestVersions,
     cliChecking,
     cliLogin,
     cliUpdate,

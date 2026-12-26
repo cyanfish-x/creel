@@ -1242,6 +1242,7 @@ fn main() {
             no_project_folder,
             list_agents,
             cli_commands::check_cli_env,
+            cli_commands::check_cli_updates,
             cli_commands::pick_cli_executable,
             cli_commands::clear_cli_executable,
             cli_commands::start_cli_login,

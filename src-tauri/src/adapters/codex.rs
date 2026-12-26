@@ -1,6 +1,6 @@
 use super::{
     AgentAdapter, AgentCapabilities, AgentDescriptor, BoxFuture, CliCommandsDescriptor,
-    PermissionModeDescriptor, ProfileDescriptor, SearchContext,
+    LatestVersionSpec, PermissionModeDescriptor, ProfileDescriptor, SearchContext,
 };
 use crate::agent::{
     codex_runtime, env, history, models, usage, HistoryCache, ResolveError, ResolvedCli,
@@ -127,6 +127,13 @@ impl AgentAdapter for CodexAdapter {
 
     fn install_script(&self) -> Option<&'static str> {
         Some("irm https://chatgpt.com/codex/install.ps1 | iex")
+    }
+
+    fn latest_version_spec(&self) -> Option<LatestVersionSpec> {
+        Some(LatestVersionSpec {
+            url: "https://registry.npmjs.org/@openai/codex/latest",
+            json_field: "version",
+        })
     }
 
     fn resolve_manual_selection(&self, selected: &Path) -> Result<PathBuf, String> {

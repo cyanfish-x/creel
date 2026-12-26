@@ -484,6 +484,7 @@ function App({
   const reloadAgentDataRef = useRef<(agent: Agent) => void>(() => {});
   const {
     cliEnv,
+    cliLatestVersions,
     cliChecking,
     cliLogin,
     cliUpdate,
@@ -4399,6 +4400,7 @@ function App({
         onChange={updateSettings}
         initialSection={settingsSection}
         cliEnv={cliEnv}
+        cliLatestVersions={cliLatestVersions}
         cliChecking={cliChecking}
         cliLogin={cliLogin}
         cliUpdate={cliUpdate}
@@ -4422,7 +4424,7 @@ function App({
         }}
         onRecheckCli={(target) => {
           setCliError("");
-          void refreshCliEnv(target);
+          void refreshCliEnv(target, true);
         }}
         onPickCli={(target) => void handlePickCli(target)}
         onClearCli={(target) => void handleClearCli(target)}
@@ -4463,7 +4465,7 @@ function App({
         storageError={storageError}
         onRecheckCli={(target) => {
           setCliError("");
-          void refreshCliEnv(target);
+          void refreshCliEnv(target, true);
         }}
         onPickCli={(target) => void handlePickCli(target)}
         onClearCli={(target) => void handleClearCli(target)}

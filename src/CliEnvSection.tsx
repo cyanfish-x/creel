@@ -5,6 +5,7 @@ import { CustomAgentsSection } from "./CustomAgentsSection";
 import {
   CLI_AGENTS,
   agentDisplayName,
+  compareCliVersions,
   formatAuthSummary,
   formatCliDetail,
   formatInstallMessage,
@@ -19,6 +20,7 @@ import {
   updateCommand,
   type CliEnvMap,
   type CliInstallState,
+  type CliLatestVersionMap,
   type CliLoginState,
   type CliUpdateState,
 } from "./cliEnv";
@@ -105,6 +107,7 @@ function CliUpdateLog({
 export function CliEnvSection({
   open,
   envMap,
+  cliLatestVersions = {},
   cliChecking = false,
   cliLogin = {},
   cliUpdate = {},
@@ -123,6 +126,7 @@ export function CliEnvSection({
 }: {
   open: boolean;
   envMap: CliEnvMap;
+  cliLatestVersions?: CliLatestVersionMap;
   cliChecking?: boolean;
   cliLogin?: Partial<Record<Agent, CliLoginState>>;
   cliUpdate?: Partial<Record<Agent, CliUpdateState>>;
@@ -205,8 +209,8 @@ export function CliEnvSection({
       <div className="cli-card-list">
         {getRegisteredAgents()
           .filter((d) => !d.custom)
-          .map((d) => d.id)
-          .map((a) => {
+          .map((d) => {
+          const a = d.id;
           const env = envMap[a] ?? { agent: a, status: "checking" as const };
           const name = agentDisplayName(a);
           const tone = statusTone(env.status);
@@ -218,9 +222,26 @@ export function CliEnvSection({
           const isLoggingIn = loginState?.phase === "running";
           const isUpdating = updateState?.phase === "running";
           const isInstalling = installState?.phase === "running";
+          const latestVersion = cliLatestVersions[a]?.latestVersion;
+          const versionCmp =
+            !isChecking && env.version && latestVersion
+              ? compareCliVersions(env.version, latestVersion)
+              : null;
+          const hasUpdate = versionCmp === -1;
+          const isUpToDate = versionCmp !== null && versionCmp >= 0;
+          const profileLabels =
+            d.profiles.length > 1
+              ? [...new Set(d.profiles.map((p) =>
+                  p.channel === "desktop"
+                    ? strings.cli.profileDesktop
+                    : strings.cli.profileCli,
+                ))]
+              : [];
           // 单一真值：以后端探测返回的 canUpdate 为准，updateCommand 仅用于展示命令字符串。
           const canUpdate = !isChecking && Boolean(env.canUpdate);
           const updateCmd = updateCommand(a);
+          const upgradeHintCmd =
+            !canUpdate && hasUpdate ? installAltCommand(a) ?? installCommand(a) : null;
           const isLoginUnsupported =
             !isChecking &&
             env.status === "error" &&
@@ -262,8 +283,30 @@ export function CliEnvSection({
               <dl className="cli-meta">
                 <div className="cli-meta-row">
                   <dt>{strings.cli.versionLabel}</dt>
-                  <dd>{isChecking ? strings.cli.checking : env.version || "—"}</dd>
+                  <dd className="cli-version-cell">
+                    <span>
+                      {isChecking ? strings.cli.checking : env.version || "—"}
+                    </span>
+                    {hasUpdate && latestVersion && (
+                      <span className="cli-update-pill">
+                        {strings.cli.updateAvailableBadge(latestVersion)}
+                      </span>
+                    )}
+                    {isUpToDate && (
+                      <span className="cli-up-to-date">
+                        {strings.cli.upToDate}
+                      </span>
+                    )}
+                  </dd>
                 </div>
+                {profileLabels.length > 1 && (
+                  <div className="cli-meta-row">
+                    <dt>{strings.cli.profilesLabel}</dt>
+                    <dd className="cli-profiles-text">
+                      {profileLabels.join(" / ")}
+                    </dd>
+                  </div>
+                )}
                 <div className="cli-meta-row">
                   <dt>{strings.cli.locationLabel}</dt>
                   <dd className="cli-path-cell">
@@ -473,13 +516,17 @@ export function CliEnvSection({
                     {canUpdate && onStartCliUpdate && (
                       <button
                         type="button"
-                        className="cli-btn"
+                        className={
+                          hasUpdate ? "cli-btn cli-btn-primary" : "cli-btn"
+                        }
                         disabled={isChecking}
                         onClick={() => onStartCliUpdate(a)}
                       >
                         {updateState?.phase === "failed"
                           ? strings.cli.retryUpdate
-                          : strings.cli.update}
+                          : hasUpdate && latestVersion
+                            ? strings.cli.updateToVersion(latestVersion)
+                            : strings.cli.update}
                       </button>
                     )}
                   </>
@@ -561,13 +608,17 @@ export function CliEnvSection({
                     {canUpdate && !isLoginUnsupported && onStartCliUpdate && (
                       <button
                         type="button"
-                        className="cli-btn"
+                        className={
+                          hasUpdate ? "cli-btn cli-btn-primary" : "cli-btn"
+                        }
                         disabled={isChecking}
                         onClick={() => onStartCliUpdate(a)}
                       >
                         {updateState?.phase === "failed"
                           ? strings.cli.retryUpdate
-                          : strings.cli.update}
+                          : hasUpdate && latestVersion
+                            ? strings.cli.updateToVersion(latestVersion)
+                            : strings.cli.update}
                       </button>
                     )}
                     {isManual && (
@@ -583,6 +634,33 @@ export function CliEnvSection({
                   </>
                 )}
               </div>
+
+              {upgradeHintCmd && (
+                <div className="cli-upgrade-hint">
+                  <span className="cli-fallback-alt-label">
+                    {strings.cli.updateViaCommand}
+                  </span>
+                  <div className="cli-fallback-cmd">
+                    <code>{upgradeHintCmd}</code>
+                    <button
+                      type="button"
+                      className="cli-btn cli-btn-sm"
+                      onClick={() =>
+                        copyText(upgradeHintCmd, () => flashCopied(`upg:${a}`))
+                      }
+                    >
+                      <Icon
+                        name={copiedKey === `upg:${a}` ? "check" : "copy"}
+                      />
+                      <span>
+                        {copiedKey === `upg:${a}`
+                          ? strings.common.copied
+                          : strings.cli.copyCommand}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {showFallbackDetails && (
                 <details className="cli-fallback-details">

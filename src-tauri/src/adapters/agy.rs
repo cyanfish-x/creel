@@ -1,6 +1,6 @@
 use super::{
     AgentAdapter, AgentCapabilities, AgentDescriptor, BoxFuture, CliCommandsDescriptor,
-    PermissionModeDescriptor, ProfileDescriptor, SearchContext,
+    LatestVersionSpec, PermissionModeDescriptor, ProfileDescriptor, SearchContext,
 };
 use crate::agent::{
     acp_runtime, approval, env, history, models, usage, HistoryCache, ResolveError, ResolvedCli,
@@ -109,6 +109,23 @@ impl AgentAdapter for AgyAdapter {
 
     fn install_script(&self) -> Option<&'static str> {
         Some("irm https://antigravity.google/cli/install.ps1 | iex")
+    }
+
+    fn latest_version_spec(&self) -> Option<LatestVersionSpec> {
+        #[cfg(all(windows, target_arch = "aarch64"))]
+        const URL: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_arm64.json";
+        #[cfg(all(windows, not(target_arch = "aarch64")))]
+        const URL: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json";
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        const URL: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_arm64.json";
+        #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+        const URL: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_amd64.json";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        const URL: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json";
+        Some(LatestVersionSpec {
+            url: URL,
+            json_field: "version",
+        })
     }
 
     fn resolve_executable_with(

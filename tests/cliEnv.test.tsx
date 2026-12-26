@@ -4,9 +4,12 @@ import {
   applyCliEnvUpdates,
   areBothCliUnavailable,
   cliInlineNotice,
+  compareCliVersions,
   formatInstallMessage,
   formatLoginMessage,
   formatUpdateMessage,
+  hasAnyCliUpdate,
+  hasCliUpdate,
   initialCliEnvMap,
   installAltCommand,
   installCommand,
@@ -497,5 +500,90 @@ describe("SettingsDialog CLI section", () => {
       />,
     );
     expect(cliHtml).not.toContain('data-cli-proxy="true"');
+  });
+
+  test("compares CLI versions and renders update pill, primary CTA, profiles, and nav dot", () => {
+    expect(compareCliVersions("0.179.0", "0.180.0")).toBe(-1);
+    expect(compareCliVersions("1.6.4", "1.6.4")).toBe(0);
+    expect(compareCliVersions("1.10.0", "1.9.9")).toBe(1);
+    expect(compareCliVersions("v1.6.4", "1.6.5")).toBe(-1);
+    expect(compareCliVersions("bad", "1.0.0")).toBeNull();
+
+    const cliEnv: CliEnvMap = {
+      codex: {
+        agent: "codex",
+        status: "ready",
+        source: "auto",
+        path: "D:\\Tools\\codex.exe",
+        version: "0.179.0",
+        authSummary: "Signed in (ChatGPT)",
+        canUpdate: false,
+        checkedAt: 10,
+      },
+      agy: {
+        agent: "agy",
+        status: "ready",
+        source: "auto",
+        path: "C:\\Users\\demo\\AppData\\Local\\agy\\bin\\agy.exe",
+        version: "1.6.3",
+        authSummary: "Signed in (Google OAuth)",
+        canUpdate: true,
+        checkedAt: 11,
+      },
+    };
+    const latest = {
+      codex: { latestVersion: "0.180.0", checkedAt: 20 },
+      agy: { latestVersion: "1.6.4", checkedAt: 20 },
+    };
+    expect(hasCliUpdate(cliEnv.codex, latest)).toBe(true);
+    expect(hasCliUpdate(cliEnv.agy, latest)).toBe(true);
+    expect(hasAnyCliUpdate(cliEnv, latest)).toBe(true);
+    expect(
+      hasAnyCliUpdate(cliEnv, {
+        codex: { latestVersion: "0.179.0", checkedAt: 20 },
+        agy: { latestVersion: "1.6.3", checkedAt: 20 },
+      }),
+    ).toBe(false);
+
+    const html = renderToStaticMarkup(
+      <SettingsDialog
+        open={true}
+        initialSection="cli"
+        onClose={() => {}}
+        settings={DEFAULT_SETTINGS}
+        onChange={() => {}}
+        cliEnv={cliEnv}
+        cliLatestVersions={latest}
+        onRecheckCli={() => {}}
+        onStartCliUpdate={() => {}}
+      />,
+    );
+
+    expect(html).toContain(en.cli.updateAvailableBadge("0.180.0"));
+    expect(html).toContain(en.cli.updateAvailableBadge("1.6.4"));
+    expect(html).toContain(en.cli.updateToVersion("1.6.4"));
+    expect(html).toContain(en.cli.profilesLabel);
+    expect(html).toContain(`${en.cli.profileCli} / ${en.cli.profileDesktop}`);
+    expect(html).toContain("npm install -g @openai/codex");
+    expect(html).toContain('class="update-dot"');
+
+    const upToDateHtml = renderToStaticMarkup(
+      <SettingsDialog
+        open={true}
+        initialSection="cli"
+        onClose={() => {}}
+        settings={DEFAULT_SETTINGS}
+        onChange={() => {}}
+        cliEnv={cliEnv}
+        cliLatestVersions={{
+          codex: { latestVersion: "0.179.0", checkedAt: 20 },
+          agy: { latestVersion: "1.6.3", checkedAt: 20 },
+        }}
+        onRecheckCli={() => {}}
+        onStartCliUpdate={() => {}}
+      />,
+    );
+    expect(upToDateHtml).toContain(en.cli.upToDate);
+    expect(upToDateHtml).not.toContain('class="update-dot"');
   });
 });
