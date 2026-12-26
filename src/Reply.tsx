@@ -888,6 +888,46 @@ function renderGroups(
   });
 }
 
+export function partitionReplyBlocks(turn: Turn) {
+  const rawBlocks = (turn.blocks ?? [turn.reply]).filter(
+    (b) => !isEmptyReasoning(b),
+  );
+  let lastVisibleProcessIdx = -1;
+  for (let i = rawBlocks.length - 1; i >= 0; i--) {
+    const b = rawBlocks[i];
+    if (typeof b !== "string" && b.kind !== "approval") {
+      lastVisibleProcessIdx = i;
+      break;
+    }
+  }
+  const hasProcessFold = lastVisibleProcessIdx >= 0;
+  const processBlocks = hasProcessFold
+    ? rawBlocks
+        .slice(0, lastVisibleProcessIdx + 1)
+        .filter((b) => typeof b === "string" || b.kind !== "approval")
+    : [];
+  const outerApprovals = hasProcessFold
+    ? rawBlocks
+        .slice(0, lastVisibleProcessIdx + 1)
+        .filter(
+          (b): b is Activity => typeof b !== "string" && b.kind === "approval",
+        )
+    : [];
+  const tailBlocks = hasProcessFold
+    ? rawBlocks.slice(lastVisibleProcessIdx + 1)
+    : rawBlocks;
+  const copyText = tailBlocks
+    .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
+    .join("\n\n");
+  return {
+    hasProcessFold,
+    processBlocks,
+    outerApprovals,
+    tailBlocks,
+    copyText,
+  };
+}
+
 export const Reply = memo(function Reply({
   turn,
   status = "",
@@ -914,31 +954,13 @@ export const Reply = memo(function Reply({
     prevLiveRef.current = isLive;
   }, [isLive]);
 
-  const rawBlocks = (turn.blocks ?? [turn.reply]).filter(
-    (b) => !isEmptyReasoning(b),
-  );
-  let lastVisibleProcessIdx = -1;
-  for (let i = rawBlocks.length - 1; i >= 0; i--) {
-    const b = rawBlocks[i];
-    if (typeof b !== "string" && b.kind !== "approval") {
-      lastVisibleProcessIdx = i;
-      break;
-    }
-  }
-  const hasProcessFold = lastVisibleProcessIdx >= 0;
-  const processBlocks = hasProcessFold
-    ? rawBlocks
-        .slice(0, lastVisibleProcessIdx + 1)
-        .filter((b) => typeof b === "string" || b.kind !== "approval")
-    : [];
-  const outerApprovals = hasProcessFold
-    ? rawBlocks
-        .slice(0, lastVisibleProcessIdx + 1)
-        .filter((b): b is Activity => typeof b !== "string" && b.kind === "approval")
-    : [];
-  const tailBlocks = hasProcessFold
-    ? rawBlocks.slice(lastVisibleProcessIdx + 1)
-    : rawBlocks;
+  const {
+    hasProcessFold,
+    processBlocks,
+    outerApprovals,
+    tailBlocks,
+    copyText,
+  } = partitionReplyBlocks(turn);
   const processGroups = hasProcessFold ? timeline(processBlocks) : [];
   const tailGroups = timeline(tailBlocks);
 
@@ -1029,9 +1051,9 @@ export const Reply = memo(function Reply({
             .join(" · ")}
         </div>
       )}
-      {turn.reply && (
+      {!isLive && copyText && (
         <MessageActions
-          text={turn.reply}
+          text={copyText}
           ts={replyTs}
           fallbackTime={turn.time}
           label={s.reply.copyReply}

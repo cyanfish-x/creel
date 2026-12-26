@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageActions, formatReplyTime } from "../src/MessageActions";
-import { Reply, pieces } from "../src/Reply";
+import { Reply, partitionReplyBlocks, pieces } from "../src/Reply";
 import { DiffTab } from "../src/DiffTab";
 import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
@@ -643,4 +643,89 @@ test("live turnProcess places .live class on summary rather than details", () =>
   );
   expect(html).toContain('<details class="turnProcess" open="">');
   expect(html).toContain('<summary class="live">');
+});
+
+test("Reply 执行中隐藏操作栏，结束后仅针对最终正文展示操作栏且排除过程过渡语", () => {
+  const started = new Date(2026, 11, 26, 16, 26, 0).getTime();
+  const ended = new Date(2026, 11, 26, 16, 28, 0).getTime();
+
+  // 1. 执行中：即使已有过程文本与流式正文，也不渲染复制与时间
+  const liveProcessTurn = {
+    question: "帮我修一下",
+    reply: "先查下文件\n\n正在输出结论",
+    notice: "",
+    started,
+    blocks: [
+      "先查下文件",
+      { id: "r1", kind: "read", status: "in_progress", files: [{ path: "src/Reply.tsx" }] },
+      "正在输出结论",
+    ],
+  };
+  const liveHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply turn={liveProcessTurn} status="replying" />
+    </I18nProvider>,
+  );
+  expect(liveHtml).not.toContain('class="replyActions"');
+  expect(liveHtml).not.toContain('class="copy"');
+  expect(liveHtml).not.toContain('class="replyTime"');
+
+  // 2. 结束后有过程折叠与最终正文：只复制折叠区之后的最终正文，并展示完成时间
+  const doneWithFoldTurn = {
+    question: "帮我修一下",
+    reply: "先查下文件\n\n已修复并验证通过。\n\n改动见 Reply.tsx。",
+    notice: "",
+    outcome: "completed",
+    started,
+    ended,
+    blocks: [
+      "先查下文件",
+      { id: "r1", kind: "read", status: "completed", files: [{ path: "src/Reply.tsx" }] },
+      "已修复并验证通过。",
+      "改动见 Reply.tsx。",
+    ],
+  };
+  expect(partitionReplyBlocks(doneWithFoldTurn).copyText).toBe(
+    "已修复并验证通过。\n\n改动见 Reply.tsx。",
+  );
+  const doneHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply turn={doneWithFoldTurn} />
+    </I18nProvider>,
+  );
+  expect(doneHtml).toContain('class="replyActions"');
+  expect(doneHtml).toContain('class="copy"');
+  expect(doneHtml).toContain('class="replyTime"');
+  expect(doneHtml).toContain("12月26日 16:28");
+
+  // 3. 结束后只有过程过渡语、没有最终正文（如中途停止或纯工具结束）：不显示操作栏
+  const stoppedNoTailTurn = {
+    question: "帮我修一下",
+    reply: "先查下文件",
+    notice: "",
+    outcome: "stopped",
+    started,
+    ended,
+    blocks: [
+      "先查下文件",
+      { id: "r1", kind: "read", status: "stopped", files: [{ path: "src/Reply.tsx" }] },
+    ],
+  };
+  expect(partitionReplyBlocks(stoppedNoTailTurn).copyText).toBe("");
+  const stoppedHtml = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply turn={stoppedNoTailTurn} />
+    </I18nProvider>,
+  );
+  expect(stoppedHtml).not.toContain('class="replyActions"');
+  expect(stoppedHtml).not.toContain('class="copy"');
+
+  // 4. 纯对话（无过程折叠）与历史回放（无 blocks）：保留完整回复正文
+  expect(
+    partitionReplyBlocks({
+      question: "hi",
+      reply: "第一段\n\n第二段",
+      notice: "",
+    }).copyText,
+  ).toBe("第一段\n\n第二段");
 });
