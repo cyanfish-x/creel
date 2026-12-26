@@ -1227,6 +1227,36 @@ nav > small {
   width: 12px;
   height: 12px;
 }
+.threadPinBadge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  opacity: 0.78;
+  flex: none;
+}
+.threadPinBadge svg {
+  width: 11px;
+  height: 11px;
+}
+.threadProjTag {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--row-hover);
+  padding: 0 5px;
+  border-radius: 4px;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+.threadRow.selected .threadProjTag {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+.pinnedSection > .folderBody > .folderBodyInner > .folderGroup:first-child > .folderRow {
+  margin-top: 2px;
+}
 .activeSection .navSectionToggle > span:first-child {
   color: var(--accent);
 }

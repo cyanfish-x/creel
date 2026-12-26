@@ -408,6 +408,152 @@ export function orderPinnedProjects<P>(
   return [...pinned, ...rest];
 }
 
+export function partitionPinnedSidebar<P extends { id: number }>(params: {
+  projects: P[];
+  filteredChats: Chat[];
+  pinnedChatKeys: readonly string[];
+  pinnedProjectKeys: readonly string[];
+  getProjectKey: (p: P) => string;
+  isNoProject: (c: Chat) => boolean;
+  group: GroupMode;
+  includeEmptyProjects: boolean;
+  disablePinned?: boolean;
+}): {
+  pinnedProjects: P[];
+  unpinnedProjects: P[];
+  pinnedFlatChats: Chat[];
+  pinnedProjectChats: Map<number, Chat[]>;
+  unpinnedProjectChats: Map<number, Chat[]>;
+  standaloneChats: Chat[];
+  flatUnpinnedChats: Chat[];
+} {
+  const {
+    projects,
+    filteredChats,
+    pinnedChatKeys,
+    pinnedProjectKeys,
+    getProjectKey,
+    isNoProject,
+    group,
+    includeEmptyProjects,
+    disablePinned,
+  } = params;
+
+  const pinnedProjectOrder = new Map<string, number>();
+  if (!disablePinned && group === "project") {
+    pinnedProjectKeys.forEach((k, i) => pinnedProjectOrder.set(k, i));
+  }
+  const pinnedChatOrder = new Map<string, number>();
+  if (!disablePinned) {
+    pinnedChatKeys.forEach((k, i) => pinnedChatOrder.set(k, i));
+  }
+
+  const pinnedProjectIdSet = new Set<number>();
+  const pinnedProjectRaw: P[] = [];
+  const unpinnedProjectRaw: P[] = [];
+  for (const p of projects) {
+    if (pinnedProjectOrder.has(getProjectKey(p))) {
+      pinnedProjectIdSet.add(p.id);
+      pinnedProjectRaw.push(p);
+    } else {
+      unpinnedProjectRaw.push(p);
+    }
+  }
+
+  const pinnedProjectChats = new Map<number, Chat[]>();
+  const unpinnedProjectChats = new Map<number, Chat[]>();
+  const pinnedFlatRaw: { order: number; chat: Chat }[] = [];
+  const standaloneChats: Chat[] = [];
+  const flatUnpinnedChats: Chat[] = [];
+  const unpinnedProjectOrderedChats: Chat[] = [];
+  const pinnedProjectOrderedChats: Chat[] = [];
+
+  for (const c of filteredChats) {
+    const key = chatKey(c);
+    const chatPinIdx = pinnedChatOrder.get(key);
+    const inPinnedProject =
+      group === "project" && !isNoProject(c) && pinnedProjectIdSet.has(c.project.id);
+
+    if (inPinnedProject) {
+      let bucket = pinnedProjectChats.get(c.project.id);
+      if (!bucket) {
+        bucket = [];
+        pinnedProjectChats.set(c.project.id, bucket);
+      }
+      bucket.push(c);
+      pinnedProjectOrderedChats.push(c);
+      continue;
+    }
+
+    if (chatPinIdx !== undefined) {
+      pinnedFlatRaw.push({ order: chatPinIdx, chat: c });
+      continue;
+    }
+
+    flatUnpinnedChats.push(c);
+    if (isNoProject(c)) {
+      standaloneChats.push(c);
+    } else {
+      let bucket = unpinnedProjectChats.get(c.project.id);
+      if (!bucket) {
+        bucket = [];
+        unpinnedProjectChats.set(c.project.id, bucket);
+      }
+      bucket.push(c);
+      unpinnedProjectOrderedChats.push(c);
+    }
+  }
+
+  // 已置顶项目内部：若子会话也被置顶，排到该项目文件夹最前，其余保持原有排序。
+  for (const [pid, list] of pinnedProjectChats) {
+    if (list.length > 1 && pinnedChatOrder.size > 0) {
+      const pinnedInside: { order: number; chat: Chat }[] = [];
+      const restInside: Chat[] = [];
+      for (const c of list) {
+        const idx = pinnedChatOrder.get(chatKey(c));
+        if (idx !== undefined) pinnedInside.push({ order: idx, chat: c });
+        else restInside.push(c);
+      }
+      if (pinnedInside.length > 0) {
+        pinnedInside.sort((a, b) => a.order - b.order);
+        pinnedProjectChats.set(pid, [
+          ...pinnedInside.map((x) => x.chat),
+          ...restInside,
+        ]);
+      }
+    }
+  }
+
+  pinnedFlatRaw.sort((a, b) => a.order - b.order);
+  const pinnedFlatChats = pinnedFlatRaw.map((x) => x.chat);
+
+  const orderedPinnedCandidates = orderProjects(
+    pinnedProjectRaw,
+    pinnedProjectOrderedChats,
+    includeEmptyProjects,
+  );
+  const pinnedProjects = orderPinnedProjects(
+    orderedPinnedCandidates,
+    pinnedProjectKeys,
+    getProjectKey,
+  );
+  const unpinnedProjects = orderProjects(
+    unpinnedProjectRaw,
+    unpinnedProjectOrderedChats,
+    includeEmptyProjects,
+  );
+
+  return {
+    pinnedProjects,
+    unpinnedProjects,
+    pinnedFlatChats,
+    pinnedProjectChats,
+    unpinnedProjectChats,
+    standaloneChats,
+    flatUnpinnedChats,
+  };
+}
+
 function loadStringList(key: string): string[] {
   try {
     const raw = localStorage.getItem(key);

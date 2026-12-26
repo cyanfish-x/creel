@@ -148,8 +148,7 @@ import {
   markAllRead,
   markChatRead,
   markChatUnread,
-  orderPinnedProjects,
-  orderProjects,
+  partitionPinnedSidebar,
   saveArchivedChats,
   saveHiddenProjects,
   saveListPrefs,
@@ -748,27 +747,33 @@ function App({
   const unreadCount = history
     .filter((c) => !isChatArchived(archivedKeys, c))
     .filter((c) => isChatUnread(c, readState, active)).length;
-  const pinnedByKey = new Map<string, Chat>();
-  for (const c of filteredHistory) pinnedByKey.set(chatKey(c), c);
-  const pinnedChats = listPrefs.archived
-    ? []
-    : pinnedKeys
-        .map((k) => pinnedByKey.get(k))
-        .filter((c): c is Chat => Boolean(c));
-  const pinnedIdSet = new Set(pinnedChats.map((c) => c.id));
-  const unpinnedHistory = filteredHistory.filter((c) => !pinnedIdSet.has(c.id));
-  const standaloneChats = unpinnedHistory.filter((c) =>
-    isNoProject(normalizeProject(c.project)),
-  );
-  const projectHistory = unpinnedHistory.filter(
-    (c) => !isNoProject(normalizeProject(c.project)),
-  );
   const visibleRealProjects = visibleProjects.filter((p) => !isNoProject(p));
-  const visible = orderPinnedProjects(
-    orderProjects(visibleRealProjects, projectHistory, !filtering),
-    pinnedProjects,
-    (p) => projectKey(p),
-  );
+  const {
+    pinnedProjects: pinnedProjectItems,
+    unpinnedProjects: visible,
+    pinnedFlatChats,
+    pinnedProjectChats,
+    unpinnedProjectChats,
+    standaloneChats,
+    flatUnpinnedChats,
+  } = partitionPinnedSidebar({
+    projects: visibleRealProjects,
+    filteredChats: filteredHistory,
+    pinnedChatKeys: pinnedKeys,
+    pinnedProjectKeys: pinnedProjects,
+    getProjectKey: (p) => projectKey(p),
+    isNoProject: (c) => isNoProject(normalizeProject(c.project)),
+    group: listPrefs.group,
+    includeEmptyProjects: !filtering,
+    disablePinned: Boolean(listPrefs.archived),
+  });
+  const hasPinnedSection =
+    pinnedProjectItems.length > 0 || pinnedFlatChats.length > 0;
+  const toolsOnPinned =
+    listPrefs.group === "project" &&
+    visible.length === 0 &&
+    standaloneChats.length === 0 &&
+    hasPinnedSection;
   const localSearchHits = chatHistory(chats, search, strings).map((c) => ({
     key: c.id,
     chatId: c.id,
@@ -1704,8 +1709,9 @@ function App({
     };
   }, [
     visible.length,
+    pinnedProjectItems.length,
     standaloneChats.length,
-    pinnedChats.length,
+    pinnedFlatChats.length,
     foldedPaths,
     collapsedSections,
     listPrefs.group,
@@ -1854,7 +1860,11 @@ function App({
     setDockState((prev) => closeProjectTabs(prev, target.id));
     setProjectMenu(null);
   }
-  function renderThreadRow(c: Chat, flat: boolean) {
+  function renderThreadRow(
+    c: Chat,
+    flat: boolean,
+    opts?: { projectLabel?: string; showPin?: boolean },
+  ) {
     const unread = isChatUnread(c, readState, active);
     const updatedAt = chatUpdatedAt(c);
     const timeText = formatSessionTime(
@@ -1897,6 +1907,16 @@ function App({
         >
           <Icon name={c.agent} />
           <span className="clip">{chatTitle(c, strings)}</span>
+          {opts?.projectLabel && (
+            <span className="threadProjTag" title={c.project.path}>
+              {opts.projectLabel}
+            </span>
+          )}
+          {opts?.showPin && (
+            <span className="threadPinBadge" aria-hidden="true">
+              <Icon name="pin" />
+            </span>
+          )}
           {(() => {
             const src = resolveChatSource(c);
             return isDesktopSource(src) ? (
@@ -2690,14 +2710,122 @@ function App({
                     {...(isCollapsed ? { inert: true } : {})}
                   >
                     <div className="folderBodyInner">
-                      {activeChats.map((c) => renderThreadRow(c, true))}
+                      {activeChats.map((c) => {
+                        const np = normalizeProject(c.project);
+                        return renderThreadRow(c, true, {
+                          projectLabel: isNoProject(np)
+                            ? undefined
+                            : projectName(np, strings.main.noProject),
+                        });
+                      })}
                     </div>
                   </div>
                 </section>
               );
             })()}
-            {pinnedChats.length > 0 && (() => {
+            {hasPinnedSection && (() => {
               const isCollapsed = collapsedSections.includes("pinned");
+              const renderFolder = (p: Project, projectChats: Chat[]) => {
+                const pKey = projectKey(p);
+                const pName = projectName(p, strings.main.noProject);
+                const isFolded = foldedPaths.includes(pKey);
+                const isProjMenuOpen = projectMenu?.project.id === p.id;
+                const hasUnread = hasUnreadChats(
+                  projectChats,
+                  readState,
+                  active,
+                );
+                return (
+                  <section
+                    key={p.id}
+                    className={isFolded ? "folderGroup folded" : "folderGroup"}
+                  >
+                    <div
+                      className={
+                        isProjMenuOpen ? "folderRow menuOpen" : "folderRow"
+                      }
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openProjectContextMenu(
+                          normalizeProject(p),
+                          e.clientX,
+                          e.clientY,
+                        );
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="folder"
+                        title={p.path}
+                        aria-expanded={!isFolded}
+                        onClick={() =>
+                          setFoldedPaths((f) =>
+                            f.includes(pKey)
+                              ? f.filter((x) => x !== pKey)
+                              : [...f, pKey],
+                          )
+                        }
+                      >
+                        <Icon name="folder" />
+                        <span className="clip">{pName}</span>
+                        <span className="folderPin" aria-hidden="true">
+                          <Icon name="pin" />
+                        </span>
+                      </button>
+                      <div className="folderEnd">
+                        {hasUnread && (
+                          <UnreadDot title={strings.main.hasUnread} />
+                        )}
+                        <div className="folderActions">
+                          <button
+                            type="button"
+                            className="folderMoreBtn"
+                            title={strings.main.projectActions}
+                            aria-label={strings.main.projectActions}
+                            aria-haspopup="menu"
+                            aria-expanded={isProjMenuOpen}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openProjectMenu(
+                                normalizeProject(p),
+                                e.currentTarget,
+                              );
+                            }}
+                          >
+                            <Icon name="more" />
+                          </button>
+                          <button
+                            type="button"
+                            className="folderAddBtn"
+                            title={strings.main.newChatInProject(pName)}
+                            aria-label={strings.main.newChatInProject(pName)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openDraft(normalizeProject(p));
+                            }}
+                          >
+                            <Icon name="plus" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className="folderBody"
+                      aria-hidden={isFolded}
+                      {...(isFolded ? { inert: true } : {})}
+                    >
+                      <div className="folderBodyInner">
+                        {projectChats.map((c) =>
+                          renderThreadRow(c, false, {
+                            showPin: isChatPinned(pinnedKeys, c),
+                          }),
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                );
+              };
               return (
                 <section
                   className={
@@ -2718,6 +2846,7 @@ function App({
                         <Icon name="down" />
                       </span>
                     </button>
+                    {toolsOnPinned && renderListTools()}
                   </div>
                   <div
                     className="folderBody"
@@ -2725,7 +2854,17 @@ function App({
                     {...(isCollapsed ? { inert: true } : {})}
                   >
                     <div className="folderBodyInner">
-                      {pinnedChats.map((c) => renderThreadRow(c, true))}
+                      {pinnedProjectItems.map((p) =>
+                        renderFolder(p, pinnedProjectChats.get(p.id) ?? []),
+                      )}
+                      {pinnedFlatChats.map((c) => {
+                        const np = normalizeProject(c.project);
+                        return renderThreadRow(c, true, {
+                          projectLabel: isNoProject(np)
+                            ? undefined
+                            : projectName(np, strings.main.noProject),
+                        });
+                      })}
                     </div>
                   </div>
                 </section>
@@ -2774,15 +2913,10 @@ function App({
                                 strings.main.noProject,
                               );
                               const isFolded = foldedPaths.includes(pKey);
-                              const isPinnedProj = isProjectPinned(
-                                pinnedProjects,
-                                pKey,
-                              );
                               const isProjMenuOpen =
                                 projectMenu?.project.id === p.id;
-                              const projectChats = projectHistory.filter(
-                                (c) => c.project.id === p.id,
-                              );
+                              const projectChats =
+                                unpinnedProjectChats.get(p.id) ?? [];
                               const hasUnread = hasUnreadChats(
                                 projectChats,
                                 readState,
@@ -2828,14 +2962,6 @@ function App({
                                     >
                                       <Icon name="folder" />
                                       <span className="clip">{pName}</span>
-                                      {isPinnedProj && (
-                                        <span
-                                          className="folderPin"
-                                          aria-hidden="true"
-                                        >
-                                          <Icon name="pin" />
-                                        </span>
-                                      )}
                                     </button>
                                     <div className="folderEnd">
                                       {hasUnread && (
@@ -2959,7 +3085,7 @@ function App({
                     );
                   })()}
                 </>
-              ) : (
+              ) : !hasPinnedSection ? (
                 <>
                   <div className="navSectionHead">
                     <span className="navSectionLabel">
@@ -2967,13 +3093,11 @@ function App({
                     </span>
                     {renderListTools()}
                   </div>
-                  {pinnedChats.length === 0 && (
-                    <div className="navEmpty">
-                      {strings.main.noMatchingChats}
-                    </div>
-                  )}
+                  <div className="navEmpty">
+                    {strings.main.noMatchingChats}
+                  </div>
                 </>
-              )
+              ) : null
             ) : (() => {
               const isCollapsed = collapsedSections.includes("flat");
               return (
@@ -3004,9 +3128,9 @@ function App({
                     {...(isCollapsed ? { inert: true } : {})}
                   >
                     <div className="folderBodyInner">
-                      {unpinnedHistory.length ? (
-                        unpinnedHistory.map((c) => renderThreadRow(c, true))
-                      ) : pinnedChats.length === 0 ? (
+                      {flatUnpinnedChats.length ? (
+                        flatUnpinnedChats.map((c) => renderThreadRow(c, true))
+                      ) : !hasPinnedSection ? (
                         <div className="navEmpty">
                           {strings.main.noMatchingChats}
                         </div>

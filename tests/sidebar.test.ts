@@ -22,6 +22,7 @@ import {
   matchesSourceFilter,
   orderPinnedProjects,
   orderProjects,
+  partitionPinnedSidebar,
   shortTime,
   toggleArchivedChat,
   togglePinnedChat,
@@ -325,4 +326,66 @@ test("四源筛选、单条归档过滤、活跃态判定与工作区目录拆�
     ).map((c) => c.id),
   ).toEqual(["a-cli"]);
   expect(hasActiveFilters({ ...defaultListPrefs(), archived: true })).toBe(true);
+});
+
+test("方案B置顶分区：整项目移入置顶区，子会话叠加排项目最前，单条与无项目会话根目录平铺", () => {
+  const pCreel = { id: 1, path: "D:\\creel" };
+  const pTellux = { id: 2, path: "D:\\tellux" };
+  const c1 = makeChat("c1", "codex", 1000, 1);
+  const c2 = makeChat("c2", "agy", 3000, 1);
+  const t1 = makeChat("t1", "codex", 2500, 2);
+  const t2 = makeChat("t2", "agy", 1500, 2);
+  const s1 = makeChat("s1", "codex", 2000, 99, {
+    project: { id: 99, path: "no-project", isNoProject: true },
+  });
+  const s2 = makeChat("s2", "agy", 500, 99, {
+    project: { id: 99, path: "no-project", isNoProject: true },
+  });
+
+  const filtered = filterAndSortChats(
+    [c1, c2, t1, t2, s1, s2],
+    defaultListPrefs(),
+    5000,
+  );
+
+  // 场景：整项目置顶 creel，同时置顶 creel 下的 c1、tellux 下的 t2、无项目 s1
+  const part = partitionPinnedSidebar({
+    projects: [pCreel, pTellux],
+    filteredChats: filtered,
+    pinnedChatKeys: ["codex:n-s1", "codex:n-c1", "agy:n-t2"],
+    pinnedProjectKeys: ["d:\\creel"],
+    getProjectKey: (p) => p.path.toLowerCase(),
+    isNoProject: (c) => Boolean(c.project.isNoProject),
+    group: "project",
+    includeEmptyProjects: true,
+  });
+
+  // creel 移入置顶区，tellux 留在项目区，互不重复
+  expect(part.pinnedProjects.map((p) => p.id)).toEqual([1]);
+  expect(part.unpinnedProjects.map((p) => p.id)).toEqual([2]);
+
+  // 已置顶项目 creel 内：被置顶的 c1 排在更新更晚的 c2 前面，且不重复出现在根目录
+  expect(part.pinnedProjectChats.get(1)?.map((c) => c.id)).toEqual(["c1", "c2"]);
+
+  // 置顶区根目录平铺：无项目 s1 与未置顶项目下的 t2（按置顶顺序）
+  expect(part.pinnedFlatChats.map((c) => c.id)).toEqual(["s1", "t2"]);
+
+  // 下方 tellux 只剩未置顶的 t1；下方对话区只剩未置顶的 s2
+  expect(part.unpinnedProjectChats.get(2)?.map((c) => c.id)).toEqual(["t1"]);
+  expect(part.standaloneChats.map((c) => c.id)).toEqual(["s2"]);
+
+  // 扁平模式下不拆项目，全部置顶会话进入 pinnedFlatChats
+  const flatPart = partitionPinnedSidebar({
+    projects: [pCreel, pTellux],
+    filteredChats: filtered,
+    pinnedChatKeys: ["codex:n-s1", "codex:n-c1", "agy:n-t2"],
+    pinnedProjectKeys: ["d:\\creel"],
+    getProjectKey: (p) => p.path.toLowerCase(),
+    isNoProject: (c) => Boolean(c.project.isNoProject),
+    group: "none",
+    includeEmptyProjects: true,
+  });
+  expect(flatPart.pinnedProjects).toEqual([]);
+  expect(flatPart.pinnedFlatChats.map((c) => c.id)).toEqual(["s1", "c1", "t2"]);
+  expect(flatPart.flatUnpinnedChats.map((c) => c.id)).toEqual(["c2", "t1", "s2"]);
 });
