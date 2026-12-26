@@ -5,6 +5,7 @@ import {
   newChatDraft,
   receive,
   eventQueue,
+  shouldLoadChatHistory,
 } from "../src/chat";
 
 function chat(id) {
@@ -554,4 +555,49 @@ test("多条消息的记忆引用在实时流中按内容去重合并，不被�
     { location: "A.md:1-2", note: "first" },
     { location: "B.md:3-4", note: "second" },
   ]);
+});
+
+test("活跃会话不触发 history 回放，避免脏状态覆盖实时流", () => {
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "", loaded: false, loadingHistory: false },
+      true,
+    ),
+  ).toBe(true);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "running", loaded: false, loadingHistory: false },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "stopping", loaded: false, loadingHistory: false },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "", loaded: true, loadingHistory: false },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "", loaded: false, loadingHistory: true },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: undefined, status: "", loaded: false, loadingHistory: false },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "", loaded: false, loadingHistory: false },
+      false,
+    ),
+  ).toBe(false);
 });

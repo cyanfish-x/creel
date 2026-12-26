@@ -1113,6 +1113,7 @@ export const zhCN: Strings = {
       `${agentLabel(arg)} 已断开，请检查 CLI 版本和登录状态`,
     SESSION_IN_USE: () =>
       "该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续",
+    SESSION_BUSY: () => "该会话正在运行中，请等待本轮结束后再加载历史记录",
     MODEL_NONE_AVAILABLE: () => "没有可用模型",
     MODEL_UNAVAILABLE: (id?: string) =>
       id ? `当前模型不可用：${id}` : "当前模型不可用",

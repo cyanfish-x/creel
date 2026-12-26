@@ -247,7 +247,7 @@ pub(super) async fn exchange_with_images(
                 stopping=true;
                 if !sent{break Ok(RunOutcome::Stopped)}
                 for (aid, entry) in pending.drain() {
-                    let _ = write(&mut input, entry.build_cancel()).await;
+                    let _ = timeout(Duration::from_secs(2), write(&mut input, entry.build_cancel())).await;
                     let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"Cancelled"}}));
                 }
                 deadline=tokio::time::Instant::now()+Duration::from_secs(12);
@@ -444,12 +444,16 @@ pub(super) async fn exchange_with_images(
             Tick::None => {}
         }
         if stopping && !interrupted {
-            write(
-                &mut input,
-                json!({"method":"session/cancel","params":{"sessionId":native}}),
-            )
-            .await?;
-            interrupted = true;
+            let cancel = json!({"method":"session/cancel","params":{"sessionId":native}});
+            match timeout(Duration::from_secs(3), write(&mut input, cancel)).await {
+                Ok(Ok(())) => interrupted = true,
+                Ok(Err(_)) | Err(_) => {
+                    break Err(
+                        "[CREEL_ERR:CLI_STOP_UNCONFIRMED] Stop was not confirmed. Check the native CLI session."
+                            .into(),
+                    );
+                }
+            }
         }
     };
     if let Some(tid) = thought_open.take() {

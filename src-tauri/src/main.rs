@@ -508,6 +508,47 @@ async fn search_sessions(
     Ok(json!(results))
 }
 
+fn is_session_busy_for_load(
+    store: &Store,
+    project: usize,
+    agent: &str,
+    chat: Option<&str>,
+    native_id: &str,
+) -> bool {
+    if let Some(chat_id) = chat {
+        if store
+            .sessions
+            .get(&(project, agent.to_owned(), chat_id.to_owned()))
+            .is_some_and(|s| s.busy)
+        {
+            return true;
+        }
+    }
+    store
+        .sessions
+        .iter()
+        .any(|((_, a, _), s)| s.busy && a == agent && s.native.as_deref() == Some(native_id))
+}
+
+fn stop_session(
+    sessions: &mut HashMap<(usize, String, String), Session>,
+    key: &(usize, String, String),
+) -> &'static str {
+    let Some(session) = sessions.get_mut(key) else {
+        return "idle";
+    };
+    if let Some(stop) = session.stop.take() {
+        if stop.send(()).is_ok() {
+            return "sent";
+        }
+    }
+    if session.busy {
+        "already_stopping"
+    } else {
+        "idle"
+    }
+}
+
 #[tauri::command]
 async fn load_session(
     state: State<'_, Shared>,
@@ -528,6 +569,9 @@ async fn load_session(
         let store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
+        if is_session_busy_for_load(&store, project, &agent, chat.as_deref(), &native_id) {
+            return Err("[CREEL_ERR:SESSION_BUSY] Session is currently running.".into());
+        }
         let dir = store
             .session_dirs
             .get(&(agent.clone(), native_id.clone()))
@@ -582,17 +626,9 @@ async fn steer(
 }
 
 #[tauri::command]
-fn stop(state: State<Shared>, project: usize, agent: String, chat: String) {
-    if let Some(session) = state
-        .lock()
-        .unwrap()
-        .sessions
-        .get_mut(&(project, agent, chat))
-    {
-        if let Some(stop) = session.stop.take() {
-            let _ = stop.send(());
-        }
-    }
+fn stop(state: State<Shared>, project: usize, agent: String, chat: String) -> &'static str {
+    let mut store = state.lock().unwrap();
+    stop_session(&mut store.sessions, &(project, agent, chat))
 }
 
 #[tauri::command]
@@ -1450,5 +1486,56 @@ mod tests {
         assert_eq!(items[2]["isNoProject"], json!(true));
 
         let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn load_session_rejects_busy_chat_or_native_id() {
+        let mut store = Store::default();
+        let key_local = (0usize, "agy".to_owned(), "chat-local".to_owned());
+        store.sessions.insert(
+            key_local,
+            Session {
+                busy: true,
+                native: None,
+                ..Session::default()
+            },
+        );
+        let key_resumed = (0usize, "agy".to_owned(), "chat-resumed".to_owned());
+        store.sessions.insert(
+            key_resumed,
+            Session {
+                busy: true,
+                native: Some("native-busy".to_owned()),
+                ..Session::default()
+            },
+        );
+
+        assert!(is_session_busy_for_load(&store, 0, "agy", Some("chat-local"), "n1"));
+        assert!(is_session_busy_for_load(&store, 0, "agy", Some("other"), "native-busy"));
+        assert!(!is_session_busy_for_load(&store, 0, "agy", Some("other"), "native-idle"));
+        assert!(!is_session_busy_for_load(&store, 0, "codex", Some("other"), "native-busy"));
+    }
+
+    #[test]
+    fn stop_session_reports_sent_already_stopping_and_idle() {
+        let mut sessions = HashMap::new();
+        let key = (0usize, "agy".to_owned(), "c1".to_owned());
+        assert_eq!(stop_session(&mut sessions, &key), "idle");
+
+        let (tx, rx) = oneshot::channel();
+        sessions.insert(
+            key.clone(),
+            Session {
+                busy: true,
+                stop: Some(tx),
+                ..Session::default()
+            },
+        );
+        assert_eq!(stop_session(&mut sessions, &key), "sent");
+        assert!(rx.blocking_recv().is_ok());
+        assert_eq!(stop_session(&mut sessions, &key), "already_stopping");
+
+        sessions.get_mut(&key).unwrap().busy = false;
+        assert_eq!(stop_session(&mut sessions, &key), "idle");
     }
 }

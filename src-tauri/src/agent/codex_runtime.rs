@@ -15,6 +15,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader},
     sync::{mpsc, oneshot},
+    time::timeout,
 };
 
 #[cfg(any(windows, test))]
@@ -279,7 +280,7 @@ pub(super) async fn exchange_with_images(
                 stopping=true;
                 if !sent{break Ok(RunOutcome::Stopped)}
                 for (aid, entry) in pending.drain() {
-                    let _ = write(&mut input, entry.build_cancel()).await;
+                    let _ = timeout(Duration::from_secs(2), write(&mut input, entry.build_cancel())).await;
                     let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"Cancelled"}}));
                 }
                 deadline=tokio::time::Instant::now()+Duration::from_secs(12);
@@ -508,8 +509,15 @@ pub(super) async fn exchange_with_images(
                 "method":"turn/interrupt",
                 "params":{"threadId":native,"turnId":turn}
             });
-            write(&mut input, cancel).await?;
-            interrupted = true;
+            match timeout(Duration::from_secs(3), write(&mut input, cancel)).await {
+                Ok(Ok(())) => interrupted = true,
+                Ok(Err(_)) | Err(_) => {
+                    break Err(
+                        "[CREEL_ERR:CLI_STOP_UNCONFIRMED] Stop was not confirmed. Check the native CLI session."
+                            .into(),
+                    );
+                }
+            }
         }
     };
     for (aid, _) in pending.drain() {

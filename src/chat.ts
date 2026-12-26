@@ -32,6 +32,21 @@ export function resolveChatSource(
   return c.source ?? defaultSourceForAgent(c.agent);
 }
 
+export function shouldLoadChatHistory(
+  target:
+    | Pick<Chat, "nativeId" | "status" | "loaded" | "loadingHistory">
+    | undefined,
+  native: boolean,
+): boolean {
+  return Boolean(
+    native &&
+      target?.nativeId &&
+      !target.status &&
+      !target.loaded &&
+      !target.loadingHistory,
+  );
+}
+
 export type Project = { id: number; path: string; isNoProject?: boolean };
 export type ApprovalOption = {
   id: string;

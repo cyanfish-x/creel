@@ -1262,6 +1262,8 @@ export const en = {
       `${agentLabel(arg)} disconnected. Check your CLI version and sign-in status.`,
     SESSION_IN_USE: () =>
       "This session is active in another window or process (read-only here). Start a new chat to continue.",
+    SESSION_BUSY: () =>
+      "This session is currently running. Wait for it to finish before reloading history.",
     MODEL_NONE_AVAILABLE: () => "No models available.",
     MODEL_UNAVAILABLE: (id?: string) =>
       id ? `Model unavailable: ${id}` : "Selected model is unavailable.",

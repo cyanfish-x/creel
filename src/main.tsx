@@ -64,7 +64,7 @@ import {
 } from "./cliEnv";
 import { useCliEnv } from "./hooks/useCliEnv";
 import { SettingsDialog, type SectionId } from "./SettingsDialog";
-import { formatError } from "./errors";
+import { extractErrorCode, formatError } from "./errors";
 import {
   I18nProvider,
   applyDocumentLang,
@@ -126,6 +126,7 @@ import {
   normalizeSessionSource,
   receive,
   resolveChatSource,
+  shouldLoadChatHistory,
   type Agent,
   type LoadedSession,
   type Project,
@@ -1710,18 +1711,13 @@ function App({
     setActive(id);
     setMenu("");
     input.current?.focus();
-    if (
-      native &&
-      target?.nativeId &&
-      !target.loaded &&
-      !target.loadingHistory
-    ) {
+    if (shouldLoadChatHistory(target, native)) {
       loadHistory(
-        target.id,
-        target.project.id,
-        target.agent,
-        target.nativeId,
-        resolveChatSource(target),
+        target!.id,
+        target!.project.id,
+        target!.agent,
+        target!.nativeId!,
+        resolveChatSource(target!),
       );
     }
   }
@@ -1742,6 +1738,14 @@ function App({
     })
       .then((data) => {
         patch(id, (c) => {
+          // 防止历史回放竞态覆盖正在进行的实时轮次（如活跃后台命令被 ACP 误回放为 failed）。
+          if (c.status) {
+            return {
+              ...c,
+              loadingHistory: false,
+              historyError: "",
+            };
+          }
           const nextModel = data.model ?? c.historyModel;
           const nextEffort = data.effort ?? c.historyEffort;
           let nextCatalog = c.catalog;
@@ -1774,6 +1778,14 @@ function App({
       })
       .catch((err) => {
         const msg = String(err);
+        if (extractErrorCode(msg).code === "SESSION_BUSY") {
+          patch(id, (c) => ({
+            ...c,
+            loadingHistory: false,
+            historyError: "",
+          }));
+          return;
+        }
         patch(id, (c) => ({
           ...c,
           loadingHistory: false,
@@ -2346,11 +2358,31 @@ function App({
   async function stopTurn() {
     const params = { agent, project: project.id, chat: active };
     if (status) {
+      const index = turns.length - 1;
       patch(active, (c) => ({ ...c, status: "stopping" }));
       try {
-        await invoke("stop", params);
+        const stopState = await invoke<"sent" | "already_stopping" | "idle">(
+          "stop",
+          params,
+        );
+        if (stopState === "idle") {
+          setChats((prev) => {
+            const cur = prev.find((c) => c.id === active);
+            if (
+              !cur ||
+              cur.status !== "stopping" ||
+              cur.turns.length !== index + 1
+            ) {
+              return prev;
+            }
+            dispatching.current.delete(active);
+            return receive(prev, active, index, {
+              finished: true,
+              stopped: true,
+            });
+          });
+        }
       } catch (error) {
-        const index = turns.length - 1;
         setChats((prev) =>
           receive(
             prev.map((c) =>
