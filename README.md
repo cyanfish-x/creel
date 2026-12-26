@@ -34,7 +34,7 @@
 
 前往 [GitHub Releases](https://github.com/cyanfish-x/creel/releases) 获取最新版本，或直接下载当前预览版：
 
-- **[下载 Creel v0.1.0-alpha.6 (Windows x64)](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.6/Creel_0.1.0-alpha.6_windows_x64.exe)**（[版本说明](https://github.com/cyanfish-x/creel/releases/tag/v0.1.0-alpha.6) · 可选 [SHA-256 校验文件](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.6/SHA256SUMS.txt)）
+- **[下载 Creel v0.1.0-alpha.7 (Windows x64)](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.7/Creel_0.1.0-alpha.7_windows_x64.exe)**（[版本说明](https://github.com/cyanfish-x/creel/releases/tag/v0.1.0-alpha.7) · 可选 [SHA-256 校验文件](https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.7/SHA256SUMS.txt)）
 
 > [!NOTE]
 > 当前预览版 `.exe` 尚未进行代码签名。首次双击若出现 Windows 蓝色拦截弹窗（“Windows 已保护你的电脑”），确认下载自本仓库 GitHub Releases 后，点击「更多信息 → 仍要运行」即可。
@@ -59,7 +59,7 @@
 
 ## 快速开始
 
-1. **启动 Creel**：运行下载的 `Creel_0.1.0-alpha.6_windows_x64.exe`（或按下方说明从源码启动）。首次运行引导会检查本机 CLI 状态。
+1. **启动 Creel**：运行下载的 `Creel_0.1.0-alpha.7_windows_x64.exe`（或按下方说明从源码启动）。首次运行引导会检查本机 CLI 状态。
 2. **打开项目**：点击顶栏项目名，选择「打开文件夹」并选取工作目录（也支持无项目对话）。
 3. **选择助手与模型**：在输入框左下角设置权限模式，在右下角切换助手、模型和推理强度；生成中调整的档位从下一轮生效。
 4. **开始对话**：输入 `@` 引用项目文件，输入 `/` 调用技能命令，粘贴截图直接附带图片。按 <kbd>Enter</kbd> 发送，按 <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行。

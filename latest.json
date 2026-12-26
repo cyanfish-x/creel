@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0-alpha.6",
-  "notes": "核心更新\n- 右侧边栏新增交互式终端标签页（内置 PTY 进程管理）\n- 概览面板接入统一步骤清单展示，支持点击锚点跳转并高亮定位\n- 会话区新增轮次指示器与悬停预览卡片\n- 重构侧边栏分层结构，新增置顶与自定义菜单，统一行高亮与过渡动效\n- 统一推理过程展示，收拢为回复顶部的折叠区\n- 统一技能与命令胶囊样式，支持右侧预览 SKILL.md\n- 右侧文件预览器中的图片支持缩放与拖动\n\n问题修复与优化\n- 修复新建会话在刷新列表后重复显示的问题\n- 统一消息图片为等高自适应并补齐破图回退\n- 修复 Git 提交框顶部聚焦边框裁剪，移除工作区干净空状态提示\n- 优化焦点环、附件缩略图、分割线与对话区滚动渐隐等视觉细节",
-  "pub_date": "2026-12-25T14:47:00.674Z",
+  "version": "0.1.0-alpha.7",
+  "notes": "新功能\n- Git 面板支持合并冲突内联处理（逐块采用当前、传入或保留双方，以及继续/中止操作），文件列表新增右键菜单。\n- 回复进行中支持排队发送、打断并发送，以及 Codex 轮内文字引导。\n- 设置中支持通过标准 ACP（stdio）接入自定义外部助手。\n- 支持单条会话归档隐藏、独立对话与项目会话解耦。\n- CLI 工具支持后台检测官方最新版本、查看更新公告和来源，并支持 npm 版 Codex 升级校验。\n- 会话中的图片新增右键菜单（复制、新标签页打开、在资源管理器中显示、另存为），右侧预览显示原始文件名。\n- 左侧项目菜单新增在资源管理器中打开。\n- Codex 对话结构化展示浏览器操作结束标记与记忆引用数量。\n\n体验优化\n- 统一侧栏置顶区，同时展示置顶项目与单条会话，置顶会话附带项目标签。\n- 优化文件管理器空态与最近打开列表，支持拖动调整目录树宽度，并支持 Ctrl+P 切换搜索对话或文件。\n- 为运行中的状态文案添加扫光动效。\n- 统一更新圆点与最新版本提示主题色，调整输入框内边距与底栏按钮间距。\n\n功能调整\n- 新对话栏保留两个常用助手入口，其余助手收进更多菜单。\n- 移除其他目录历史分组，过滤临时目录会话。\n- Git 同步默认采用合并方式拉取，并保留「拉取（变基）」选项。\n\n问题修复\n- 修复概览后台面板混入非后台条目，仅展示子 Agent、等待任务与显式后台命令。\n- 修复后台任务非执行状态仍显示呼吸圆点的问题。\n- 修复回复执行中显示操作栏的问题，复制回复时仅复制折叠区后的最终正文。\n- 修复 ACP 文件路径格式差异导致的执行过程重复项。\n- 修复 Codex 无项目会话识别异常与会话列表同步问题。\n- 修复「版本与更新」页外链未通过系统浏览器打开的问题。",
+  "pub_date": "2026-12-26T13:07:11.114Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdE1ISTR0QTNETnkrQlkwSU5kOXBMR1Z2TzV3dEZNMmp0UHIzRERIaUZjYktJcE9TdnVmZEtlcHpOR1FiZGhXY3FhN3NGWUd0bWVvMnNNQXEvelNPQ1FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjEwMDIwCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuNl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYWxwaGEuNgpXVU1EL01zM1NPQ2RTcjlVd1NnTXhpMW1aaGc5Z0ZTeWE5VCtKb3ExZmxVRHRRZEU2YUkxZ0xxZ3dKT3ZCZlcybjdBVkpSTkFEbE9pV0RhVUN6SjJDZz09Cg==",
-      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.6/Creel_0.1.0-alpha.6_windows_x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdEtHNTZXc1dHbGNZc1pQVnkwaEdsTkpaczc2QnVpS1hVRnNNSVdydUZ6SzVzeFM2b1V4YmVSN3c1ckFSOXRYTHIzaXVOQjAxK2x6MEcwSnM0NERHSHdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjkwNDMwCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuN194NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYWxwaGEuNwoxeVNXNXpTazhGNjNVTHl5WUk5MGVoU05kM0Rvc2NheVQwdTl3cCs1Y2VFdUZKQ1BrU1d1b0Y5L1lGSk5icURmMmI2T3o3Q01zNk84dnJ0MTNDbFJCUT09Cg==",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.7/Creel_0.1.0-alpha.7_windows_x64.exe"
     }
   }
 }
