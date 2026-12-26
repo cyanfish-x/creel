@@ -68,11 +68,11 @@
   right: -2px;
   bottom: calc(100% + 10px);
   width: 276px;
-  border: 1px solid color-mix(in srgb, var(--line) 92%, var(--ink) 8%);
-  border-radius: 10px;
-  background: var(--bg);
+  border: 1px solid var(--popover-border);
+  border-radius: 12px;
+  background: var(--popover-bg);
   color: var(--ink);
-  box-shadow: 0 8px 24px #101d281f, 0 1px 3px #101d280f;
+  box-shadow: var(--popover-shadow);
   z-index: 40;
   overflow: hidden;
   text-align: left;
@@ -85,7 +85,7 @@
 }
 
 .usageSection + .usageSection {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--popover-divider);
 }
 
 .usageHead {

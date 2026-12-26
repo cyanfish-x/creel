@@ -5,6 +5,7 @@ import {
   collectOverviewTasks,
   countActiveOverviewTasks,
   latestStepPlan,
+  overviewBounds,
 } from "../src/overview";
 import { OverviewPopover } from "../src/OverviewPopover";
 import { I18nProvider } from "../src/i18n";
@@ -292,6 +293,9 @@ test("OverviewPopover 仅有前台进行中命令时不显示角标", () => {
   const html = renderToStaticMarkup(
     <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
       <OverviewPopover
+        open={false}
+        setOpen={() => {}}
+        onToggle={() => {}}
         chat={chat}
         gitStatus={null}
         noProject={false}
@@ -330,6 +334,9 @@ test("OverviewPopover 触发器显示进行中任务角标并使用本地化文�
   const html = renderToStaticMarkup(
     <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
       <OverviewPopover
+        open={false}
+        setOpen={() => {}}
+        onToggle={() => {}}
         chat={chat}
         gitStatus={null}
         noProject={false}
@@ -381,6 +388,9 @@ test("latestStepPlan 返回最新含步骤轮次并在 OverviewPopover 默认展
   const html = renderToStaticMarkup(
     <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
       <OverviewPopover
+        open={false}
+        setOpen={() => {}}
+        onToggle={() => {}}
         chat={chat}
         gitStatus={null}
         noProject={false}
@@ -409,4 +419,15 @@ test("latestStepPlan 返回最新含步骤轮次并在 OverviewPopover 默认展
   expect(html.slice(Math.max(0, tasksToggle - 120), tasksToggle)).toContain(
     'aria-expanded="false"',
   );
+});
+
+test("概览按会话可见宽度判断并排、覆盖和极窄窗口", () => {
+  expect(overviewBounds(200, 1373).sideBySide).toBe(false);
+  expect(overviewBounds(200, 1374).sideBySide).toBe(true);
+  expect(overviewBounds(200, 900, 900).width).toBe(700);
+  expect(overviewBounds(222, 990, 625)).toEqual({
+    edge: 625, width: 403, fits: true, sideBySide: false,
+  });
+  expect(overviewBounds(210, 990, 474).fits).toBe(true);
+  expect(overviewBounds(210, 990, 473).fits).toBe(false);
 });

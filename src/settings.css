@@ -9,7 +9,7 @@
   border-radius: 16px;
   background: var(--bg);
   color: inherit;
-  box-shadow: var(--menu-shadow), 0 24px 64px #0003;
+  box-shadow: var(--popover-shadow), 0 24px 64px #0003;
   overflow: hidden;
 }
 .settings-dialog::backdrop {

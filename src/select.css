@@ -77,10 +77,10 @@
   z-index: 40;
   min-width: 248px;
   padding: 5px;
-  border: 1px solid transparent;
+  border: 1px solid var(--popover-border);
   border-radius: 12px;
-  background: var(--bg);
-  box-shadow: var(--menu-shadow);
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
   display: flex;
   flex-direction: column;
   gap: 2px;

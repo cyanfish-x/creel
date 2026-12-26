@@ -949,6 +949,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .stageCard > main {
     transition:
+      padding-right 200ms var(--transition-ease),
       flex-grow var(--transition-duration) var(--transition-ease),
       opacity var(--transition-duration) ease,
       transform var(--transition-duration) var(--transition-ease),

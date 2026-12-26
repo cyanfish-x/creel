@@ -1,6 +1,7 @@
 import { useDesktopUpdate, startUpdateChecks } from "./desktopUpdate";
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
+import { overviewBounds, overviewLayout } from "./overview";
 import { OverviewPopover } from "./OverviewPopover";
 import { installHoverScroll } from "./hoverScroll";
 import {
@@ -628,12 +629,51 @@ function App({
       });
     }, 500);
   };
+  const native = isTauri();
   const [dock, setDock] = useState(savedLayout.dock);
   const [dockWidth, setDockWidth] = useState<number | null>(savedLayout.dockWidth);
   const [fileTreeWidth, setFileTreeWidth] = useState<number | null>(
     savedLayout.fileTreeWidth,
   );
   const [dockMax, setDockMax] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const conversation = useRef<HTMLElement>(null);
+  const [overviewFits, setOverviewFits] = useState(true);
+  const docked = native && dock && !dockMax;
+  const showOverview = overviewOpen && overviewFits && !dockMax;
+  useLayoutEffect(() => {
+    if (dock || dockMax) setOverviewOpen(false);
+  }, [dock, dockMax]);
+
+  useLayoutEffect(() => {
+    const main = conversation.current;
+    const app = appRef.current;
+    if (!main || !app) return;
+    const panel = docked ? app.querySelector<HTMLElement>(".gitDock") : null;
+    const { chatWidth, gutters, panelWidth, gap, inset } = overviewLayout;
+    app.style.setProperty("--chat-max-width", chatWidth + "px");
+    app.style.setProperty("--chat-gutters", gutters + "px");
+    app.style.setProperty("--overview-width", panelWidth + "px");
+    app.style.setProperty("--overview-reserve", panelWidth + gap + "px");
+    app.style.setProperty("--overview-inset", inset + "px");
+    // 覆盖式右栏不改变 main 宽度。用布局宽度计算最终边界，避免读到进场动画的位移。
+    const update = () => {
+      const { left, right } = main.getBoundingClientRect();
+      const overlay = panel && getComputedStyle(panel).position === "absolute";
+      const dockLeft = overlay ? right - panel.offsetWidth : right;
+      const bounds = overviewBounds(left, right, dockLeft);
+      app.style.setProperty("--chat-right", window.innerWidth - bounds.edge + "px");
+      app.style.setProperty("--chat-width", bounds.width + "px");
+      app.toggleAttribute("data-overview-room", bounds.sideBySide);
+      setOverviewFits(bounds.fits);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(main, { box: "border-box" });
+    if (panel) observer.observe(panel, { box: "border-box" });
+    observer.observe(app);
+    update();
+    return () => observer.disconnect();
+  }, [docked]);
   const gitDrafts = useRef(new Map<number, string>());
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
   const autoOpenedGitRef = useRef<Set<number>>(new Set());
@@ -721,7 +761,6 @@ function App({
     isNoProject(p) ? { ...p, isNoProject: true } : p;
   const current = chats.find((c) => c.id === active)!;
   const { agent, status, turns, draft } = current;
-  const native = isTauri();
   const attachments = current.attachments ?? [];
   const [attNotice, setAttNotice] = useState("");
   const [attUploading, setAttUploading] = useState(0);
@@ -2646,108 +2685,119 @@ function App({
           )}
         </div>
         <div className="tbSpacer" data-tauri-drag-region />
-        <div className="tbTools">
-          <ThemeToggle />
-          <OverviewPopover
-            chat={current}
-            gitStatus={gitStatus[project.id]}
-            noProject={noProj}
-            canStopTurn={Boolean(status) && status !== "stopping"}
-            onStopTurn={() => {
-              if (status && status !== "stopping") void stopTurn();
-            }}
-            onOpenGit={() => {
-              if (noProj) return;
-              setDockState((prev) =>
-                openGitTab(prev, { projectId: project.id, chatId: active }),
+        <OverviewPopover
+          open={showOverview}
+          onToggle={() => {
+            if (!overviewFits && docked) setDock(false);
+            setOverviewOpen(!showOverview);
+          }}
+          setOpen={setOverviewOpen}
+          chat={current}
+          gitStatus={gitStatus[project.id]}
+          noProject={noProj}
+          canStopTurn={Boolean(status) && status !== "stopping"}
+          onStopTurn={() => {
+            if (status && status !== "stopping") void stopTurn();
+          }}
+          onOpenGit={() => {
+            if (noProj) return;
+            setDockState((prev) =>
+              openGitTab(prev, { projectId: project.id, chatId: active }),
+            );
+            setDock(true);
+          }}
+          onOpenFiles={() => {
+            if (noProj) return;
+            setDockState((prev) => {
+              const ctx = { projectId: project.id, chatId: active };
+              const firstFile = prev.tabs.find(
+                (t) => t.kind === "file" && t.scopeKey === active,
               );
-              setDock(true);
-            }}
-            onOpenFiles={() => {
-              if (noProj) return;
-              setDockState((prev) => {
-                const ctx = { projectId: project.id, chatId: active };
-                const firstFile = prev.tabs.find(
-                  (t) => t.kind === "file" && t.scopeKey === active,
-                );
-                if (firstFile) {
-                  return {
-                    ...prev,
-                    activeByCtx: {
-                      ...prev.activeByCtx,
-                      [`${project.id}:${active}`]: firstFile.id,
-                    },
-                  };
-                }
-                return openEmptyFileTab(prev, ctx, strings.openFile.label);
-              });
-              setDock(true);
-            }}
-            onOpenTerminal={() => {
-              setDockState((prev) =>
-                openTerminalTab(prev, { projectId: project.id, chatId: active }),
-              );
-              setDock(true);
-            }}
-            onLocateActivity={(activityId) => {
-              const escaped =
-                typeof CSS !== "undefined" && typeof CSS.escape === "function"
-                  ? CSS.escape(activityId)
-                  : activityId.replace(/"/g, '\\"');
-              const el = document.querySelector<HTMLElement>(
-                `[data-activity-id="${escaped}"]`,
-              );
-              if (!el) return;
-              let cur: HTMLElement | null = el;
-              while (cur) {
-                if (cur.tagName === "DETAILS") {
-                  (cur as HTMLDetailsElement).open = true;
-                }
-                cur = cur.parentElement;
+              if (firstFile) {
+                return {
+                  ...prev,
+                  activeByCtx: {
+                    ...prev.activeByCtx,
+                    [`${project.id}:${active}`]: firstFile.id,
+                  },
+                };
               }
-              el.scrollIntoView({ behavior: "smooth", block: "center" });
-              flashLocated(el);
-            }}
-            onLocateTurn={(turnIndex) => {
-              const el = document.querySelector<HTMLElement>(
-                `[data-turn-index="${turnIndex}"]`,
-              );
-              if (!el) return;
-              el.scrollIntoView({ behavior: "smooth", block: "start" });
-              flashLocated(el);
-            }}
-          />
-          {dock && (
+              return openEmptyFileTab(prev, ctx, strings.openFile.label);
+            });
+            setDock(true);
+          }}
+          onOpenTerminal={() => {
+            setDockState((prev) =>
+              openTerminalTab(prev, { projectId: project.id, chatId: active }),
+            );
+            setDock(true);
+          }}
+          onLocateActivity={(activityId) => {
+            const escaped =
+              typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                ? CSS.escape(activityId)
+                : activityId.replace(/"/g, '\\"');
+            const el = document.querySelector<HTMLElement>(
+              `[data-activity-id="${escaped}"]`,
+            );
+            if (!el) return;
+            let cur: HTMLElement | null = el;
+            while (cur) {
+              if (cur.tagName === "DETAILS") {
+                (cur as HTMLDetailsElement).open = true;
+              }
+              cur = cur.parentElement;
+            }
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            flashLocated(el);
+          }}
+          onLocateTurn={(turnIndex) => {
+            const el = document.querySelector<HTMLElement>(
+              `[data-turn-index="${turnIndex}"]`,
+            );
+            if (!el) return;
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+            flashLocated(el);
+          }}
+        />
+        <div
+          className={docked ? "globalTools docked" : "globalTools"}
+          data-tauri-drag-region
+        >
+          <div className="tbTools">
+            <ThemeToggle />
+            {dock && (
+              <button
+                className="tbIcon"
+                title={
+                  dockMax
+                    ? strings.main.restoreDockTitle
+                    : strings.main.maxDockTitle
+                }
+                aria-label={
+                  dockMax ? strings.main.restoreDockAria : strings.main.maxDockAria
+                }
+                aria-pressed={dockMax}
+                onClick={() => setDockMax((v) => !v)}
+              >
+                <Icon name={dockMax ? "restore" : "maximize"} />
+              </button>
+            )}
             <button
-              className="tbIcon"
-              title={
-                dockMax
-                  ? strings.main.restoreDockTitle
-                  : strings.main.maxDockTitle
-              }
-              aria-label={
-                dockMax ? strings.main.restoreDockAria : strings.main.maxDockAria
-              }
-              aria-pressed={dockMax}
-              onClick={() => setDockMax((v) => !v)}
+              className="tbIcon flip"
+              title={dock ? strings.main.collapseDock : strings.main.openDock}
+              aria-label={dock ? strings.main.collapseDock : strings.main.openDock}
+              aria-pressed={dock}
+              onClick={() => {
+                if (dock) setDockMax(false);
+                setDock(!dock);
+              }}
             >
-              <Icon name={dockMax ? "restore" : "maximize"} />
+              <Icon name={dock ? "panelOpen" : "panel"} />
             </button>
-          )}
-          <button
-            className="tbIcon flip"
-            title={dock ? strings.main.collapseDock : strings.main.openDock}
-            aria-label={dock ? strings.main.collapseDock : strings.main.openDock}
-            aria-pressed={dock}
-            onClick={() => {
-              if (dock) setDockMax(false);
-              setDock(!dock);
-            }}
-          >
-            <Icon name={dock ? "panelOpen" : "panel"} />
-          </button>
+          </div>
+          {platform === "windows" && <WindowControls />}
         </div>
-        {platform === "windows" && <WindowControls />}
       </div>
       <div
         className={[
@@ -3652,7 +3702,10 @@ function App({
         />
       )}
       <div className="stageCard">
-      <main>
+      <main
+        ref={conversation}
+        className={showOverview ? "withOverview" : undefined}
+      >
         <div className="chatScrollWrap">
         <article
           ref={stream}

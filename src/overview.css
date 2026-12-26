@@ -38,25 +38,25 @@
 .overviewPopover {
   --overview-err: #d14343;
   position: fixed;
-  top: 46px;
-  right: 16px;
-  width: 304px;
-  max-width: calc(100vw - 24px);
+  top: 50px;
+  right: calc(var(--chat-right) + var(--overview-inset));
+  width: var(--overview-width);
+  max-width: calc(var(--chat-width) - 2 * var(--overview-inset));
   max-height: min(520px, calc(100dvh - 60px));
   display: flex;
   flex-direction: column;
-  border: 1px solid color-mix(in srgb, var(--line) 90%, var(--ink) 10%);
+  border: 1px solid var(--popover-border);
   border-radius: 12px;
-  background: var(--bg);
+  background: var(--popover-bg);
   color: var(--ink);
-  box-shadow: 0 12px 32px #101d2824, 0 2px 6px #101d2812;
+  box-shadow: var(--popover-shadow);
   z-index: 60;
   overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
   transform-origin: top right;
   opacity: 0;
-  transform: translateY(-8px) scale(0.96);
+  transform: translateY(-8px) scale(0.98);
   visibility: hidden;
   pointer-events: none;
 }
@@ -81,14 +81,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 10px 6px 14px;
+  padding: 5px 8px 2px 12px;
   user-select: none;
   -webkit-user-select: none;
 }
 
 .overviewHeading {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--muted);
 }
 
@@ -122,10 +122,10 @@
   right: 0;
   min-width: 148px;
   padding: 4px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--popover-border);
   border-radius: 8px;
-  background: var(--bg);
-  box-shadow: 0 8px 20px #101d2820;
+  background: var(--popover-bg);
+  box-shadow: var(--popover-shadow);
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -181,7 +181,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
@@ -223,7 +223,7 @@
 }
 
 .overviewSection {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--popover-divider);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -235,11 +235,11 @@
   align-items: center;
   gap: 7px;
   width: 100%;
-  padding: 9px 12px;
+  padding: 6px 12px;
   border-radius: 0;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
+  font-weight: 400;
+  color: var(--muted);
   justify-content: flex-start;
 }
 
@@ -307,7 +307,7 @@
   background: var(--soft);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 17px;
   text-align: center;
 }

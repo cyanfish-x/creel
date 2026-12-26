@@ -1,5 +1,26 @@
 import { running, type Activity, type Chat, type StepPlan } from "./chat";
 
+export const overviewLayout = {
+  chatWidth: 790,
+  gutters: 48,
+  panelWidth: 320,
+  gap: 16,
+  minPanelWidth: 240,
+  inset: 12,
+};
+
+export function overviewBounds(left: number, right: number, dockLeft = right) {
+  const { chatWidth, gutters, panelWidth, gap, minPanelWidth, inset } = overviewLayout;
+  const edge = Math.min(right, dockLeft);
+  const width = Math.max(0, edge - left);
+  return {
+    edge,
+    width,
+    fits: width >= minPanelWidth + 2 * inset,
+    sideBySide: width >= chatWidth + gutters + panelWidth + gap,
+  };
+}
+
 const OVERVIEW_PREFS_KEY = "creel.overview.v1";
 
 export type OverviewPrefs = {

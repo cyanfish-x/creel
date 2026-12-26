@@ -17,6 +17,9 @@ import type { ActivityStatusKey } from "./locales/en";
 import "./overview.css";
 
 type Props = {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  onToggle: () => void;
   chat: Chat | undefined;
   gitStatus: Status | null | undefined;
   noProject: boolean;
@@ -89,6 +92,9 @@ function stepStatusIcon(status: StepStatus) {
 }
 
 export function OverviewPopover({
+  open,
+  setOpen,
+  onToggle,
   chat,
   gitStatus,
   noProject,
@@ -101,7 +107,6 @@ export function OverviewPopover({
   onLocateTurn,
 }: Props) {
   const s = useStrings();
-  const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<OverviewPrefs>(() => readOverviewPrefs());
   const [autoExpandedTasks, setAutoExpandedTasks] = useState(false);
   const [onlyActive, setOnlyActive] = useState(false);
@@ -157,7 +162,7 @@ export function OverviewPopover({
     if (autoOpenedPlanKeysRef.current.has(key)) return;
     autoOpenedPlanKeysRef.current.add(key);
     setOpen(true);
-  }, [chatId, stepInfo]);
+  }, [chatId, stepInfo, setOpen]);
 
   // 概览打开且存在活跃后台任务时，若用户未显式保存偏好则自动展开后台任务分区一次。
   useEffect(() => {
@@ -201,7 +206,7 @@ export function OverviewPopover({
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [open, menuOpen]);
+  }, [open, menuOpen, setOpen]);
 
   const clearFinished = () => {
     const finishedKeys = summary.tasks.filter((t) => !t.active).map((t) => t.key);
@@ -263,7 +268,7 @@ export function OverviewPopover({
         }
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen((v) => !v)}
+        onClick={onToggle}
       >
         <Icon name="overview" />
         {badgeCount > 0 && <span className="overviewBadge">{badgeCount}</span>}
