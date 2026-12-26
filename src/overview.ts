@@ -70,7 +70,6 @@ export type OverviewTask = {
   toolName?: string;
   status: string;
   active: boolean;
-  background: boolean;
   start?: number;
   duration?: number;
   exit?: number;
@@ -95,17 +94,12 @@ function isCommandKind(kind?: string, toolName?: string): boolean {
   );
 }
 
-function isSubAgentKind(kind?: string): boolean {
-  return kind === "subAgent" || kind === "collabAgentToolCall";
-}
-
-function isWaitKind(kind?: string): boolean {
-  return kind === "sleep";
-}
-
 function classify(act: Activity): OverviewTaskCategory | null {
-  if (isSubAgentKind(act.kind)) return "subAgent";
-  if (isWaitKind(act.kind)) return "wait";
+  if (act.kind === "subAgent") return "subAgent";
+  if (act.kind === "sleep") return "wait";
+  if (act.kind === "collabAgentToolCall") {
+    return act.toolName === "wait" ? "wait" : null;
+  }
   if (isCommandKind(act.kind, act.toolName)) return "command";
   return null;
 }
@@ -158,7 +152,8 @@ export function countActiveOverviewTasks(
     for (let bIdx = blocks.length - 1; bIdx >= 0; bIdx--) {
       const b = blocks[bIdx];
       if (typeof b === "string" || !b.kind || !running(b)) continue;
-      if (!classify(b)) continue;
+      const category = classify(b);
+      if (!category || !isExplicitBackground(b, category)) continue;
       if (hiddenKeys?.has(`${tIdx}:${b.id ?? `idx-${bIdx}`}`)) continue;
       count++;
     }
@@ -167,8 +162,9 @@ export function countActiveOverviewTasks(
 }
 
 /**
- * 从会话中提取可在「概览」浮层观测与管理的子 Agent、后台命令与等待任务。
- * 活跃任务排在最前；已结束记录仅保留子 Agent、等待/后台任务及当前轮次命令。
+ * 从会话中提取可在「概览」浮层观测与管理的子 Agent、显式后台命令与等待任务。
+ * 普通前台命令（含当前轮次进行中或已结束的同步命令）仅保留在对话时间线中。
+ * 活跃任务排在最前。
  */
 export function collectOverviewTasks(
   chat: Chat | undefined,
@@ -192,12 +188,12 @@ export function collectOverviewTasks(
       const active = running(b);
       const isCollabWait = b.kind === "collabAgentToolCall" && b.toolName === "wait";
       const isExplicitBg = isExplicitBackground(b, category);
-      if (!active && !isExplicitBg && tIdx !== lastTurnIdx) continue;
+      if (!isExplicitBg) continue;
       const title =
         category === "subAgent"
           ? subAgentTitle(b)
           : category === "wait"
-            ? b.label || "Sleep"
+            ? b.label || b.toolName || "Sleep"
             : b.label && b.label !== "Command"
               ? b.label
               : commandPreview(b.command) || b.label || "Command";
@@ -221,7 +217,6 @@ export function collectOverviewTasks(
         toolName: b.toolName,
         status,
         active,
-        background: isExplicitBg,
         start: b.start,
         duration: b.duration,
         exit: b.exit,

@@ -1603,7 +1603,7 @@ fn parses_subagent_sleep_and_agy_background_activities() {
     assert_eq!(agy_sub["activity"]["detail"], "Reply SUB-OK");
     assert_eq!(agy_sub["activity"]["subAgent"]["typeName"], "research");
 
-    // 5. Agy run_command: 提取 toolSummary / CommandLine / exit_code / background
+    // 5. Agy run_command: 提取 toolSummary / CommandLine / exit_code，不因 WaitMsBeforeAsync 误标 background
     let agy_cmd = activity(&json!({
         "method": "session/update",
         "params": {
@@ -1635,6 +1635,163 @@ fn parses_subagent_sleep_and_agy_background_activities() {
         agy_cmd["activity"]["command"],
         "Start-Sleep -Seconds 5; Write-Output 'BG-OK'"
     );
+
+    // 5a. Agy IsDaemon=true 与通用 ACP run_in_background=true 标记为 background
+    let agy_daemon = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-daemon",
+                "name": "run_command",
+                "kind": "execute",
+                "status": "in_progress",
+                "rawInput": {
+                    "CommandLine": "bun run dev",
+                    "IsDaemon": true,
+                    "WaitMsBeforeAsync": 500,
+                    "toolSummary": "Start dev server"
+                }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(agy_daemon["activity"]["background"], true);
+
+    let acp_bg = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-bg",
+                "name": "bash",
+                "kind": "execute",
+                "status": "in_progress",
+                "rawInput": {
+                    "command": "npm run watch",
+                    "run_in_background": true
+                }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(acp_bg["activity"]["background"], true);
+
+    // 5a-extra. background: true 字段、args 兜底（含 rawInput: {}）与负面布尔/非布尔值
+    let acp_bg_flag = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-bg-flag",
+                "name": "bash",
+                "kind": "execute",
+                "status": "in_progress",
+                "rawInput": {
+                    "command": "sleep 5",
+                    "background": true
+                }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(acp_bg_flag["activity"]["background"], true);
+
+    let agy_args_fallback = activity(&json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-args-fb",
+                "name": "run_command",
+                "kind": "execute",
+                "status": "in_progress",
+                "rawInput": {},
+                "args": {
+                    "CommandLine": "bun run dev",
+                    "IsDaemon": true,
+                    "toolSummary": "Dev server"
+                }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(agy_args_fallback["activity"]["background"], true);
+    assert_eq!(agy_args_fallback["activity"]["command"], "bun run dev");
+
+    for bad_input in [
+        json!({ "CommandLine": "echo no", "IsDaemon": false }),
+        json!({ "command": "echo no", "run_in_background": false }),
+        json!({ "command": "echo no", "background": false }),
+        json!({ "CommandLine": "echo no", "IsDaemon": "true" }),
+    ] {
+        let ev = activity(&json!({
+            "method": "session/update",
+            "params": {
+                "update": {
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "tc-bad-bg",
+                    "name": "run_command",
+                    "kind": "execute",
+                    "status": "in_progress",
+                    "rawInput": bad_input
+                }
+            }
+        }))
+        .unwrap();
+        assert!(ev["activity"].get("background").is_none());
+    }
+
+    // 5a-codex. Codex unifiedExecStartup（无论进行中还是已完成）不标后台，unifiedExecInteraction 标后台
+    let codex_fg_live = activity(&json!({
+        "method": "item/started",
+        "params": {
+            "item": {
+                "type": "commandExecution",
+                "id": "exec-fg-live",
+                "command": "echo FG-CODEX-OK",
+                "source": "unifiedExecStartup",
+                "processId": "64981",
+                "status": "inProgress"
+            }
+        }
+    }))
+    .unwrap();
+    assert!(codex_fg_live["activity"].get("background").is_none());
+
+    let codex_fg = activity(&json!({
+        "method": "item/completed",
+        "params": {
+            "item": {
+                "type": "commandExecution",
+                "id": "exec-fg",
+                "command": "echo FG-CODEX-OK",
+                "source": "unifiedExecStartup",
+                "processId": "64981",
+                "status": "completed",
+                "exitCode": 0,
+                "durationMs": 7
+            }
+        }
+    }))
+    .unwrap();
+    assert!(codex_fg["activity"].get("background").is_none());
+
+    let codex_interact = activity(&json!({
+        "method": "item/started",
+        "params": {
+            "item": {
+                "type": "commandExecution",
+                "id": "exec-int",
+                "command": "poll",
+                "source": "unifiedExecInteraction",
+                "processId": "64981",
+                "status": "inProgress"
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(codex_interact["activity"]["background"], true);
 
     // 5b. Agy invoke_subagent 增量 update 缺 rawInput 时不覆盖首帧角色名
     let agy_sub_update = activity(&json!({

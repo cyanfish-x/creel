@@ -84,6 +84,44 @@ test("running 与 receive 正确处理 dispatched 子 Agent 状态并在结束�
     expect(updatedBlk.subAgent?.lastMessage).toBe("SUB-OK");
   }
 
+  // 增量 update 缺 background 时应保留首帧标记
+  const afterBgStart = receive(
+    init,
+    "c1",
+    0,
+    {
+      activity: {
+        id: "tc-bg",
+        kind: "execute",
+        toolName: "run_command",
+        label: "Dev server",
+        status: "in_progress",
+        background: true,
+      },
+    },
+    1100,
+  );
+  const afterBgDone = receive(
+    afterBgStart,
+    "c1",
+    0,
+    {
+      activity: {
+        id: "tc-bg",
+        kind: "execute",
+        toolName: "run_command",
+        status: "completed",
+        exit: 0,
+      },
+    },
+    2200,
+  );
+  const bgBlk = afterBgDone[0].turns[0].blocks?.[0];
+  if (typeof bgBlk === "object" && bgBlk) {
+    expect(bgBlk.background).toBe(true);
+    expect(bgBlk.status).toBe("completed");
+  }
+
   // 主轮次完成后 dispatched 自动收口为 completed
   const afterFinish = receive(afterDispatch, "c1", 0, { finished: true }, 5000);
   const doneBlk = afterFinish[0].turns[0].blocks?.[0];
@@ -118,6 +156,16 @@ test("collectOverviewTasks 排序活跃任务、区分分类并支持隐藏集�
             start: 200,
             subAgent: { path: "/root/worker", state: "completed" },
           },
+          {
+            id: "old-bg-done",
+            kind: "execute",
+            toolName: "run_command",
+            label: "Old dev server",
+            command: "bun run dev",
+            status: "completed",
+            background: true,
+            start: 150,
+          },
         ],
       },
       {
@@ -134,6 +182,41 @@ test("collectOverviewTasks 排序活跃任务、区分分类并支持隐藏集�
             status: "in_progress",
             background: true,
             start: 1000,
+          },
+          {
+            id: "cmd-fg-live",
+            kind: "execute",
+            toolName: "run_command",
+            label: "Run typecheck",
+            command: "bun run check",
+            status: "in_progress",
+            start: 1050,
+          },
+          {
+            id: "cmd-fg-done",
+            kind: "commandExecution",
+            label: "Command",
+            command: "echo ok",
+            status: "completed",
+            duration: 120,
+            exit: 0,
+            start: 950,
+          },
+          {
+            id: "collab-list",
+            kind: "collabAgentToolCall",
+            toolName: "listAgents",
+            label: "listAgents",
+            status: "in_progress",
+            start: 1080,
+          },
+          {
+            id: "collab-wait",
+            kind: "collabAgentToolCall",
+            toolName: "wait",
+            label: "wait",
+            status: "completed",
+            start: 850,
           },
           {
             id: "sub-live",
@@ -165,18 +248,64 @@ test("collectOverviewTasks 排序活跃任务、区分分类并支持隐藏集�
   expect(summary.activeCount).toBe(2);
   expect(countActiveOverviewTasks(chat)).toBe(2);
   expect(countActiveOverviewTasks(chat, new Set(["1:sub-live"]))).toBe(1);
-  // 活跃任务优先，且不收集普通 read 文件操作和旧轮次普通同步命令
+  // 活跃任务优先；保留历史已结束显式后台命令、wait 与 sleep，排除前台命令及非 wait 的 collabAgentToolCall
   expect(summary.tasks.map((t) => t.id)).toEqual([
     "sub-live",
     "cmd-bg",
-    "1:idx-3",
+    "1:idx-7",
+    "collab-wait",
     "old-sub",
+    "old-bg-done",
   ]);
+  expect(summary.tasks.find((t) => t.id === "collab-wait")?.category).toBe("wait");
   expect(summary.tasks.find((t) => t.id === "sub-live")?.locatable).toBe(true);
-  expect(summary.tasks.find((t) => t.id === "1:idx-3")?.locatable).toBe(false);
+  expect(summary.tasks.find((t) => t.id === "1:idx-7")?.locatable).toBe(false);
 
-  const filtered = collectOverviewTasks(chat, new Set(["0:old-sub", "1:idx-3"]));
+  const filtered = collectOverviewTasks(
+    chat,
+    new Set(["0:old-sub", "0:old-bg-done", "1:idx-7", "1:collab-wait"]),
+  );
   expect(filtered.tasks.map((t) => t.id)).toEqual(["sub-live", "cmd-bg"]);
+});
+
+test("OverviewPopover 仅有前台进行中命令时不显示角标", () => {
+  const chat = baseChat({
+    turns: [
+      {
+        question: "q",
+        reply: "",
+        notice: "",
+        blocks: [
+          {
+            id: "cmd-fg",
+            kind: "execute",
+            toolName: "run_command",
+            label: "Run tests",
+            command: "bun test",
+            status: "in_progress",
+            start: 1000,
+          },
+        ],
+      },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <OverviewPopover
+        chat={chat}
+        gitStatus={null}
+        noProject={false}
+        canStopTurn={true}
+        onStopTurn={() => {}}
+        onOpenGit={() => {}}
+        onOpenFiles={() => {}}
+        onOpenTerminal={() => {}}
+        onLocateActivity={() => {}}
+      />
+    </I18nProvider>,
+  );
+  expect(html).not.toContain('class="overviewBadge"');
+  expect(html).not.toContain(zhCN.overview.triggerActiveAria(1));
 });
 
 test("OverviewPopover 触发器显示进行中任务角标并使用本地化文案", () => {

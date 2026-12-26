@@ -264,7 +264,9 @@ fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
             return Some(json!({"activity": a}));
         }
         "commandExecution" => {
-            if item["source"].as_str() == Some("unifiedExecStartup") {
+            // Codex 0.179.0 实测即使是 7ms 前台短命令也会带 source: "unifiedExecStartup" 和 processId；
+            // 仅将持续交互/轮询既有 PTY 会话的 unifiedExecInteraction 标记为后台命令。
+            if item["source"].as_str() == Some("unifiedExecInteraction") {
                 background = true;
             }
             (
@@ -426,10 +428,12 @@ fn parse_acp_tool_call(u: &Value) -> Value {
     let status_str = u["status"].as_str().unwrap_or_default();
     let tool_name = u["name"].as_str().unwrap_or_default();
     let is_initial = u["sessionUpdate"] == "tool_call";
-    let input = if !u["rawInput"].is_null() {
-        &u["rawInput"]
-    } else {
+    let input = if u["rawInput"].is_null()
+        || u["rawInput"].as_object().is_some_and(|m| m.is_empty())
+    {
         &u["args"]
+    } else {
+        &u["rawInput"]
     };
     let is_subagent = tool_name == "invoke_subagent";
     let is_command = tool_name == "run_command" || kind_str == "execute";
@@ -566,6 +570,12 @@ fn parse_acp_tool_call(u: &Value) -> Value {
         {
             a["exit"] = json!(exit_code);
         }
+        let is_bg = input["IsDaemon"].as_bool() == Some(true)
+            || input["run_in_background"].as_bool() == Some(true)
+            || input["background"].as_bool() == Some(true);
+        if is_bg {
+            a["background"] = json!(true);
+        }
     }
     if !files.is_empty() {
         a["files"] = json!(files);
@@ -609,10 +619,12 @@ fn parse_codex_turn_plan(params: &Value) -> Option<Value> {
 }
 
 fn parse_acp_update_steps(u: &Value) -> Option<Value> {
-    let input = if !u["rawInput"].is_null() {
-        &u["rawInput"]
-    } else {
+    let input = if u["rawInput"].is_null()
+        || u["rawInput"].as_object().is_some_and(|m| m.is_empty())
+    {
         &u["args"]
+    } else {
+        &u["rawInput"]
     };
     let raw_steps = input["steps"].as_array()?;
     let steps: Vec<Value> = raw_steps
