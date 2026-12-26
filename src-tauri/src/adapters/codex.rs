@@ -100,6 +100,7 @@ impl AgentAdapter for CodexAdapter {
                 approvals: true,
                 images: true,
                 skills: true,
+                steer: true,
                 structured_skill_input: true,
                 slash_commands: false,
                 native_search: true,

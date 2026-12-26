@@ -65,6 +65,7 @@ impl AgentAdapter for AgyAdapter {
                 approvals: true,
                 images: true,
                 skills: true,
+                steer: false,
                 structured_skill_input: false,
                 slash_commands: true,
                 native_search: false,

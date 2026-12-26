@@ -66,6 +66,7 @@ pub struct AgentCapabilities {
     pub approvals: bool,
     pub images: bool,
     pub skills: bool,
+    pub steer: bool,
     pub structured_skill_input: bool,
     pub slash_commands: bool,
     pub native_search: bool,

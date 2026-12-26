@@ -115,7 +115,17 @@ export type StepPlan = {
   updatedAt?: number;
 };
 export type TurnNoticeCode = "approval_denied";
+export type FollowUp = {
+  text: string;
+  images: ChatImage[];
+  choice: Record<string, unknown>;
+  interrupt?: boolean;
+  pauseAfter?: boolean;
+};
+
 export type Turn = {
+  steerTurnId?: string;
+  guidance?: string[];
   started?: number;
   ended?: number;
   outcome?: string;
@@ -131,6 +141,10 @@ export type Turn = {
   plan?: StepPlan;
 };
 export type Chat = {
+  queue?: FollowUp[];
+  queuePaused?: boolean;
+  steering?: boolean;
+  steerError?: string;
   id: string;
   project: Project;
   agent: Agent;
@@ -177,6 +191,8 @@ export type LoadedSession = {
   contextUsage?: import("./usage").ContextUsage;
 };
 export type Event = {
+  steerTurnId?: string;
+  steered?: string;
   receivedAt?: number;
   nativeId?: string;
   phase?: string;
@@ -661,8 +677,12 @@ export function receive(
     : chat.status === "stopping"
       ? chat.status
       : (phase ?? chat.status);
+  const interrupt = chat.queue?.[0]?.interrupt;
+  const interrupted = interrupt && chat.status === "stopping" && !event.error;
   const updated: Turn = {
     ...t,
+    ...(event.steerTurnId && { steerTurnId: event.steerTurnId }),
+    ...(event.steered && { guidance: [...(t.guidance ?? []), event.steered] }),
     blocks,
     messages,
     reply,
@@ -678,6 +698,13 @@ export function receive(
       ? {
           ...c,
           status,
+          ...(event.finished && {
+            queuePaused: !!chat.queue?.length && !interrupted &&
+              (!!chat.queuePaused || !!event.error || !!event.stopped || chat.status === "stopping"),
+            ...(interrupt && !interrupted && {
+              queue: chat.queue?.map(item => ({ ...item, interrupt: false, pauseAfter: false })),
+            }),
+          }),
           updatedAt: Math.max(c.updatedAt ?? 0, now),
           unread: event.finished ? background : c.unread,
           turns: [...c.turns.slice(0, index), updated],

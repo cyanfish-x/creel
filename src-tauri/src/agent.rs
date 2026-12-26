@@ -488,6 +488,12 @@ pub struct PreparedImage {
     pub base64: Option<String>,
 }
 
+pub struct Steer {
+    pub turn_id: String,
+    pub text: String,
+    pub ack: oneshot::Sender<Result<()>>,
+}
+
 pub async fn run(
     name: &str,
     cwd: &Path,
@@ -498,6 +504,7 @@ pub async fn run(
     images: &[PreparedImage],
     stop: oneshot::Receiver<()>,
     approvals: mpsc::Receiver<(String, String)>,
+    steering: mpsc::Receiver<Steer>,
     on_sent: impl FnOnce(&str),
     emit: impl Fn(Value) -> Result<()>,
 ) -> Result<RunOutcome> {
@@ -505,7 +512,7 @@ pub async fn run(
     let mut child = spawn(name, cwd, app_data_dir, skip_permissions, manual_path)?;
     let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     let outcome = exchange_with_images(
-        name, cwd, native, prompt, images, stop, approvals, on_sent, emit, pipes,
+        name, cwd, native, prompt, images, stop, approvals, steering, on_sent, emit, pipes,
     )
     .await;
     if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
@@ -588,7 +595,7 @@ async fn exchange(
     emit: impl Fn(Value) -> Result<()>,
     pipes: (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<RunOutcome> {
-    exchange_with_images(name, cwd, native, prompt, &[], stop, approvals, |_| {}, emit, pipes)
+    exchange_with_images(name, cwd, native, prompt, &[], stop, approvals, mpsc::channel(1).1, |_| {}, emit, pipes)
         .await
 }
 
@@ -600,6 +607,7 @@ async fn exchange_with_images(
     images: &[PreparedImage],
     stop: oneshot::Receiver<()>,
     mut approvals: mpsc::Receiver<(String, String)>,
+    mut steering: mpsc::Receiver<Steer>,
     on_sent: impl FnOnce(&str),
     emit: impl Fn(Value) -> Result<()>,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
@@ -610,6 +618,8 @@ async fn exchange_with_images(
     let mut lines = BufReader::new(output).lines();
     write(&mut input, initialize(agy)).await?;
     let mut sent = false;
+    let mut steer_pending: Option<Steer> = None;
+    let mut steer_closed = false;
     let mut turn = None;
     let mut agy_thought_seq: u64 = 0;
     let mut agy_thought_open: Option<String> = None;
@@ -646,6 +656,22 @@ async fn exchange_with_images(
                 }else{
                     "[CREEL_ERR:CLI_TIMEOUT] Connection timed out. Check your CLI sign-in status."
                 }.into())
+            }
+            request = steering.recv(), if !agy && !stopping && !steer_closed && steer_pending.is_none() => {
+                let Some(req) = request else {
+                    steer_closed = true;
+                    continue;
+                };
+                if turn.as_ref() != Some(&req.turn_id) {
+                    let _ = req.ack.send(Err("Turn changed".into()));
+                    continue;
+                }
+                write(&mut input, json!({"id":"steer","method":"turn/steer","params":{
+                    "threadId":native,"expectedTurnId":req.turn_id,
+                    "input":build_user_input_with_images(false, &req.text, &Value::Null, &[])
+                }})).await?;
+                steer_pending = Some(req);
+                continue;
             }
             reply = approvals.recv(), if !pending.is_empty() && !approvals_closed => Tick::Approval(reply),
             line=lines.next_line()=>Tick::Line(line),
@@ -687,6 +713,18 @@ async fn exchange_with_images(
                     write(&mut input, deny(&msg)).await?;
                     if sent {
                         emit(json!({"activity":{"kind":"approval_denied","label":"Permission request denied","detail":method}}))?;
+                    }
+                    continue;
+                }
+                if msg["id"] == "steer" {
+                    if let Some(req) = steer_pending.take() {
+                        let result = if msg["result"]["turnId"] == req.turn_id {
+                            emit(json!({"steered":req.text}))?;
+                            Ok(())
+                        } else {
+                            Err(msg["error"]["message"].as_str().unwrap_or("Steer rejected").to_owned())
+                        };
+                        let _ = req.ack.send(result);
                     }
                     continue;
                 }
@@ -902,7 +940,8 @@ async fn exchange_with_images(
                         }
                         match method {
                             "turn/started" => {
-                                turn = msg["params"]["turn"]["id"].as_str().map(str::to_owned)
+                                turn = msg["params"]["turn"]["id"].as_str().map(str::to_owned);
+                                emit(json!({"steerTurnId":turn}))?;
                             }
                             "turn/completed" => {
                                 let t = &msg["params"]["turn"];

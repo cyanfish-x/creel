@@ -2423,3 +2423,28 @@ summary.error {
   margin-top: 8px;
   font-size: 12px;
 }
+
+.followActions, .followQueue > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.followActions { position: relative; }
+.followActions .followMenu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  width: max-content;
+  z-index: 5;
+}
+.followMenu button { justify-content: space-between; gap: 24px; }
+.followMenu kbd, .followQueue small { opacity: .7; font-size: 12px; }
+.followQueue {
+  max-height: 120px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.followQueue span { flex: 1; }

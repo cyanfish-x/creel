@@ -2070,3 +2070,46 @@ fn session_sources_codex_pagination_and_desktop_fallback() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn steer_targets_active_turn_and_rejection_keeps_stream_alive() {
+    let (client, server) = duplex(8192);
+    let (reader, writer) = tokio::io::split(client);
+    let (incoming, mut outgoing) = tokio::io::split(server);
+    let mut lines = BufReader::new(incoming).lines();
+    let (_stop, rx) = oneshot::channel();
+    let (_approval, arx) = mpsc::channel(1);
+    let (tx, srx) = mpsc::channel(1);
+    let task = tokio::spawn(async move {
+        exchange_with_images(
+            "codex", Path::new("demo"), &mut None, ("hello", &json!({})),
+            &[], rx, arx, srx, |_| {}, |_| Ok(()), (writer, reader),
+        ).await
+    });
+    for frame in [
+        json!({"id":1,"result":{}}),
+        json!({"id":2,"result":{"thread":{"id":"th"}}}),
+        json!({"method":"turn/started","params":{"turn":{"id":"t"}}}),
+        json!({"id":99,"method":"unknown","params":{}}),
+    ] {
+        write(&mut outgoing, frame).await.unwrap();
+    }
+    // 等未知请求的拒绝响应，确保已处理 turn/started。
+    for _ in 0..5 {
+        lines.next_line().await.unwrap().unwrap();
+    }
+    for accepted in [false, true] {
+        let (ack, result) = oneshot::channel();
+        tx.send(Steer { turn_id: "t".into(), text: "keep API".into(), ack }).await.unwrap();
+        let req: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(req["method"], "turn/steer");
+        assert_eq!(req["params"]["expectedTurnId"], "t");
+        assert_eq!(req["params"]["threadId"], "th");
+        let response = if accepted { json!({"id":"steer","result":{"turnId":"t"}}) }
+            else { json!({"id":"steer","error":{"message":"rejected"}}) };
+        write(&mut outgoing, response).await.unwrap();
+        assert_eq!(result.await.unwrap().is_ok(), accepted);
+    }
+    write(&mut outgoing, json!({"method":"turn/completed","params":{"turn":{"status":"completed"}}})).await.unwrap();
+    assert!(matches!(task.await.unwrap(), Ok(RunOutcome::Completed)));
+}

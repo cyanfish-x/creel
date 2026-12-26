@@ -23,6 +23,7 @@ struct Session {
     busy: bool,
     native: Option<String>,
     stop: Option<oneshot::Sender<()>>,
+    steer: Option<mpsc::Sender<agent::Steer>>,
     approval: Option<mpsc::Sender<(String, String)>>,
 }
 
@@ -583,6 +584,22 @@ async fn load_session(
 }
 
 #[tauri::command]
+async fn steer(
+    state: State<'_, Shared>,
+    project: usize,
+    agent: String,
+    chat: String,
+    turn_id: String,
+    text: String,
+) -> Result<(), String> {
+    let sender = state.lock().unwrap().sessions.get(&(project, agent, chat))
+        .and_then(|s| s.steer.clone()).ok_or("No active turn")?;
+    let (ack, result) = oneshot::channel();
+    sender.try_send(agent::Steer { turn_id, text, ack }).map_err(|_| "Steer unavailable")?;
+    result.await.map_err(|_| "Turn ended before acknowledgement")?
+}
+
+#[tauri::command]
 fn stop(state: State<Shared>, project: usize, agent: String, chat: String) {
     if let Some(session) = state
         .lock()
@@ -963,6 +980,7 @@ async fn send(
     let caps = adapter.descriptor().capabilities;
     let key = (project, agent.clone(), chat);
     let (tx, rx) = oneshot::channel();
+    let (stx, srx) = mpsc::channel(1);
     let (atx, arx) = mpsc::channel(32);
     let (cwd, mut id, app_data_dir) = {
         let mut store = state.lock().unwrap();
@@ -974,6 +992,7 @@ async fn send(
         }
         session.busy = true;
         session.stop = Some(tx);
+        session.steer = caps.steer.then_some(stx);
         session.approval = Some(atx);
         let native = session.native.clone();
         let dir = if caps.supports_profiles {
@@ -1010,6 +1029,7 @@ async fn send(
         &prepared_images,
         rx,
         arx,
+        srx,
         |native_id| {
             // 新建会话首次拿到原生 ID 后立即下发给前端，避免刷新列表时因未绑定 nativeId 重复显示。
             let _ = events.send(json!({ "nativeId": native_id }));
@@ -1055,6 +1075,7 @@ async fn send(
     session.native = id;
     session.busy = false;
     session.stop = None;
+    session.steer = None;
     session.approval = None;
     drop(store);
     // 终态与增量走同一有序通道，避免大输出晚于命令返回。
@@ -1275,6 +1296,7 @@ fn main() {
             open_attachments_dir,
             send,
             stop,
+            steer,
             respond_permission,
             terminal::terminal_spawn,
             terminal::terminal_write,

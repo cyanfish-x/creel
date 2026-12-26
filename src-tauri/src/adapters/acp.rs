@@ -63,6 +63,7 @@ impl AgentAdapter for CustomAcpAdapter {
                 approvals: true,
                 images: true,
                 skills: false,
+                steer: false,
                 structured_skill_input: false,
                 slash_commands: true,
                 native_search: false,

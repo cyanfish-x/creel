@@ -37,6 +37,7 @@ export type AgentCapabilities = {
   approvals: boolean;
   images: boolean;
   skills: boolean;
+  steer?: boolean;
   structuredSkillInput: boolean;
   slashCommands: boolean;
   nativeSearch: boolean;
@@ -114,6 +115,7 @@ export const BUILTIN_AGENTS: AgentDescriptor[] = [
       approvals: true,
       images: true,
       skills: true,
+      steer: true,
       structuredSkillInput: true,
       slashCommands: false,
       nativeSearch: true,

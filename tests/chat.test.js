@@ -513,3 +513,23 @@ test("mergeRemoteSessions 差集同步移除官方已丢弃的非活跃会话，
     "native:agy:other",
   ]);
 });
+
+test("只有本轮确认的引导进入记录，手动停止和错误暂停队列", () => {
+  const c = { ...chat("a"), queue: [{ text: "next" }] };
+  const [running] = receive([c], "a", 1, { steerTurnId: "turn-a" });
+  expect(running.turns[1].steerTurnId).toBe("turn-a");
+  const [guided] = receive([running], "a", 1, { steered: "keep API" });
+  expect(guided.turns[1].guidance).toEqual(["keep API"]);
+  expect(guided.draft).toBe(c.draft);
+  const finish = (extra, event) =>
+    receive([{ ...guided, ...extra }], "a", 1, { finished: true, ...event })[0];
+  expect(finish({}, {}).queuePaused).toBe(false);
+  expect(finish({ queuePaused: true }, {}).queuePaused).toBe(true);
+  expect(finish({}, { stopped: true }).queuePaused).toBe(true);
+  expect(finish({ status: "stopping" }, {}).queuePaused).toBe(true);
+  const interrupt = { status: "stopping", queue: [{ interrupt: true }, ...c.queue] };
+  expect(finish(interrupt, { stopped: true }).queuePaused).toBe(false);
+  const failed = finish(interrupt, { error: "timeout" });
+  expect(failed.queuePaused).toBe(true);
+  expect(failed.queue[0].interrupt).toBe(false);
+});

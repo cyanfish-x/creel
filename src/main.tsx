@@ -20,7 +20,6 @@ import {
   deleteAttachment,
   imageSrc,
   saveAttachment,
-  type ChatImage,
 } from "./attachments";
 import { ImageLightbox } from "./ImageLightbox";
 import { baseName, searchFiles } from "./fs";
@@ -128,6 +127,7 @@ import {
   type Project,
   type SessionSource,
   type SessionSummary,
+  type FollowUp,
   type Chat,
   type Event,
 } from "./chat";
@@ -2233,7 +2233,56 @@ function App({
     },
     [native, noProj, project.id, project.path, active],
   );
-  async function submit() {
+  const capabilities = getAgentDescriptor(agent, registeredAgents)?.capabilities;
+  const canSteer = capabilities?.steer;
+  const canRedirect = canSteer || capabilities?.cancel;
+  const hasInput = !!(draft.trim() || attachments.length);
+  const canSend = native && !loading && !attUploading && hasInput &&
+    status !== "stopping" && !current.steering;
+  const steerTurnId = turns.at(-1)?.steerTurnId;
+  const steerHint = canSteer && (attachments.length ? strings.main.steerTextOnly :
+    !steerTurnId ? strings.main.waitTurn : "");
+
+  async function submit(immediate = false) {
+    if (!canSend) return;
+    setMenu("");
+    setAttNotice("");
+    if (status && immediate && !canRedirect) return;
+    if (status && immediate && canSteer) {
+      if (steerHint) {
+        setAttNotice(steerHint);
+        return;
+      }
+      patch(active, c => ({ ...c, steering: true, steerError: undefined }));
+      try {
+        await invoke("steer", { agent, project: project.id, chat: active, turnId: steerTurnId, text: draft });
+        patch(active, c => ({ ...c, steering: false, draft: c.draft === draft ? "" : c.draft }));
+      } catch (error) {
+        patch(active, c => ({ ...c, steering: false, steerError: String(error) }));
+      }
+      return;
+    }
+    const skills = supportsStructuredSkillInput(agent, registeredAgents)
+      ? extractSelectedSkills(draft, catalog?.commands) : [];
+    const next: FollowUp = {
+      text: draft, images: attachments,
+      choice: { model: catalog?.model, effort: catalog?.effort, mode: effectiveMode,
+        ...(skills.length && { skills }) },
+      interrupt: !!status && immediate,
+      pauseAfter: immediate && current.queuePaused,
+    };
+    if (!status) {
+      if (!dispatching.current.has(active)) void sendNext(current, next, false);
+      return;
+    }
+    patch(active, c => ({
+      ...c, draft: "", attachments: [], steerError: undefined,
+      queue: next.interrupt ? [next, ...(c.queue ?? [])] : [...(c.queue ?? []), next],
+    }));
+    if (next.interrupt) await stopTurn();
+  }
+
+  async function stopTurn() {
     const params = { agent, project: project.id, chat: active };
     if (status) {
       patch(active, (c) => ({ ...c, status: "stopping" }));
@@ -2247,7 +2296,7 @@ function App({
               c.id === active &&
               c.status === "stopping" &&
               c.turns.length === index + 1
-                ? { ...c, status }
+                ? { ...c, status, queuePaused: true }
                 : c,
             ),
             active,
@@ -2258,18 +2307,35 @@ function App({
       }
       return;
     }
-    if ((!draft.trim() && !attachments.length) || !native || loading || attUploading > 0) return;
-    follow.current = true;
-    setAway(false);
-    setMenu("");
-    setAttNotice("");
+  }
+
+  // Consume only after the ordered terminal event, including for background chats.
+  const dispatching = useRef(new Set<string>());
+  useEffect(() => {
+    for (const chat of chats) {
+      const next = chat.queue?.[0];
+      if (chat.status || !next || chat.queuePaused || dispatching.current.has(chat.id)) continue;
+      void sendNext(chat, next, true);
+    }
+  }, [chats]);
+
+  async function sendNext(chat: Chat, next: FollowUp, queued: boolean) {
+    dispatching.current.add(chat.id);
+    const { agent, project, id: active, turns } = chat;
+    const params = { agent, project: project.id, chat: active };
+    const { text: draft, images: sentImages } = next;
+    if (selectedId.current === active) {
+      follow.current = true;
+      setAway(false);
+    }
     const index = turns.length;
-    const sentImages: ChatImage[] = attachments;
     patch(active, (c) => ({
       ...c,
       status: "connecting",
-      draft: "",
-      attachments: [],
+      steerError: undefined,
+      ...(queued
+        ? { queue: c.queue?.slice(1), queuePaused: !!next.pauseAfter }
+        : { draft: "", attachments: [] }),
       turns: [
         ...c.turns,
         {
@@ -2306,6 +2372,7 @@ function App({
           ),
         );
         const ended = batch.find((e) => e.finished);
+        if (ended) dispatching.current.delete(active);
         if (ended?.error && shouldRefreshEnvOnError(ended.error)) {
           void refreshCliEnv(agent);
         }
@@ -2317,21 +2384,10 @@ function App({
     );
     events.onmessage = enqueue;
     try {
-      const selectedSkills = supportsStructuredSkillInput(
-        agent,
-        registeredAgents,
-      )
-        ? extractSelectedSkills(draft, catalog?.commands)
-        : [];
       await invoke("send", {
         ...params,
-        source: currentSource,
-        choice: {
-          model: catalog?.model,
-          effort: catalog?.effort,
-          mode: effectiveMode,
-          ...(selectedSkills.length ? { skills: selectedSkills } : {}),
-        },
+        source: resolveChatSource(chat),
+        choice: next.choice,
         text: draft,
         ...(sentImages.length
           ? {
@@ -2442,7 +2498,7 @@ function App({
             noProject={noProj}
             canStopTurn={Boolean(status) && status !== "stopping"}
             onStopTurn={() => {
-              if (status && status !== "stopping") void submit();
+              if (status && status !== "stopping") void stopTurn();
             }}
             onOpenGit={() => {
               if (noProj) return;
@@ -3582,6 +3638,13 @@ function App({
                     align="right"
                   />
                 </div>
+                {t.guidance?.map((text, j) => (
+                  <div className="questionBlock" key={j}>
+                    <div className="question"><small>{strings.main.steer}</small>
+                      <div className="questionText">{text}</div>
+                    </div>
+                  </div>
+                ))}
                 <div className="answerBlock">
                   <Reply
                     turn={t}
@@ -3762,6 +3825,26 @@ function App({
             )}
           </div>
           <div className="box">
+            {!!current.queue?.length && (
+              <div className="followQueue">
+                {current.queuePaused && !status && (
+                  <button onClick={() => patch(active, c => ({ ...c, queuePaused: false }))}>
+                    {strings.main.resumeQueue}
+                  </button>
+                )}
+                {current.queue.map((item, i) => (
+                  <div key={i}>
+                    <small>{item.interrupt ? strings.main.interruptSend : strings.main.queueSend}</small>
+                    <span className="clip" title={item.text}>{item.text || item.images.map(img => img.name).join(", ")}</span>
+                    <button title={strings.main.removeQueued} disabled={!!item.interrupt && !!status}
+                      onClick={() => patch(active, c => ({ ...c, queue: c.queue?.filter(q => q !== item), queuePaused: c.queue?.length === 1 ? false : c.queuePaused }))}>
+                      <Icon name="x" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {current.steerError && <div className="attNotice">{current.steerError}</div>}
             {attachments.length > 0 && (
               <div className="composerAttachments" aria-label={strings.main.pendingImagesAria}>
                 {attachments.map((img) => {
@@ -3812,9 +3895,7 @@ function App({
               onChange={(next) =>
                 patch(active, (c) => ({ ...c, draft: next }))
               }
-              onSubmit={() => {
-                if (!status) void submit();
-              }}
+              onSubmit={submit}
               onOpenFile={openFilePreview}
               onPasteImages={handlePasteImages}
             />
@@ -3977,18 +4058,34 @@ function App({
               <button
                 className="send"
                 disabled={
-                  !native ||
-                  status === "stopping" ||
-                  (!status &&
-                    (!!loading ||
-                      attUploading > 0 ||
-                      (!draft.trim() && !attachments.length)))
+                  status ? !native || !capabilities?.cancel || status === "stopping" : !canSend
                 }
                 title={status ? strings.main.stop : strings.main.send}
-                onClick={submit}
+                onClick={() => status ? void stopTurn() : void submit()}
               >
                 <Icon name={status ? "stop" : "up"} />
               </button>
+              {status && hasInput && (
+                <div className="followActions">
+                  <button className="send" disabled={!canSend} title={strings.main.queueSend}
+                    onClick={() => void submit()}><Icon name="up" /></button>
+                  {canRedirect && <button disabled={!canSend} title={strings.main.sendOptions} aria-expanded={menu === "follow"}
+                    onClick={e => { e.stopPropagation(); setMenu(menu === "follow" ? "" : "follow"); }}>
+                    <Icon name="down" />
+                  </button>}
+                  {canRedirect && menu === "follow" && (
+                    <div className="menu followMenu">
+                      <button disabled={!canSend} onClick={() => void submit()}>
+                        {strings.main.queueSend}<kbd>Enter</kbd>
+                      </button>
+                      <button disabled={!canSend || !!steerHint} title={steerHint || undefined}
+                        onClick={() => void submit(true)}>
+                        {canSteer ? strings.main.steer : strings.main.interruptSend}<kbd>Ctrl + Enter</kbd>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           <footer>

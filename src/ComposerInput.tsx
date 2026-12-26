@@ -67,7 +67,7 @@ type Props = {
   disableMentions?: boolean;
   commands?: SlashCommand[];
   onChange: (value: string) => void;
-  onSubmit: () => void;
+  onSubmit: (immediate?: boolean) => void;
   onOpenFile: (path: string, line?: number) => void;
   onPasteImages?: (files: File[]) => void;
 };
@@ -605,6 +605,14 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                 }
               }
               onSubmitRef.current();
+              return true;
+            },
+          },
+          {
+            key: "Ctrl-Enter",
+            run: (view) => {
+              if (view.composing) return false;
+              onSubmitRef.current(true);
               return true;
             },
           },
