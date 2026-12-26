@@ -900,8 +900,6 @@ export const en = {
     activeSectionLabel: "Active",
     pinnedLabel: "Pinned",
     projectsSectionLabel: "Projects",
-    otherProjectsLabel: "Other history",
-    addProjectToWorkspace: "Add to workspace",
     chatsSectionLabel: "Chats",
     newStandaloneChat: "New standalone chat",
     newChatInProject: (name: string) => `New chat in ${name}`,

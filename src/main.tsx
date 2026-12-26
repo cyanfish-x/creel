@@ -150,7 +150,6 @@ import {
   markChatUnread,
   orderPinnedProjects,
   orderProjects,
-  partitionProjectsByWorkspace,
   saveArchivedChats,
   saveHiddenProjects,
   saveListPrefs,
@@ -409,24 +408,7 @@ function App({
 }) {
   const [savedLayout] = useState(() => loadLayout());
   const savedDraftsRef = useRef<DraftsState>(loadDrafts());
-  const [workspacePaths, setWorkspacePaths] = useState<string[]>(() => {
-    const initialList = [
-      ...loadWorkspace().folders,
-      ...restoredProjects.map((p) => p.path),
-      ...(initial.isNoProject ? [] : [initial.path]),
-    ];
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const raw of initialList) {
-      const norm = normalizeProjectPath(raw);
-      if (!norm || seen.has(norm)) continue;
-      seen.add(norm);
-      out.push(raw);
-    }
-    return out;
-  });
-  const openedFoldersRef = useRef<string[]>(workspacePaths);
-  openedFoldersRef.current = workspacePaths;
+  const openedFoldersRef = useRef<string[]>(loadWorkspace().folders);
   const draftSaveTimer = useRef<number | undefined>(undefined);
   const scheduleDraftSave = useCallback(() => {
     if (draftSaveTimer.current !== undefined) {
@@ -625,9 +607,7 @@ function App({
     {},
   );
   const [foldedPaths, setFoldedPaths] = useState<string[]>(savedLayout.foldedPaths);
-  const [collapsedSections, setCollapsedSections] = useState<string[]>([
-    "otherProjects",
-  ]);
+  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
   const [navHasMoreBelow, setNavHasMoreBelow] = useState(false);
   const [listMenuPos, setListMenuPos] = useState<{ top: number; left: number }>({
     top: 80,
@@ -742,9 +722,6 @@ function App({
   ];
 
   const hiddenProjectSet = new Set(hiddenProjects);
-  const workspaceKeySet = new Set(
-    workspacePaths.map((p) => normalizeProjectPath(p)).filter(Boolean),
-  );
   const visibleProjects = projects.filter(
     (p) => !hiddenProjectSet.has(projectKey(p)),
   );
@@ -787,16 +764,11 @@ function App({
     (c) => !isNoProject(normalizeProject(c.project)),
   );
   const visibleRealProjects = visibleProjects.filter((p) => !isNoProject(p));
-  const { workspace: workspaceRealProjects, other: otherRealProjects } =
-    partitionProjectsByWorkspace(visibleRealProjects, workspaceKeySet, (p) =>
-      projectKey(p),
-    );
   const visible = orderPinnedProjects(
-    orderProjects(workspaceRealProjects, projectHistory, !filtering),
+    orderProjects(visibleRealProjects, projectHistory, !filtering),
     pinnedProjects,
     (p) => projectKey(p),
   );
-  const otherProjects = orderProjects(otherRealProjects, projectHistory, false);
   const localSearchHits = chatHistory(chats, search, strings).map((c) => ({
     key: c.id,
     chatId: c.id,
@@ -906,7 +878,12 @@ function App({
       })
         .then((items) => {
           setChats((prev) =>
-            hydrateSessionDrafts(mergeRemoteSessions(prev, items)),
+            hydrateSessionDrafts(
+              mergeRemoteSessions(prev, items, {
+                reconcileAgent: target,
+                keepId: selectedId.current,
+              }),
+            ),
           );
         })
         .catch(() => {});
@@ -1204,7 +1181,14 @@ function App({
           agent: a,
           force: true,
         }).then((items) => {
-          setChats((prev) => hydrateSessionDrafts(mergeRemoteSessions(prev, items)));
+          setChats((prev) =>
+            hydrateSessionDrafts(
+              mergeRemoteSessions(prev, items, {
+                reconcileAgent: a,
+                keepId: selectedId.current,
+              }),
+            ),
+          );
         }),
       ),
     ).finally(() => setRefreshing(false));
@@ -1232,7 +1216,16 @@ function App({
     for (const a of agents) {
       invoke<SessionSummary[]>("list_sessions", { agent: a })
         .then((items) => {
-          if (alive) setChats((prev) => hydrateSessionDrafts(mergeRemoteSessions(prev, items)));
+          if (alive) {
+            setChats((prev) =>
+              hydrateSessionDrafts(
+                mergeRemoteSessions(prev, items, {
+                  reconcileAgent: a,
+                  keepId: selectedId.current,
+                }),
+              ),
+            );
+          }
         })
         .catch(console.error);
     }
@@ -1240,7 +1233,14 @@ function App({
       "sessions-updated",
       (event) => {
         if (alive && event.payload?.items) {
-          setChats((prev) => hydrateSessionDrafts(mergeRemoteSessions(prev, event.payload.items)));
+          setChats((prev) =>
+            hydrateSessionDrafts(
+              mergeRemoteSessions(prev, event.payload.items, {
+                reconcileAgent: event.payload.agent,
+                keepId: selectedId.current,
+              }),
+            ),
+          );
         }
       },
     );
@@ -1832,38 +1832,20 @@ function App({
       ...positionMenuFromPoint(clientX, clientY, 160, menuHeight),
     });
   }
-  function addToWorkspace(target: Project) {
-    if (isNoProject(target)) return;
-    const norm = normalizeProjectPath(target.path);
-    if (!norm) return;
-    setHiddenProjects((prev) => prev.filter((k) => k !== norm));
-    setWorkspacePaths((prev) => {
-      if (prev.some((x) => normalizeProjectPath(x) === norm)) return prev;
-      const next = [...prev, target.path];
-      openedFoldersRef.current = next;
-      saveWorkspace({
-        folders: next,
-        activeProject: projectKey(project),
-      });
-      return next;
-    });
-    setProjectMenu(null);
-  }
   function removeProject(target: Project) {
     if (isNoProject(target)) return;
     const key = projectKey(target);
+    setHiddenProjects((prev) => (prev.includes(key) ? prev : [...prev, key]));
     setPinnedProjects((prev) => prev.filter((k) => k !== key));
     setFoldedPaths((prev) => prev.filter((k) => k !== key));
-    const nextFolders = openedFoldersRef.current.filter(
+    openedFoldersRef.current = openedFoldersRef.current.filter(
       (x) => normalizeProjectPath(x) !== key,
     );
-    openedFoldersRef.current = nextFolders;
-    setWorkspacePaths(nextFolders);
     const nextFallbackProject =
-      visible.find((p) => projectKey(p) !== key) ??
+      visibleProjects.find((p) => projectKey(p) !== key) ??
       (noProject ? { ...noProject, isNoProject: true } : undefined);
     saveWorkspace({
-      folders: nextFolders,
+      folders: openedFoldersRef.current,
       activeProject: nextFallbackProject ? projectKey(nextFallbackProject) : undefined,
     });
     if (projectKey(project) === key && nextFallbackProject) {
@@ -1974,7 +1956,7 @@ function App({
     );
   }
   function openNewChat() {
-    openDraft(project);
+    openDraft(noProj && noProject ? { ...noProject, isNoProject: true } : project);
   }
   function updateSettings(next: Settings) {
     setSettings(next);
@@ -2040,7 +2022,9 @@ function App({
   function choose(a: Agent, targetSource?: SessionSource) {
     const resolved = targetSource ?? defaultSourceForAgent(a);
     if (a !== agent || resolved !== currentSource) {
-      openDraft(project, a, resolved);
+      const draftTarget =
+        noProj && noProject ? { ...noProject, isNoProject: true } : project;
+      openDraft(draftTarget, a, resolved);
     }
     setMenu("");
   }
@@ -2052,11 +2036,9 @@ function App({
     const norm = normalizeProjectPath(p.path);
     setHiddenProjects((prev) => prev.filter((k) => k !== norm));
     if (!openedFoldersRef.current.some((x) => normalizeProjectPath(x) === norm)) {
-      const next = [...openedFoldersRef.current, p.path];
-      openedFoldersRef.current = next;
-      setWorkspacePaths(next);
+      openedFoldersRef.current = [...openedFoldersRef.current, p.path];
       saveWorkspace({
-        folders: next,
+        folders: openedFoldersRef.current,
         activeProject: norm,
       });
     }
@@ -2750,7 +2732,7 @@ function App({
               );
             })()}
             {listPrefs.group === "project" ? (
-              visible.length || standaloneChats.length || otherProjects.length ? (
+              visible.length || standaloneChats.length ? (
                 <>
                   {visible.length > 0 && (() => {
                     const isCollapsed = collapsedSections.includes("projects");
@@ -2976,145 +2958,6 @@ function App({
                       </section>
                     );
                   })()}
-                  {otherProjects.length > 0 && (() => {
-                    const isCollapsed =
-                      collapsedSections.includes("otherProjects");
-                    return (
-                      <section
-                        className={
-                          isCollapsed
-                            ? "rootSection otherProjectsSection folded"
-                            : "rootSection otherProjectsSection"
-                        }
-                      >
-                        <div className="navSectionHead">
-                          <button
-                            type="button"
-                            className="navSectionToggle"
-                            aria-expanded={!isCollapsed}
-                            onClick={() => toggleSection("otherProjects")}
-                          >
-                            <span>{strings.main.otherProjectsLabel}</span>
-                            <span
-                              className="navSectionChevron"
-                              aria-hidden="true"
-                            >
-                              <Icon name="down" />
-                            </span>
-                          </button>
-                          {visible.length === 0 &&
-                            standaloneChats.length === 0 &&
-                            renderListTools()}
-                        </div>
-                        <div
-                          className="folderBody"
-                          aria-hidden={isCollapsed}
-                          {...(isCollapsed ? { inert: true } : {})}
-                        >
-                          <div className="folderBodyInner">
-                            {otherProjects.map((p) => {
-                              const pKey = projectKey(p);
-                              const pName = projectName(
-                                p,
-                                strings.main.noProject,
-                              );
-                              const isFolded = foldedPaths.includes(pKey);
-                              const isProjMenuOpen =
-                                projectMenu?.project.id === p.id;
-                              const projectChats = projectHistory.filter(
-                                (c) => c.project.id === p.id,
-                              );
-                              const hasUnread = hasUnreadChats(
-                                projectChats,
-                                readState,
-                                active,
-                              );
-                              return (
-                                <section
-                                  key={p.id}
-                                  className={
-                                    isFolded
-                                      ? "folderGroup folded"
-                                      : "folderGroup"
-                                  }
-                                >
-                                  <div
-                                    className={
-                                      isProjMenuOpen
-                                        ? "folderRow menuOpen"
-                                        : "folderRow"
-                                    }
-                                    onContextMenu={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      openProjectContextMenu(
-                                        normalizeProject(p),
-                                        e.clientX,
-                                        e.clientY,
-                                      );
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      className="folder"
-                                      title={p.path}
-                                      aria-expanded={!isFolded}
-                                      onClick={() =>
-                                        setFoldedPaths((f) =>
-                                          f.includes(pKey)
-                                            ? f.filter((x) => x !== pKey)
-                                            : [...f, pKey],
-                                        )
-                                      }
-                                    >
-                                      <Icon name="folder" />
-                                      <span className="clip">{pName}</span>
-                                    </button>
-                                    <div className="folderEnd">
-                                      {hasUnread && (
-                                        <UnreadDot
-                                          title={strings.main.hasUnread}
-                                        />
-                                      )}
-                                      <div className="folderActions">
-                                        <button
-                                          type="button"
-                                          className="folderAddBtn"
-                                          title={
-                                            strings.main.addProjectToWorkspace
-                                          }
-                                          aria-label={
-                                            strings.main.addProjectToWorkspace
-                                          }
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            addToWorkspace(normalizeProject(p));
-                                          }}
-                                        >
-                                          <Icon name="folderPlus" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <div
-                                    className="folderBody"
-                                    aria-hidden={isFolded}
-                                    {...(isFolded ? { inert: true } : {})}
-                                  >
-                                    <div className="folderBodyInner">
-                                      {projectChats.map((c) =>
-                                        renderThreadRow(c, false),
-                                      )}
-                                    </div>
-                                  </div>
-                                </section>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </section>
-                    );
-                  })()}
                 </>
               ) : (
                 <>
@@ -3254,9 +3097,8 @@ function App({
             (() => {
               const target = projectMenu.project;
               const pKey = projectKey(target);
-              const inWorkspace = workspaceKeySet.has(pKey);
               const pinned = isProjectPinned(pinnedProjects, pKey);
-              const canRemove = !isNoProject(target) && inWorkspace;
+              const canRemove = !isNoProject(target);
               return (
                 <div
                   className="menu threadMenu projectMenu"
@@ -3264,34 +3106,23 @@ function App({
                   role="menu"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {!inWorkspace && !isNoProject(target) ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => addToWorkspace(target)}
-                    >
-                      <Icon name="folderPlus" />
-                      <span>{strings.main.addProjectToWorkspace}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setPinnedProjects((prev) =>
-                          togglePinnedKey(prev, pKey),
-                        );
-                        setProjectMenu(null);
-                      }}
-                    >
-                      <Icon name="pin" />
-                      <span>
-                        {pinned
-                          ? strings.main.unpinProject
-                          : strings.main.pinProject}
-                      </span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPinnedProjects((prev) =>
+                        togglePinnedKey(prev, pKey),
+                      );
+                      setProjectMenu(null);
+                    }}
+                  >
+                    <Icon name="pin" />
+                    <span>
+                      {pinned
+                        ? strings.main.unpinProject
+                        : strings.main.pinProject}
+                    </span>
+                  </button>
                   {canRemove && (
                     <button
                       type="button"

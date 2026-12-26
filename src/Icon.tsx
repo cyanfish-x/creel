@@ -11,7 +11,6 @@ export const ICON_PATHS: Record<string, string> = {
   panel: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   folder: "M2 7V5q0-1 2-1h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z",
-  folderPlus: "M2 7V5q0-1 2-1h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM12 11v6M9 14h6",
   archive: "M3 5h18v4H3zM5 9v10q0 1 1 1h12q1 0 1-1V9M10 13h4",
   down: "M6 9l6 6 6-6",
   right: "M9 6l6 6-6 6",

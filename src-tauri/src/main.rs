@@ -40,19 +40,92 @@ fn ensure_no_project_dir(store: &Store, project: usize, path: &std::path::Path) 
     Ok(())
 }
 
-fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut [Value]) {
-    for item in items.iter_mut() {
-        if let Some(raw_cwd) = item["cwd"].as_str() {
-            let project_id = intern_folder(store, PathBuf::from(raw_cwd));
-            item["project"] = json!(project_id);
-            if store.no_project_id == Some(project_id) {
-                item["isNoProject"] = json!(true);
-            }
+fn is_yyyy_mm_dd(segment: &str) -> bool {
+    let b = segment.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[0..4].iter().all(u8::is_ascii_digit)
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[8..10].iter().all(u8::is_ascii_digit)
+}
+
+/// 识别 Codex Desktop 自动生成的无项目沙箱目录，如 `<Documents>/Codex/2026-12-25/new-chat`。
+fn is_codex_desktop_standalone_path(path: &std::path::Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+    if parts.len() < 4 {
+        return false;
+    }
+    let n = parts.len();
+    parts[n - 4] == "documents" && parts[n - 3] == "codex" && is_yyyy_mm_dd(&parts[n - 2])
+}
+
+fn is_temp_sandbox_path(path: &std::path::Path, temp_dir: &std::path::Path) -> bool {
+    let norm = normalize_path(path);
+    let temp_norm = normalize_path(temp_dir);
+    if !temp_norm.is_empty() {
+        let sep = if cfg!(windows) { '\\' } else { '/' };
+        if norm == temp_norm
+            || norm
+                .strip_prefix(&temp_norm)
+                .is_some_and(|rest| rest.starts_with(sep))
+        {
+            return true;
         }
     }
+    let slash = norm.replace('\\', "/");
+    (slash.contains("/.gemini/antigravity/brain/")
+        || slash.contains("/.gemini/antigravity-cli/brain/"))
+        && (slash.contains("/scratch/") || slash.ends_with("/scratch"))
+}
+
+fn is_deleted_temp_cwd(path: &std::path::Path, temp_dir: &std::path::Path) -> bool {
+    is_temp_sandbox_path(path, temp_dir) && !path.is_dir()
+}
+
+fn hydrate_summaries_with_temp(
+    store: &mut Store,
+    agent: &str,
+    items: &mut Vec<Value>,
+    temp_dir: &std::path::Path,
+) {
+    let no_project_norm = store
+        .no_project_id
+        .and_then(|id| store.folders.get(id))
+        .map(|p| normalize_path(p));
+    items.retain_mut(|item| {
+        let Some(raw_cwd) = item["cwd"].as_str() else {
+            return true;
+        };
+        let path = PathBuf::from(raw_cwd);
+        let is_creel_no_proj = no_project_norm
+            .as_deref()
+            .is_some_and(|np| normalize_path(&path) == np);
+        let is_standalone = is_creel_no_proj || is_codex_desktop_standalone_path(&path);
+        if !is_standalone && is_deleted_temp_cwd(&path, temp_dir) {
+            return false;
+        }
+        let project_id = intern_folder(store, path);
+        item["project"] = json!(project_id);
+        if is_standalone {
+            item["isNoProject"] = json!(true);
+        }
+        true
+    });
     if agent == "agy" {
         record_agy_sources(store, items);
     }
+}
+
+fn hydrate_summaries(store: &mut Store, agent: &str, items: &mut Vec<Value>) {
+    let temp_dir = std::env::temp_dir();
+    hydrate_summaries_with_temp(store, agent, items, &temp_dir);
 }
 
 fn record_agy_sources(store: &mut Store, items: &[Value]) {
@@ -426,16 +499,15 @@ async fn search_sessions(
         let text_map = history_cache.agy_text_map();
         agent::search_agy_cache(&agy_summaries, &text_map, trimmed)
     };
-    let (codex_res, agy_hits) = tokio::join!(codex_fut, agy_fut);
+    let (codex_res, mut agy_hits) = tokio::join!(codex_fut, agy_fut);
+    {
+        let mut store = state.lock().unwrap();
+        hydrate_summaries(&mut store, "agy", &mut agy_hits);
+    }
     let mut results = agy_hits;
     if let Ok(mut codex_hits) = codex_res {
         let mut store = state.lock().unwrap();
-        for item in &mut codex_hits {
-            if let Some(raw_cwd) = item["cwd"].as_str() {
-                let pid = intern_folder(&mut store, PathBuf::from(raw_cwd));
-                item["project"] = json!(pid);
-            }
-        }
+        hydrate_summaries(&mut store, "codex", &mut codex_hits);
         results.extend(codex_hits);
     }
     results.sort_by(|a, b| {
@@ -1198,4 +1270,84 @@ fn main() {
                 app_handle.state::<terminal::TerminalManager>().close_all();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_codex_desktop_standalone_and_filters_deleted_temp_cwds() {
+        assert!(is_codex_desktop_standalone_path(std::path::Path::new(
+            r"C:\Users\Spring\Documents\Codex\2026-12-25\new-chat"
+        )));
+        assert!(is_codex_desktop_standalone_path(std::path::Path::new(
+            r"C:\Users\Spring\Documents\Codex\2026-12-24\new-chat-2"
+        )));
+        assert!(is_codex_desktop_standalone_path(std::path::Path::new(
+            r"D:\OneDrive\Documents\Codex\2026-12-24\c-users-spring-downloads-006a3268-cr3"
+        )));
+        assert!(!is_codex_desktop_standalone_path(std::path::Path::new(
+            r"D:\dev_work\creel"
+        )));
+        assert!(!is_codex_desktop_standalone_path(std::path::Path::new(
+            r"C:\Users\Spring\Documents\Codex\not-a-date\new-chat"
+        )));
+
+        let temp_root = std::env::temp_dir().join(format!("creel-hydrate-test-{}", std::process::id()));
+        let live_temp = temp_root.join("live-dir");
+        let dead_temp = temp_root.join("dead-probe-dir");
+        std::fs::create_dir_all(&live_temp).unwrap();
+        let _ = std::fs::remove_dir_all(&dead_temp);
+
+        let mut store = Store::default();
+        let creel_no_proj = temp_root.join("creel-no-project");
+        let no_proj_id = intern_folder(&mut store, creel_no_proj.clone());
+        store.no_project_id = Some(no_proj_id);
+
+        let mut items = vec![
+            json!({
+                "agent": "codex",
+                "nativeId": "t-standalone",
+                "cwd": r"C:\Users\Spring\Documents\Codex\2026-12-25\new-chat",
+                "title": "hello"
+            }),
+            json!({
+                "agent": "codex",
+                "nativeId": "t-dead-temp",
+                "cwd": dead_temp.display().to_string(),
+                "title": "deleted probe"
+            }),
+            json!({
+                "agent": "codex",
+                "nativeId": "t-live-temp",
+                "cwd": live_temp.display().to_string(),
+                "title": "live probe"
+            }),
+            json!({
+                "agent": "agy",
+                "nativeId": "a-dead-scratch",
+                "cwd": r"C:\Users\Spring\.gemini\antigravity\brain\00000000-0000-0000-0000-000000000000\scratch\probe",
+                "title": "scratch"
+            }),
+            json!({
+                "agent": "codex",
+                "nativeId": "t-creel-noproj",
+                "cwd": creel_no_proj.display().to_string(),
+                "title": "creel standalone"
+            }),
+        ];
+
+        hydrate_summaries_with_temp(&mut store, "codex", &mut items, &temp_root);
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|v| v["nativeId"].as_str())
+            .collect();
+        assert_eq!(ids, vec!["t-standalone", "t-live-temp", "t-creel-noproj"]);
+        assert_eq!(items[0]["isNoProject"], json!(true));
+        assert!(items[1].get("isNoProject").is_none());
+        assert_eq!(items[2]["isNoProject"], json!(true));
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
 }

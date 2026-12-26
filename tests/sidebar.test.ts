@@ -22,7 +22,6 @@ import {
   matchesSourceFilter,
   orderPinnedProjects,
   orderProjects,
-  partitionProjectsByWorkspace,
   shortTime,
   toggleArchivedChat,
   togglePinnedChat,
@@ -326,17 +325,4 @@ test("四源筛选、单条归档过滤、活跃态判定与工作区目录拆�
     ).map((c) => c.id),
   ).toEqual(["a-cli"]);
   expect(hasActiveFilters({ ...defaultListPrefs(), archived: true })).toBe(true);
-
-  const projects = [
-    { key: "d:\\creel" },
-    { key: "d:\\old-temp" },
-    { key: "d:\\tellux" },
-  ];
-  const split = partitionProjectsByWorkspace(
-    projects,
-    new Set(["d:\\creel", "d:\\tellux"]),
-    (p) => p.key,
-  );
-  expect(split.workspace.map((p) => p.key)).toEqual(["d:\\creel", "d:\\tellux"]);
-  expect(split.other.map((p) => p.key)).toEqual(["d:\\old-temp"]);
 });

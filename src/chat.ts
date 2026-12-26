@@ -211,9 +211,11 @@ export type Event = {
 };
 
 export function newChatDraft(chats: Chat[], project: Project) {
-  return chats.find(
-    (c) => c.project.id === project.id && !c.turns.length && !c.nativeId,
-  );
+  return chats.find((c) => {
+    if (c.turns.length || c.nativeId) return false;
+    if (project.isNoProject) return Boolean(c.project.isNoProject);
+    return c.project.id === project.id;
+  });
 }
 
 export function chatTitle(c: Chat, strings: Strings = en) {
@@ -236,12 +238,39 @@ export function chatHistory(chats: Chat[], search: string, strings: Strings = en
 export function mergeRemoteSessions(
   chats: Chat[],
   summaries: SessionSummary[],
+  options?: { reconcileAgent?: Agent; keepId?: string },
 ): Chat[] {
+  const reconcileAgent = options?.reconcileAgent;
+  const keepId = options?.keepId;
+  const incomingIds = reconcileAgent
+    ? new Set(
+        summaries
+          .filter((s) => s.agent === reconcileAgent)
+          .map((s) => s.nativeId),
+      )
+    : undefined;
+  let pruned = false;
+  const working = incomingIds
+    ? chats.filter((c) => {
+        if (
+          c.agent === reconcileAgent &&
+          c.nativeId &&
+          !c.status &&
+          c.id !== keepId &&
+          !incomingIds.has(c.nativeId)
+        ) {
+          pruned = true;
+          return false;
+        }
+        return true;
+      })
+    : chats;
+
   const byKey = new Map<string, number>();
-  chats.forEach((c, i) => {
+  working.forEach((c, i) => {
     if (c.nativeId) byKey.set(`${c.agent}:${c.nativeId}`, i);
   });
-  const byProject = new Map(chats.map((c) => [c.project.id, c.project]));
+  const byProject = new Map(working.map((c) => [c.project.id, c.project]));
   const added: Chat[] = [];
   let updated: Chat[] | undefined;
   const seenAdded = new Set<string>();
@@ -255,23 +284,30 @@ export function mergeRemoteSessions(
     );
     const existingIdx = byKey.get(key);
     if (existingIdx != null) {
-      const cur = (updated ?? chats)[existingIdx];
+      const cur = (updated ?? working)[existingIdx];
       const nextUpdatedAt = Math.max(cur.updatedAt ?? 0, s.updatedAt);
       const nextTitle =
         s.title && s.updatedAt >= (cur.updatedAt ?? 0) ? s.title : cur.title;
       const nextSource = cur.source ?? source;
       const nextModel = cur.historyModel ?? s.model;
       const nextEffort = cur.historyEffort ?? s.effort;
+      const nextIsNoProject = Boolean(cur.project.isNoProject || s.isNoProject);
+      const projectChanged =
+        nextIsNoProject !== Boolean(cur.project.isNoProject);
       if (
         nextUpdatedAt !== cur.updatedAt ||
         nextTitle !== cur.title ||
         nextSource !== cur.source ||
         nextModel !== cur.historyModel ||
-        nextEffort !== cur.historyEffort
+        nextEffort !== cur.historyEffort ||
+        projectChanged
       ) {
-        updated ??= [...chats];
+        updated ??= [...working];
         updated[existingIdx] = {
           ...cur,
+          ...(projectChanged
+            ? { project: { ...cur.project, isNoProject: nextIsNoProject } }
+            : {}),
           updatedAt: nextUpdatedAt,
           title: nextTitle,
           source: nextSource,
@@ -311,7 +347,7 @@ export function mergeRemoteSessions(
       loaded: false,
     });
   }
-  const base = updated ?? chats;
+  const base = updated ?? (pruned ? working : chats);
   return added.length ? [...base, ...added] : base;
 }
 

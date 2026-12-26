@@ -757,8 +757,6 @@ export const zhCN: Strings = {
     activeSectionLabel: "进行中",
     pinnedLabel: "置顶",
     projectsSectionLabel: "项目",
-    otherProjectsLabel: "其他目录历史",
-    addProjectToWorkspace: "加入工作区",
     chatsSectionLabel: "对话",
     newStandaloneChat: "新建独立对话",
     newChatInProject: (name: string) => `在「${name}」中新建对话`,

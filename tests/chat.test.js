@@ -436,3 +436,80 @@ test("mergeRemoteSessions 归一化四源并透传历史模型与档位", () => 
     ["a-cli", "agy_cli", undefined, undefined],
   ]);
 });
+
+test("mergeRemoteSessions 差集同步移除官方已丢弃的非活跃会话，保留活跃与当前会话", () => {
+  const initial = [
+    {
+      id: "native:codex:keep",
+      agent: "codex",
+      nativeId: "keep",
+      project: { id: 1, path: "D:\\creel" },
+      turns: [],
+      draft: "",
+      status: "",
+      updatedAt: 3000,
+    },
+    {
+      id: "native:codex:dropped",
+      agent: "codex",
+      nativeId: "dropped",
+      project: { id: 1, path: "D:\\creel" },
+      turns: [],
+      draft: "",
+      status: "",
+      updatedAt: 2000,
+    },
+    {
+      id: "native:codex:busy",
+      agent: "codex",
+      nativeId: "busy",
+      project: { id: 1, path: "D:\\creel" },
+      turns: [],
+      draft: "",
+      status: "running",
+      updatedAt: 1500,
+    },
+    {
+      id: "native:codex:viewing",
+      agent: "codex",
+      nativeId: "viewing",
+      project: { id: 1, path: "D:\\creel" },
+      turns: [],
+      draft: "",
+      status: "",
+      updatedAt: 1200,
+    },
+    {
+      id: "native:agy:other",
+      agent: "agy",
+      nativeId: "other",
+      project: { id: 1, path: "D:\\creel" },
+      turns: [],
+      draft: "",
+      status: "",
+      updatedAt: 1000,
+    },
+  ];
+
+  const synced = mergeRemoteSessions(
+    initial,
+    [
+      {
+        agent: "codex",
+        nativeId: "keep",
+        project: 1,
+        cwd: "D:\\creel",
+        title: "still here",
+        updatedAt: 3000,
+      },
+    ],
+    { reconcileAgent: "codex", keepId: "native:codex:viewing" },
+  );
+
+  expect(synced.map((c) => c.id)).toEqual([
+    "native:codex:keep",
+    "native:codex:busy",
+    "native:codex:viewing",
+    "native:agy:other",
+  ]);
+});

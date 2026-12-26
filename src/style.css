@@ -1230,16 +1230,6 @@ nav > small {
 .activeSection .navSectionToggle > span:first-child {
   color: var(--accent);
 }
-.otherProjectsSection {
-  margin-top: 4px;
-}
-.otherProjectsSection .folderRow .folder {
-  color: var(--muted);
-  font-weight: 500;
-}
-.otherProjectsSection .folderRow:hover .folder {
-  color: var(--ink);
-}
 .sourcePill {
   display: inline-flex;
   align-items: center;

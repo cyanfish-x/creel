@@ -206,20 +206,6 @@ export function filterAndSortChats(
   });
 }
 
-export function partitionProjectsByWorkspace<P>(
-  projects: P[],
-  workspaceKeys: ReadonlySet<string>,
-  getKey: (p: P) => string,
-): { workspace: P[]; other: P[] } {
-  const workspace: P[] = [];
-  const other: P[] = [];
-  for (const p of projects) {
-    if (workspaceKeys.has(getKey(p))) workspace.push(p);
-    else other.push(p);
-  }
-  return { workspace, other };
-}
-
 export function orderProjects<P extends { id: number }>(
   projects: P[],
   orderedChats: Chat[],

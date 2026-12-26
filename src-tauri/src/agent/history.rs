@@ -961,7 +961,7 @@ pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<V
     let mut child = spawn(name, cwd, None, false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    const CODEX_LIST_MAX_PAGES: usize = 4;
+    const CODEX_LIST_MAX_PAGES: usize = 10;
     let query = async {
         request_with_updates(&mut input, &mut lines, initialize(false), |_| {}).await?;
         write(&mut input, json!({"method":"initialized"})).await?;
