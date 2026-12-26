@@ -583,7 +583,9 @@ describe("SettingsDialog CLI section", () => {
         onStartCliUpdate={() => {}}
       />,
     );
+    expect(upToDateHtml).toContain("cli-up-to-date");
     expect(upToDateHtml).toContain(en.cli.upToDate);
+    expect(upToDateHtml).not.toContain(`>${en.cli.update}<`);
     expect(upToDateHtml).not.toContain('class="update-dot"');
   });
 });

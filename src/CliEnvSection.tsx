@@ -513,7 +513,9 @@ export function CliEnvSection({
                     >
                       {strings.cli.recheck}
                     </button>
-                    {canUpdate && onStartCliUpdate && (
+                    {canUpdate &&
+                      (!isUpToDate || updateState?.phase === "failed") &&
+                      onStartCliUpdate && (
                       <button
                         type="button"
                         className={
@@ -605,7 +607,10 @@ export function CliEnvSection({
                     >
                       {strings.cli.changePath}
                     </button>
-                    {canUpdate && !isLoginUnsupported && onStartCliUpdate && (
+                    {canUpdate &&
+                      !isLoginUnsupported &&
+                      (!isUpToDate || updateState?.phase === "failed") &&
+                      onStartCliUpdate && (
                       <button
                         type="button"
                         className={
