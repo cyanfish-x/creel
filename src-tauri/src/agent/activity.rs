@@ -2,6 +2,39 @@ use super::diff;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+pub(super) fn extend_unique_memory_entries(target: &mut Vec<Value>, incoming: Vec<Value>) {
+    for entry in incoming {
+        if !target.iter().any(|existing| {
+            existing["location"] == entry["location"] && existing["note"] == entry["note"]
+        }) {
+            target.push(entry);
+        }
+    }
+}
+
+pub(super) fn memory_entries(item: &Value) -> Vec<Value> {
+    let mut entries = Vec::new();
+    let parsed = item["memoryCitation"]["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry["path"].as_str()?.trim();
+            if path.is_empty() {
+                return None;
+            }
+            let start = entry["lineStart"].as_u64()?;
+            let end = entry["lineEnd"].as_u64()?;
+            Some(json!({
+                "location": format!("{path}:{start}-{end}"),
+                "note": entry["note"].as_str().unwrap_or_default()
+            }))
+        })
+        .collect();
+    extend_unique_memory_entries(&mut entries, parsed);
+    entries
+}
+
 /// 折叠空白并按 Unicode 字符数截断为单行摘要。
 pub(super) fn truncate_single_line(raw: &str, max_chars: usize) -> String {
     let single = raw.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -204,7 +237,12 @@ fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
     let (id_val, label, detail, out_status) = match kind {
         "agentMessage" if start => return Some(json!({"boundary": true})),
         "agentMessage" => {
-            return Some(json!({"messageId": item["id"], "snapshot": item["text"].as_str()?}))
+            let mut snapshot = json!({"messageId": item["id"], "snapshot": item["text"].as_str()?});
+            let entries = memory_entries(item);
+            if !entries.is_empty() {
+                snapshot["memoryReferences"] = json!(entries);
+            }
+            return Some(snapshot);
         }
         "reasoning" => {
             let id = item["id"].as_str().filter(|s| !s.is_empty());

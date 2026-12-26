@@ -3688,6 +3688,7 @@ function App({
                 ))}
                 <div className="answerBlock">
                   <Reply
+                    agent={agent}
                     turn={t}
                     status={i === turns.length - 1 ? status : ""}
                     onApprove={respondPermission}
@@ -3701,6 +3702,8 @@ function App({
           </div>
         </article>
         <TurnIndicator
+          agent={agent}
+          live={!!status}
           turns={turns}
           scrollRef={stream}
           activeKey={active}

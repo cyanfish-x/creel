@@ -12,6 +12,7 @@ import {
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import remend from "remend";
+import { displayMessages } from "./codexMessages";
 import {
   running,
   type Activity,
@@ -389,6 +390,7 @@ function resolveActivityFiles(
 
 function activityIcon(kind?: string): string {
   if (kind === "reasoning") return "think";
+  if (kind === "browserComplete") return "browser";
   if (kind && FILE_OP_KINDS.has(kind)) return "file";
   if (kind === "search" || kind === "webSearch") return "search";
   if (kind === "subAgent" || kind === "collabAgentToolCall") return "subagent";
@@ -528,6 +530,19 @@ const Operation = memo(function Operation({
 }) {
   const s = useStrings();
   const files = resolveActivityFiles(item, projectPath);
+  if (item.kind === "browserComplete") {
+    return (
+      <div className="browserComplete">
+        <Icon name="browser" />
+        <span>{s.reply.browserEnded}</span>
+        {item.label && (
+          <span className="clip" title={item.label}>
+            {item.label}
+          </span>
+        )}
+      </div>
+    );
+  }
   if (files.length > 0) {
     return (
       <FileOperation
@@ -714,7 +729,11 @@ function timeline(blocks: (string | Activity)[]) {
       if (b) groups.push(b);
       continue;
     }
-    if (b.kind === "approval" || b.kind === "reasoning") {
+    if (
+      b.kind === "approval" ||
+      b.kind === "reasoning" ||
+      b.kind === "browserComplete"
+    ) {
       groups.push([b]);
       continue;
     }
@@ -888,8 +907,9 @@ function renderGroups(
   });
 }
 
-export function partitionReplyBlocks(turn: Turn) {
-  const rawBlocks = (turn.blocks ?? [turn.reply]).filter(
+export function partitionReplyBlocks(turn: Turn, agent?: string, live = false) {
+  const { blocks, references } = displayMessages(turn, agent, live);
+  const rawBlocks = blocks.filter(
     (b) => !isEmptyReasoning(b),
   );
   let lastVisibleProcessIdx = -1;
@@ -920,6 +940,7 @@ export function partitionReplyBlocks(turn: Turn) {
     .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
     .join("\n\n");
   return {
+    references,
     hasProcessFold,
     processBlocks,
     outerApprovals,
@@ -928,7 +949,33 @@ export function partitionReplyBlocks(turn: Turn) {
   };
 }
 
+const MemoryReferences = memo(function MemoryReferences({
+  references,
+}: {
+  references: NonNullable<Turn["memoryReferences"]>;
+}) {
+  const s = useStrings();
+  return (
+    <details className="turnProcess memoryReferences">
+      <summary>
+        <Icon name="history" />
+        {s.reply.memoryCount(references.length)}
+        <Icon name="right" />
+      </summary>
+      <div className="turnProcessBody">
+        {references.map(({ location, note }, i) => (
+          <div key={`${location}-${i}`}>
+            <strong>{location}</strong>
+            {note && <div>{note}</div>}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+});
+
 export const Reply = memo(function Reply({
+  agent,
   turn,
   status = "",
   onApprove,
@@ -936,6 +983,7 @@ export const Reply = memo(function Reply({
   onOpenFile,
   onOpenDiff,
 }: {
+  agent?: string;
   turn: Turn;
   status?: string;
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
@@ -955,12 +1003,13 @@ export const Reply = memo(function Reply({
   }, [isLive]);
 
   const {
+    references,
     hasProcessFold,
     processBlocks,
     outerApprovals,
     tailBlocks,
     copyText,
-  } = partitionReplyBlocks(turn);
+  } = partitionReplyBlocks(turn, agent, isLive);
   const processGroups = hasProcessFold ? timeline(processBlocks) : [];
   const tailGroups = timeline(tailBlocks);
 
@@ -1032,6 +1081,7 @@ export const Reply = memo(function Reply({
           onOpenFile,
           onOpenDiff,
         )}
+        {references.length > 0 && <MemoryReferences references={references} />}
       </div>
       {!hasProcessFold && turn.started != null && (
         <small className={"progress " + (isLive ? "live" : "")}>

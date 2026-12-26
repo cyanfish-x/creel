@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageActions, formatReplyTime } from "../src/MessageActions";
 import { Reply, partitionReplyBlocks, pieces } from "../src/Reply";
+import { turnSummaryText } from "../src/TurnIndicator";
 import { DiffTab } from "../src/DiffTab";
 import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
@@ -11,6 +12,101 @@ import { I18nProvider } from "../src/i18n";
 import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
 import { receive, type Chat, type Event } from "../src/chat";
+
+test("Codex 浏览器指令按消息识别，流式、历史、摘要与复制一致", () => {
+  const marker = '::browser-complete{title="Found preview"}';
+  for (let i = 1; i < marker.length; i++) {
+    const turn = stream([{ delta: marker.slice(0, i) }]);
+    expect(partitionReplyBlocks(turn, "codex", true).copyText).toBe("");
+    expect(partitionReplyBlocks(turn, "codex").copyText).toBe(marker.slice(0, i));
+  }
+  const escaped = '::browser-complete{title="a\\"}b"}';
+  for (let i = 1; i < escaped.length; i++) {
+    const turn = stream([{ delta: escaped.slice(0, i) }]);
+    expect(partitionReplyBlocks(turn, "codex", true).copyText).toBe("");
+  }
+  expect(
+    renderToStaticMarkup(<Reply agent="codex" turn={stream([{ delta: escaped }])} />),
+  ).toContain("a&quot;}b");
+
+  const emptyTitle = '::browser-complete{title=""}';
+  const emptyTitleHtml = renderToStaticMarkup(
+    <Reply agent="codex" turn={stream([{ delta: emptyTitle }])} />,
+  );
+  expect(emptyTitleHtml).toContain("browserComplete");
+  expect(emptyTitleHtml).not.toContain("::browser-complete");
+
+  const dupTurn = stream([{ delta: marker }, { boundary: true }, { delta: marker }]);
+  const dupHtml = renderToStaticMarkup(<Reply agent="codex" turn={dupTurn} />);
+  expect(dupHtml).not.toContain('class="group"');
+  expect(dupHtml).not.toContain("M3 4h18v16H3z");
+
+  const turn = stream([{ delta: marker }, { boundary: true }, { delta: "正文" }]);
+  expect(partitionReplyBlocks(turn, "codex").copyText).toBe("正文");
+  expect(turnSummaryText(turn, 180, "codex")).toBe("正文");
+  expect(partitionReplyBlocks(turn, "agy").copyText).toContain(marker);
+  const html = renderToStaticMarkup(<Reply agent="codex" turn={turn} />);
+  expect(html).toContain("Found preview");
+  expect(html).not.toContain("::browser-complete");
+});
+
+test("Codex 记忆引用合并去重，正文示例、空行与未知指令边界稳定", () => {
+  const footer = "<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-2|note=[demo]\n</citation_entries>\n<rollout_ids>\n</rollout_ids>\n</oai-mem-citation>";
+  const memoryReferences = [{ location: "MEMORY.md:1-2", note: "demo" }];
+  const turn = stream([{ snapshot: "正文", memoryReferences }]);
+  expect(partitionReplyBlocks(turn, "codex").references).toEqual(memoryReferences);
+  expect(renderToStaticMarkup(<Reply agent="codex" turn={turn} />)).toContain("memoryReferences");
+  for (const prefix of ["正文", "正文\n\n"]) {
+    for (let i = 1; i <= footer.length; i++) {
+      const partial = stream([{ delta: prefix + footer.slice(0, i) }]);
+      expect(partitionReplyBlocks(partial, "codex", true).copyText.trim()).toBe("正文");
+    }
+    const result = partitionReplyBlocks(stream([{ delta: prefix + footer }]), "codex");
+    expect(result.references).toEqual(memoryReferences);
+    expect(result.copyText).toBe("正文");
+  }
+
+  const withEmptyLineAndRollout =
+    "正文\n<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-2|note=[demo]\n\nNOTES.md:4-5|note=[extra]\n</citation_entries>\n<rollout_ids>\nrollout_1\n</rollout_ids>\n</oai-mem-citation>";
+  const parsedExtra = partitionReplyBlocks(
+    stream([{ delta: withEmptyLineAndRollout }]),
+    "codex",
+  );
+  expect(parsedExtra.copyText).toBe("正文");
+  expect(parsedExtra.references).toEqual([
+    { location: "MEMORY.md:1-2", note: "demo" },
+    { location: "NOTES.md:4-5", note: "extra" },
+  ]);
+
+  const mixed = stream([
+    { messageId: "m1", snapshot: "第一段", memoryReferences },
+    { boundary: true },
+    {
+      messageId: "m2",
+      delta:
+        "第二段\n<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-2|note=[demo]\nNOTES.md:3-4|note=[text]\n</citation_entries>\n<rollout_ids>\n</rollout_ids>\n</oai-mem-citation>",
+    },
+  ]);
+  const mixedResult = partitionReplyBlocks(mixed, "codex");
+  expect(mixedResult.copyText).toBe("第一段\n\n第二段");
+  expect(mixedResult.references).toEqual([
+    { location: "MEMORY.md:1-2", note: "demo" },
+    { location: "NOTES.md:3-4", note: "text" },
+  ]);
+
+  for (const liveText of [
+    "示例 `<oai-mem-citation>\n<citation_entries>",
+    "```ts\nconst x = a <o",
+  ]) {
+    expect(
+      partitionReplyBlocks(stream([{ delta: liveText }]), "codex", true).copyText,
+    ).toBe(liveText);
+  }
+
+  for (const text of ["~~~xml\n" + footer + "\n~~~", "`" + footer + "`", footer + "\n后文", "::unknown{}", "~~~\n" + footer]) {
+    expect(partitionReplyBlocks(stream([{ delta: text }]), "codex").copyText).toBe(text);
+  }
+});
 
 function stream(events: Event[]) {
   let chats: Chat[] = [

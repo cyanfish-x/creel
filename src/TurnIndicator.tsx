@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { Turn } from "./chat";
+import { displayMessages } from "./codexMessages";
 import { useI18n, type LocaleId } from "./i18n";
 import "./turnIndicator.css";
 
@@ -91,12 +92,12 @@ export function turnTitleText(turn: Turn, imageFallback: string): string {
   return "";
 }
 
-export function turnSummaryText(turn: Turn, maxLength = 180): string {
+export function turnSummaryText(turn: Turn, maxLength = 180, agent?: string, live = false): string {
   const reply = turn.reply?.trim();
-  if (reply) return stripMarkdownSummary(reply, maxLength);
-
-  if (turn.blocks?.length) {
-    const joined = turn.blocks
+  const { blocks, changed } = displayMessages(turn, agent, live);
+  if (reply && !changed) return stripMarkdownSummary(reply, maxLength);
+  if (blocks.length) {
+    const joined = blocks
       .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
       .join(" ");
     if (joined) return stripMarkdownSummary(joined, maxLength);
@@ -137,6 +138,8 @@ export function pickActiveTurnIndex(
 }
 
 export interface TurnIndicatorProps {
+  agent?: string;
+  live?: boolean;
   turns: Turn[];
   scrollRef: RefObject<HTMLElement | null>;
   activeKey: string;
@@ -144,6 +147,8 @@ export interface TurnIndicatorProps {
 }
 
 export function TurnIndicator({
+  agent,
+  live,
   turns,
   scrollRef,
   activeKey,
@@ -158,22 +163,39 @@ export function TurnIndicator({
   const dotRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const rafRef = useRef<number | null>(null);
 
-  const previews = useMemo(
-    () =>
-      turns.map((turn) => ({
+  const previewCacheRef = useRef(
+    new WeakMap<
+      Turn,
+      { key: string; preview: { title: string; summary: string; time: string } }
+    >(),
+  );
+  const previews = useMemo(() => {
+    const cache = previewCacheRef.current;
+    const baseKey = `${agent ?? ""}|${locale}|${strings.chat.imageChat}|${strings.turnIndicator.emptyQuestion}`;
+    return turns.map((turn, index) => {
+      const isLiveTurn = Boolean(live && index === turns.length - 1);
+      if (!isLiveTurn) {
+        const cached = cache.get(turn);
+        if (cached?.key === baseKey) return cached.preview;
+      }
+      const preview = {
         title:
           turnTitleText(turn, strings.chat.imageChat) ||
           strings.turnIndicator.emptyQuestion,
-        summary: turnSummaryText(turn),
+        summary: turnSummaryText(turn, 180, agent, isLiveTurn),
         time: formatTurnTime(turn.started, locale, turn.time),
-      })),
-    [
-      turns,
-      locale,
-      strings.chat.imageChat,
-      strings.turnIndicator.emptyQuestion,
-    ],
-  );
+      };
+      if (!isLiveTurn) cache.set(turn, { key: baseKey, preview });
+      return preview;
+    });
+  }, [
+    agent,
+    live,
+    turns,
+    locale,
+    strings.chat.imageChat,
+    strings.turnIndicator.emptyQuestion,
+  ]);
 
   const syncActiveFromScroll = useCallback(() => {
     const scroller = scrollRef.current;

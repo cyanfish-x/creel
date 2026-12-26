@@ -123,7 +123,10 @@ export type FollowUp = {
   pauseAfter?: boolean;
 };
 
+export type MemoryReference = { location: string; note: string };
+
 export type Turn = {
+  memoryReferences?: MemoryReference[];
   steerTurnId?: string;
   guidance?: string[];
   started?: number;
@@ -201,6 +204,7 @@ export type Event = {
   error?: string;
   messageId?: string;
   snapshot?: string;
+  memoryReferences?: MemoryReference[];
   delta?: string;
   notice?: string;
   activity?: Activity;
@@ -396,6 +400,25 @@ function mergeActivityFiles(
     if (item.deletions != null) existing.deletions = item.deletions;
     if (item.diff) existing.diff = item.diff;
     if (item.truncated) existing.truncated = true;
+  }
+  return out;
+}
+
+export function mergeMemoryReferences(
+  prev?: MemoryReference[],
+  incoming?: MemoryReference[],
+): MemoryReference[] | undefined {
+  if (!incoming?.length) return prev;
+  const out: MemoryReference[] = prev ? [...prev] : [];
+  for (const ref of incoming) {
+    if (
+      !out.some(
+        (existing) =>
+          existing.location === ref.location && existing.note === ref.note,
+      )
+    ) {
+      out.push(ref);
+    }
   }
   return out;
 }
@@ -679,8 +702,13 @@ export function receive(
       : (phase ?? chat.status);
   const interrupt = chat.queue?.[0]?.interrupt;
   const interrupted = interrupt && chat.status === "stopping" && !event.error;
+  const memoryReferences = mergeMemoryReferences(
+    t.memoryReferences,
+    event.memoryReferences,
+  );
   const updated: Turn = {
     ...t,
+    ...(memoryReferences && { memoryReferences }),
     ...(event.steerTurnId && { steerTurnId: event.steerTurnId }),
     ...(event.steered && { guidance: [...(t.guidance ?? []), event.steered] }),
     blocks,

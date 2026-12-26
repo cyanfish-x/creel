@@ -380,6 +380,7 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
         let mut raw_image_paths: Vec<String> = Vec::new();
         let mut blocks: Vec<Value> = Vec::new();
         let mut reply_parts: Vec<String> = Vec::new();
+        let mut references = Vec::new();
         for item in t["items"].as_array().into_iter().flatten() {
             match item["type"].as_str().unwrap_or_default() {
                 "userMessage" => {
@@ -393,6 +394,10 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                     raw_image_paths.extend(extract_codex_user_images(&item["content"]));
                 }
                 "agentMessage" => {
+                    super::activity::extend_unique_memory_entries(
+                        &mut references,
+                        super::activity::memory_entries(item),
+                    );
                     if let Some(text) = item["text"].as_str() {
                         if !text.is_empty() {
                             blocks.push(json!(text));
@@ -457,6 +462,9 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
             "started": started,
             "ended": ended,
         });
+        if !references.is_empty() {
+            turn_obj["memoryReferences"] = json!(references);
+        }
         if !raw_image_paths.is_empty() {
             turn_obj["rawImagePaths"] = json!(raw_image_paths);
         }

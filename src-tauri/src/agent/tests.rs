@@ -2,6 +2,31 @@ use super::{activity::subagent_stream_event, *};
 use std::{collections::HashMap, time::Duration};
 use tokio::io::{AsyncBufReadExt, BufReader};
 #[test]
+fn codex_memory_references_match_live_and_history() {
+    let item = json!({"type":"agentMessage","id":"a","text":"answer",
+        "memoryCitation":{"entries":[
+            {"path":"MEMORY.md","lineStart":3,"lineEnd":5,"note":"context"},
+            {"path":"MEMORY.md","lineStart":3,"lineEnd":5,"note":"context"},
+            {"path":"   ","lineStart":1,"lineEnd":2,"note":"blank path"},
+            {"path":"MISSING.md","lineStart":1,"note":"no end"}
+        ]}});
+    let second = json!({"type":"agentMessage","id":"b","text":"more",
+        "memoryCitation":{"entries":[
+            {"path":"MEMORY.md","lineStart":3,"lineEnd":5,"note":"context"},
+            {"path":"NOTES.md","lineStart":7,"lineEnd":9}
+        ]}});
+    let live = activity(&json!({"method":"item/completed","params":{"item":item}})).unwrap();
+    let history = history::parse_codex_thread(&json!({"thread":{"turns":[{"items":[item, second]}]}}));
+    assert_eq!(live["memoryReferences"], json!([{"location":"MEMORY.md:3-5","note":"context"}]));
+    assert_eq!(
+        history["turns"][0]["memoryReferences"],
+        json!([
+            {"location":"MEMORY.md:3-5","note":"context"},
+            {"location":"NOTES.md:7-9","note":""}
+        ])
+    );
+}
+#[test]
 fn replay_and_delta_types() {
     assert_eq!(
         delta(

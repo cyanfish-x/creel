@@ -736,6 +736,8 @@ export const zhCN: Strings = {
     groupRunning: (count: number) => `${count} 项进行中`,
     groupFailed: (count: number) => `${count} 项失败或拒绝`,
     copyReply: "复制回复",
+    browserEnded: "浏览器操作已结束",
+    memoryCount: (n: number) => `参考了 ${n} 条记忆`,
     copyMessage: "复制消息",
   },
   main: {

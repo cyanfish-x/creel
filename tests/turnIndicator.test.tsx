@@ -82,6 +82,27 @@ test("turnTitleText and turnSummaryText handle fallbacks", () => {
   expect(turnSummaryText(makeTurn({ reply: "", error: "失败了" }))).toBe("失败了");
   expect(turnSummaryText(makeTurn({ reply: "", notice: "已拒绝" }))).toBe("已拒绝");
   expect(turnSummaryText(makeTurn({ reply: "" }))).toBe("");
+  expect(
+    turnSummaryText(
+      makeTurn({
+        reply: '::browser-complete{title="Preview"}\n\n完成',
+        blocks: ['::browser-complete{title="Preview"}', "完成"],
+      }),
+      180,
+      "codex",
+    ),
+  ).toBe("完成");
+  expect(
+    turnSummaryText(
+      makeTurn({
+        reply: '正文\n<oai-mem-citation>\n<citation_entries>',
+        blocks: ['正文\n<oai-mem-citation>\n<citation_entries>'],
+      }),
+      180,
+      "codex",
+      true,
+    ),
+  ).toBe("正文");
 });
 
 test("formatTurnTime formats localized date-time and respects fallback", () => {

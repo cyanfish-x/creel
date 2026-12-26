@@ -533,3 +533,25 @@ test("只有本轮确认的引导进入记录，手动停止和错误暂停队�
   expect(failed.queuePaused).toBe(true);
   expect(failed.queue[0].interrupt).toBe(false);
 });
+
+test("多条消息的记忆引用在实时流中按内容去重合并，不被后续快照覆盖", () => {
+  let chats = [chat("a")];
+  chats = receive(chats, "a", 1, {
+    messageId: "m1",
+    snapshot: "first",
+    memoryReferences: [{ location: "A.md:1-2", note: "first" }],
+  });
+  chats = receive(chats, "a", 1, { boundary: true });
+  chats = receive(chats, "a", 1, {
+    messageId: "m2",
+    snapshot: "second",
+    memoryReferences: [
+      { location: "A.md:1-2", note: "first" },
+      { location: "B.md:3-4", note: "second" },
+    ],
+  });
+  expect(chats[0].turns[1].memoryReferences).toEqual([
+    { location: "A.md:1-2", note: "first" },
+    { location: "B.md:3-4", note: "second" },
+  ]);
+});
