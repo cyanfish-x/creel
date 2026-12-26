@@ -27,7 +27,7 @@
 
 ## 尚未覆盖
 
-授权通过及写入 Diff、原生桌面端既有历史互通、同一提供方多会话并行、意外崩溃后恢复、原生规则实际生效、MCP 与 Skills 执行、会员额度归属与扣减。下一次验证在一次性 Git 仓库只修改一个哨兵文件，对照审批前后工作区和 git diff，分别记录拒绝与允许结果。不得修改真实项目来验证权限。
+授权通过及写入 Diff、官方 Antigravity Desktop UI 热刷新与同会话并发双写、同一提供方多会话并行、意外崩溃后恢复、原生规则实际生效、MCP 与 Skills 执行、会员额度归属与扣减。下一次验证在一次性 Git 仓库只修改一个哨兵文件，对照审批前后工作区和 git diff，分别记录拒绝与允许结果。不得修改真实项目来验证权限。
 
 协议依据见 [Codex App Server](https://developers.openai.com/codex/app-server/)、[Antigravity ACP](https://antigravity.google/docs/cli/acp/) 和 [ACP 会话加载](https://agentclientprotocol.com/protocol/session-setup)。升级时重跑表内场景，比较能力字段、事件顺序与最终结果，样本不保存令牌、用户路径或私有提示。
 
@@ -100,3 +100,13 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 - **Agy 步骤清单**：通过 `agy acp` 对已有含 `update_steps` 的会话执行只读 `session/load`，回放事件为 `sessionUpdate: "tool_call"`（非独立 `sessionUpdate: "plan"`），含 `toolCallId`、`name: "update_steps"`、`kind: "other"`、`rawInput: { steps: [{ title, status }] }`（与 `args` 同步）。状态值为 `pending`、`in_progress`、`completed`、`skipped`、`failed`，语义同为整表快照覆盖。因走 `tool_call` 通道，历史回放可逐次取最新快照；适配器需按 `toolCallId` 拦截后续无 `name`/`steps` 的 `tool_call_update`，避免在工具时间线里渲染空行。
 
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。2026-12-25 核对本机 Codex `ReasoningThreadItem` 含 `id`、`summary: string[]`、`content: string[]`（无 `durationMs`/`text`），增量含 `summaryPartAdded`、`summaryTextDelta`、`textDelta`；适配器已按 `kind: "reasoning"` 归一化实时流与历史回放（摘要优先、双通道隔离，无文本不渲染空块）。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。
+
+### Antigravity 桌面端目录写入与隔离实测
+
+2026-12-26，Windows x64，Antigravity CLI 1.6.4、Codex CLI 0.179.0，在官方 `Antigravity.exe`（含 `language_server`）与 Codex Desktop（内嵌路径 `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`）均处于运行状态时，使用一次性临时空目录执行探针测试。
+
+- **双目录物理隔离与规模**：`agy acp --app-data-dir antigravity`（桌面端目录）返回 98 条会话，`agy acp --app-data-dir antigravity-cli`（CLI 目录）返回 40 条会话；两套目录顺序拉取耗时约 6.9~8.8 s。两目录下均存在独立的 `conversations/`、`brain/`、`conversation_summaries.db`、`daemon/` 与 `builtin/skills/`，彼此默认不互通。
+- **桌面端运行中新建与写入**：在 `Antigravity.exe` 运行期间，通过 `agy acp --app-data-dir antigravity` 执行 `session/new` 与 `session/prompt` 正常完成（`stopReason: "end_turn"`，零 stderr 报错，耗时约 9.0 s，未触发数据库锁冲突）。新会话落盘至 `~/.gemini/antigravity/conversations/<id>.db`（SQLite WAL）、`~/.gemini/antigravity/brain/<id>/` 并刷新 `conversation_summaries.db-wal`；`antigravity-cli` 目录下无任何写入。
+- **新进程列表可见性与跨进程续聊**：新启动的 `agy acp --app-data-dir antigravity` 在 `session/list` 中立即检索到该会话（含自动生成标题），而 `antigravity-cli` 的 `session/list` 中不可见；随后以新进程执行 `session/load`（回放 3 条 update）+ 第二轮 `session/prompt` 要求不提供原码复述，准确复述测试码（耗时约 8.7 s，零 stderr 报错）。`Antigravity.exe` 进程全程稳定运行。
+- **官方桌面端 UI 热刷新观察**：实测在未重启官方 Antigravity Desktop 时，在桌面端搜索框检索新写入的测试码（`CREEL-PROBE-842`）返回「未找到结果」，说明官方桌面端 UI **不会自动热刷新**由外部 `agy acp --app-data-dir antigravity` 写入的新会话（需要桌面端重载/重启后才可见）。
+- **仍未验证的边界**：官方 Antigravity Desktop UI 与 Creel **同时打开并并发写入同一条会话**时的锁/覆盖行为。因此在设计上将桌面端数据作为独立 Profile（`agy_desktop`）显式标记，默认允许续聊并支持按需新建，同时通过来源角标提醒用户该会话归属桌面端目录。
