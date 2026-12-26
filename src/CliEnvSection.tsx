@@ -294,6 +294,7 @@ export function CliEnvSection({
                     )}
                     {isUpToDate && (
                       <span className="cli-up-to-date">
+                        <span aria-hidden="true">✓</span>
                         {strings.cli.upToDate}
                       </span>
                     )}
