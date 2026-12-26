@@ -141,19 +141,9 @@ export function activeTabId(state: DockState, ctx: DockContext): string | null {
   return visibleTabs(state, ctx).some((t) => t.id === current) ? current : null;
 }
 
-export function initialDockState(initialProjectId: number): DockState {
-  const gitId = `git:${initialProjectId}`;
+export function initialDockState(): DockState {
   return {
-    tabs: [
-      {
-        id: gitId,
-        kind: "git",
-        scope: "project",
-        scopeKey: String(initialProjectId),
-        title: "Git",
-        payload: {},
-      },
-    ],
+    tabs: [],
     activeByCtx: {},
     recentFiles: {},
     nextTabUid: 1,

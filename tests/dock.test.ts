@@ -19,8 +19,18 @@ const ctxB = { projectId: 1, chatId: "chat-b" };
 const ctxOtherProj = { projectId: 2, chatId: "chat-c" };
 
 describe("dock tab registry & scope isolation", () => {
+  test("startup waits for repository detection before opening Git", () => {
+    const state = initialDockState();
+    expect(visibleTabs(state, ctxA)).toEqual([]);
+    expect(activeTabId(state, ctxA)).toBeNull();
+
+    const detected = openGitTab(state, ctxA);
+    expect(activeTabId(detected, ctxA)).toBe("git:1");
+    expect(visibleTabs(detected, ctxOtherProj)).toEqual([]);
+  });
+
   test("file tabs are scoped per chat while git tabs are scoped per project", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "src/main.tsx");
     state = openFileTab(state, ctxB, "src/git.ts");
     state = openGitTab(state, ctxOtherProj);
@@ -37,7 +47,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("re-opening an existing file or git tab focuses it without duplicating", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "src/chat.ts");
     const firstId = activeTabId(state, ctxA);
     state = openFileTab(state, ctxA, "src/git.ts");
@@ -54,7 +64,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("closing all tabs falls back to empty new-tab launcher (null)", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     const gitId = visibleTabs(state, ctxA)[0].id;
     state = closeTab(state, ctxA, gitId);
     expect(visibleTabs(state, ctxA)).toEqual([]);
@@ -62,7 +72,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("showNewTab enters launcher without closing existing tabs", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "README.md");
     state = showNewTab(state, ctxA);
     expect(visibleTabs(state, ctxA).length).toBe(2);
@@ -70,7 +80,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("tracks recent files per project in MRU order without duplicates", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "a.ts");
     state = openFileTab(state, ctxA, "b.ts");
     state = openFileTab(state, ctxA, "a.ts");
@@ -81,7 +91,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("openFileTab records and increments jumpTo line sequence", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "src/main.tsx", 42);
     const tab1 = visibleTabs(state, ctxA).find((t) => t.kind === "file");
     expect(tab1?.kind === "file" ? tab1.payload.jumpTo : undefined).toEqual({
@@ -99,7 +109,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("openDiffTab scopes per chat, reuses same key, and coexists with file tabs", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "src/style.css");
     state = openDiffTab(state, ctxA, {
       key: "tc-1:0:src/style.css",
@@ -166,7 +176,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("openTerminalTab supports multiple terminals per project with unique IDs and project isolation", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openTerminalTab(state, ctxA);
     state = openTerminalTab(state, ctxB);
 
@@ -196,7 +206,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("closing a project-scoped terminal tab cleans up other chats' activeByCtx entries", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openTerminalTab(state, ctxA);
     const termId = activeTabId(state, ctxA)!;
     expect(termId).toBe("term:1:1");
@@ -212,7 +222,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("closeProjectTabs removes project tabs and activeByCtx prefixes without leaving null", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, "src/main.tsx");
     state = openDiffTab(state, ctxA, {
       key: "d1",
@@ -245,7 +255,7 @@ describe("dock tab registry & scope isolation", () => {
   });
 
   test("openEmptyFileTab opens a singleton explorer tab and replaces in place", () => {
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openEmptyFileTab(state, ctxA, "打开文件");
     const emptyId = activeTabId(state, ctxA)!;
     const emptyTab = visibleTabs(state, ctxA).find((t) => t.id === emptyId);
@@ -276,7 +286,7 @@ describe("dock tab registry & scope isolation", () => {
 
   test("openFileTab uses and updates custom displayName for external attachment images", () => {
     const extPath = "C:/Users/demo/AppData/Roaming/creel/attachments/8f3a9c2e1b4d7e60.webp";
-    let state = initialDockState(1);
+    let state = openGitTab(initialDockState(), ctxA);
     state = openFileTab(state, ctxA, extPath, undefined, true);
     let tab = visibleTabs(state, ctxA).find((t) => t.kind === "file");
     expect(tab?.title).toBe("8f3a9c2e1b4d7e60.webp");

@@ -638,9 +638,7 @@ function App({
   const [gitStatus, setGitStatus] = useState<Record<number, Status | null>>({});
   const autoOpenedGitRef = useRef<Set<number>>(new Set());
   const [gitSync, setGitSync] = useState(0);
-  const [dockState, setDockState] = useState(() =>
-    initialDockState(initial.id),
-  );
+  const [dockState, setDockState] = useState(initialDockState);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchScope, setSearchScope] = useState<"chats" | "files">("chats");
