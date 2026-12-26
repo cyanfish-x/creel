@@ -2,13 +2,21 @@ mod acp;
 mod agy;
 mod codex;
 
-use crate::config::CustomAgentConfig;
+use crate::{
+    agent::{
+        acp_runtime, history, models, HistoryCache, ResolveError, ResolvedCli, RunOutcome,
+        RunRequest,
+    },
+    config::{CustomAgentConfig, LocalConfigStore},
+    Shared,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
     future::Future,
-    path::Path,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::{Arc, OnceLock, RwLock},
 };
@@ -93,7 +101,16 @@ pub struct AgentDescriptor {
     pub capabilities: AgentCapabilities,
 }
 
+pub struct SearchContext<'a> {
+    pub state: &'a Shared,
+    pub history_cache: &'a HistoryCache,
+    pub local_config: &'a LocalConfigStore,
+    pub cwd: &'a Path,
+    pub query: &'a str,
+}
+
 /// 分层 Agent 适配器契约（L1 核心 / L2 历史与模型 / L3 生态增强）。
+/// 默认实现遵循标准 ACP 协议 + Creel 扩展，具体适配器只需覆写自身差异。
 pub trait AgentAdapter: Send + Sync {
     fn id(&self) -> &str;
     fn descriptor(&self) -> AgentDescriptor;
@@ -122,13 +139,117 @@ pub trait AgentAdapter: Send + Sync {
         None
     }
 
+    fn resolve_manual_selection(&self, selected: &Path) -> Result<PathBuf, String> {
+        acp_runtime::resolve_cli_manual_selection(selected)
+    }
+
+    fn resolve_executable_with(
+        &self,
+        manual_path: Option<&str>,
+        path_var: Option<&OsStr>,
+        local_app_data: Option<&OsStr>,
+    ) -> Result<ResolvedCli, ResolveError> {
+        acp_runtime::resolve_cli_executable_with(
+            self.id(),
+            manual_path,
+            path_var,
+            local_app_data,
+            None,
+        )
+    }
+
+    fn auth_probe_args(&self) -> &'static [&'static str] {
+        &["login", "--status"]
+    }
+
+    fn parse_version(&self, stdout: &str, stderr: &str) -> Option<String> {
+        crate::agent::env::default_parse_version(self.id(), stdout, stderr)
+    }
+
+    fn is_unsupported_login_output(&self, _stdout: &str, _stderr: &str) -> bool {
+        false
+    }
+
+    fn parse_auth_status(
+        &self,
+        success: bool,
+        _stdout: &str,
+        _stderr: &str,
+    ) -> (bool, Option<String>, Option<String>, Option<String>) {
+        if success {
+            (
+                true,
+                Some("unknown".into()),
+                Some("Signed in".into()),
+                None,
+            )
+        } else {
+            (false, None, Some("Not signed in".into()), None)
+        }
+    }
+
+    fn run_session<'a>(
+        &'a self,
+        req: RunRequest<'a>,
+    ) -> BoxFuture<'a, Result<RunOutcome, String>> {
+        let id = self.id().to_owned();
+        let launch = self.custom_launch();
+        Box::pin(async move {
+            let mut child = match launch {
+                Some(ref spec) => acp_runtime::spawn_custom(&id, spec, req.cwd)?,
+                None => acp_runtime::spawn_cli(
+                    &id,
+                    req.cwd,
+                    req.app_data_dir,
+                    false,
+                    req.manual_path,
+                )?,
+            };
+            acp_runtime::run(
+                &id,
+                req.cwd,
+                req.native,
+                &mut child,
+                req.prompt,
+                req.images,
+                req.stop,
+                req.approvals,
+                req.on_sent,
+                req.emit,
+            )
+            .await
+        })
+    }
+
+    fn query_catalog<'a>(
+        &'a self,
+        cwd: &'a Path,
+        model: Option<String>,
+        manual_path: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        let id = self.id().to_owned();
+        let launch = self.custom_launch();
+        Box::pin(async move {
+            let child = match launch {
+                Some(ref spec) => acp_runtime::spawn_custom(&id, spec, cwd)?,
+                None => acp_runtime::spawn_cli(&id, cwd, None, false, manual_path)?,
+            };
+            models::catalog_acp(child, cwd, model, models::AcpCatalogOptions::default()).await
+        })
+    }
+
+    fn is_catalog_stale(&self, _catalog: &Value) -> bool {
+        false
+    }
+
     fn list_sessions<'a>(
         &'a self,
         cwd: &'a Path,
         manual_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
         let id = self.id().to_owned();
-        Box::pin(async move { crate::agent::list(&id, cwd, manual_path).await })
+        let launch = self.custom_launch();
+        Box::pin(async move { history::list_acp(&id, launch.as_ref(), cwd, manual_path).await })
     }
 
     fn load_session<'a>(
@@ -139,8 +260,10 @@ pub trait AgentAdapter: Send + Sync {
         manual_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Value, String>> {
         let id = self.id().to_owned();
+        let launch = self.custom_launch();
         Box::pin(async move {
-            crate::agent::load(&id, cwd, native_id, app_data_dir, manual_path).await
+            history::load_acp(&id, launch.as_ref(), cwd, native_id, app_data_dir, manual_path, false)
+                .await
         })
     }
 
@@ -153,14 +276,24 @@ pub trait AgentAdapter: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    fn search_with_cache<'a>(
+        &'a self,
+        _ctx: SearchContext<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     fn fetch_usage<'a>(
         &'a self,
-        cwd: &'a Path,
-        manual_path: Option<&'a str>,
+        _cwd: &'a Path,
+        _manual_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Value, String>> {
-        let id = self.id().to_owned();
-        Box::pin(async move { crate::agent::usage::fetch(&id, cwd, manual_path).await })
+        Box::pin(async { Err("Usage is not supported by this agent".into()) })
     }
+
+    fn on_cache_cleared(&self, _history_cache: &HistoryCache) {}
+
+    fn on_session_invalidated(&self, _history_cache: &HistoryCache, _native_id: &str) {}
 }
 
 pub struct AdapterRegistry {
@@ -171,10 +304,7 @@ pub struct AdapterRegistry {
 impl AdapterRegistry {
     pub fn builtin() -> Self {
         Self {
-            builtin: vec![
-                Arc::new(codex::CodexAdapter),
-                Arc::new(agy::AgyAdapter),
-            ],
+            builtin: vec![Arc::new(codex::CodexAdapter), Arc::new(agy::AgyAdapter)],
             custom: RwLock::new(Vec::new()),
         }
     }
@@ -194,24 +324,18 @@ impl AdapterRegistry {
         *self.custom.write().unwrap() = next;
     }
 
-    fn snapshot(&self) -> Vec<Arc<dyn AgentAdapter>> {
+    pub fn all(&self) -> Vec<Arc<dyn AgentAdapter>> {
         let mut list = self.builtin.clone();
         list.extend(self.custom.read().unwrap().iter().cloned());
         list
     }
 
     pub fn ids(&self) -> Vec<String> {
-        self.snapshot()
-            .into_iter()
-            .map(|a| a.id().to_owned())
-            .collect()
+        self.all().into_iter().map(|a| a.id().to_owned()).collect()
     }
 
     pub fn descriptors(&self) -> Vec<AgentDescriptor> {
-        self.snapshot()
-            .into_iter()
-            .map(|a| a.descriptor())
-            .collect()
+        self.all().into_iter().map(|a| a.descriptor()).collect()
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<dyn AgentAdapter>> {
@@ -236,11 +360,11 @@ impl AdapterRegistry {
     }
 
     pub fn is_standalone_cwd(&self, path: &Path) -> bool {
-        self.snapshot().iter().any(|a| a.is_standalone_cwd(path))
+        self.all().iter().any(|a| a.is_standalone_cwd(path))
     }
 
     pub fn is_temp_sandbox_cwd(&self, path: &Path) -> bool {
-        self.snapshot().iter().any(|a| a.is_temp_sandbox_cwd(path))
+        self.all().iter().any(|a| a.is_temp_sandbox_cwd(path))
     }
 }
 

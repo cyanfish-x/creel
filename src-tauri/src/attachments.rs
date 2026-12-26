@@ -317,13 +317,11 @@ impl AttachmentStore {
                 }
             }
 
-            if agent == "codex" {
-                if let Some(raw_paths) = turn.get("rawImagePaths").and_then(Value::as_array) {
-                    for p in raw_paths.iter().filter_map(Value::as_str) {
-                        if let Some(meta) = meta_from_controlled_path(&inner.canonical_dir, p) {
-                            if seen_ids.insert(meta.id.clone()) {
-                                hydrated.push(meta);
-                            }
+            if let Some(raw_paths) = turn.get("rawImagePaths").and_then(Value::as_array) {
+                for p in raw_paths.iter().filter_map(Value::as_str) {
+                    if let Some(meta) = meta_from_controlled_path(&inner.canonical_dir, p) {
+                        if seen_ids.insert(meta.id.clone()) {
+                            hydrated.push(meta);
                         }
                     }
                 }

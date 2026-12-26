@@ -308,7 +308,7 @@ pub(super) fn agy_modes() -> Value {
     ])
 }
 
-pub(super) fn agy_skip_permissions(mode: Option<&str>) -> bool {
+pub(crate) fn agy_skip_permissions(mode: Option<&str>) -> bool {
     matches!(mode, Some("turbo"))
 }
 

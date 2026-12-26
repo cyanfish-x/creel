@@ -1,13 +1,17 @@
-use super::*;
+use super::{acp_runtime, approval, codex_runtime, skills, write, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex as StdMutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncBufRead, Lines},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader, Lines},
     sync::Mutex as AsyncMutex,
+    time::timeout,
 };
 
 const FRESH_TTL_MS: i64 = 5 * 60 * 1000;
@@ -33,7 +37,7 @@ async fn request_with_notify(
         let msg: Value = serde_json::from_str(&line).map_err(|_| "无效的模型配置响应")?;
         if msg.get("method").is_some() {
             if msg.get("id").is_some() {
-                write(input, deny(&msg)).await?;
+                write(input, approval::deny(&msg)).await?;
             } else {
                 on_notify(&msg);
             }
@@ -264,206 +268,274 @@ pub(super) fn is_valid_catalog(catalog: &Value) -> bool {
         .is_some_and(|models| !models.is_empty())
 }
 
-pub(super) fn is_agy_fully_probed(catalog: &Value) -> bool {
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AcpCatalogOptions {
+    pub enrich_agy_skills: bool,
+    pub builtin_agy_modes: bool,
+}
+
+pub(crate) fn is_acp_fully_probed(catalog: &Value) -> bool {
     catalog["models"]
         .as_array()
         .is_some_and(|models| !models.is_empty() && models.iter().all(|m| m["levels"].is_array()))
 }
 
+#[cfg(test)]
+pub(super) fn is_agy_fully_probed(catalog: &Value) -> bool {
+    is_acp_fully_probed(catalog)
+}
+
+#[cfg(test)]
 pub(super) async fn query_catalog(
     name: &str,
     cwd: &Path,
     requested_model: Option<String>,
+    pipes: (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
+) -> Result<Value> {
+    if name == "codex" {
+        query_codex_catalog(cwd, pipes).await
+    } else {
+        query_acp_catalog(
+            cwd,
+            requested_model,
+            AcpCatalogOptions {
+                enrich_agy_skills: name == "agy",
+                builtin_agy_modes: name == "agy",
+            },
+            pipes,
+        )
+        .await
+    }
+}
+
+pub(super) async fn query_acp_catalog(
+    cwd: &Path,
+    requested_model: Option<String>,
+    opts: AcpCatalogOptions,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<Value> {
     let mut lines = BufReader::new(output).lines();
-    let agy = name != "codex";
-    let is_builtin_agy = name == "agy";
-    request(&mut input, &mut lines, initialize(agy)).await?;
-    if agy {
-        // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
-        // 单次会话内顺带探测全部模型档位，让后续切换模型零进程启动。
-        let mut commands: Option<Vec<Value>> = None;
-        let mut capture_notify = |msg: &Value| {
-            if let Some(list) = extract_agy_commands(msg) {
-                commands = Some(list);
-            }
-        };
-        let result = request_with_notify(
-            &mut input,
-            &mut lines,
-            session(true, cwd, &None, None),
-            &mut capture_notify,
-        )
-        .await?;
-        let session_id = result["sessionId"].as_str().map(str::to_owned);
-        let m = option(&result, "model");
-        let initial_model = m["currentValue"].as_str().map(str::to_owned);
-        let (initial_levels, initial_effort) = level_options(&result);
-        let raw_options = m["options"].as_array().cloned().unwrap_or_default();
+    request(&mut input, &mut lines, acp_runtime::initialize()).await?;
+    // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
+    // 单次会话内顺带探测全部模型档位，让后续切换模型零进程启动。
+    let mut commands: Option<Vec<Value>> = None;
+    let mut capture_notify = |msg: &Value| {
+        if let Some(list) = extract_agy_commands(msg) {
+            commands = Some(list);
+        }
+    };
+    let result = request_with_notify(
+        &mut input,
+        &mut lines,
+        acp_runtime::session(cwd, &None),
+        &mut capture_notify,
+    )
+    .await?;
+    let session_id = result["sessionId"].as_str().map(str::to_owned);
+    let m = option(&result, "model");
+    let initial_model = m["currentValue"].as_str().map(str::to_owned);
+    let (initial_levels, initial_effort) = level_options(&result);
+    let raw_options = m["options"].as_array().cloned().unwrap_or_default();
 
-        let mut models = Vec::with_capacity(raw_options.len());
-        let mut next_id = 10u64;
-        for opt in &raw_options {
-            let opt_id = opt["value"].as_str();
-            if opt_id.is_some() && opt_id == initial_model.as_deref() {
-                models.push(with_model_levels(opt, initial_levels.clone(), &initial_effort));
+    let mut models = Vec::with_capacity(raw_options.len());
+    let mut next_id = 10u64;
+    for opt in &raw_options {
+        let opt_id = opt["value"].as_str();
+        if opt_id.is_some() && opt_id == initial_model.as_deref() {
+            models.push(with_model_levels(opt, initial_levels.clone(), &initial_effort));
+            continue;
+        }
+        if let (Some(sid), Some(target_id)) = (session_id.as_deref(), opt_id) {
+            let req_id = next_id;
+            next_id += 1;
+            if let Ok(sw) = set_with_id_notify(
+                &mut input,
+                &mut lines,
+                req_id,
+                sid,
+                "model",
+                target_id,
+                &mut capture_notify,
+            )
+            .await
+            {
+                let (levels, effort) = level_options(&sw);
+                models.push(with_model_levels(opt, levels, &effort));
                 continue;
             }
-            if let (Some(sid), Some(target_id)) = (session_id.as_deref(), opt_id) {
-                let req_id = next_id;
-                next_id += 1;
-                if let Ok(sw) = set_with_id_notify(
-                    &mut input,
-                    &mut lines,
-                    req_id,
-                    sid,
-                    "model",
-                    target_id,
-                    &mut capture_notify,
-                )
-                .await
-                {
-                    let (levels, effort) = level_options(&sw);
-                    models.push(with_model_levels(opt, levels, &effort));
-                    continue;
+        }
+        models.push(opt.clone());
+    }
+
+    drop(capture_notify);
+    // available_commands_update 通常在 session/new 后 ~25ms 到达；若遍历结束仍未收到，短等 200ms 兜底。
+    if commands.is_none() {
+        let _ = timeout(Duration::from_millis(200), async {
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Ok(msg) = serde_json::from_str::<Value>(&line) {
+                    if msg.get("method").is_some() && msg.get("id").is_some() {
+                        let _ = write(&mut input, approval::deny(&msg)).await;
+                        continue;
+                    }
+                    if let Some(list) = extract_agy_commands(&msg) {
+                        commands = Some(list);
+                        break;
+                    }
                 }
             }
-            models.push(opt.clone());
-        }
+        })
+        .await;
+    }
 
-        drop(capture_notify);
-        // available_commands_update 通常在 session/new 后 ~25ms 到达；若遍历结束仍未收到，短等 200ms 兜底。
-        if commands.is_none() {
-            let _ = timeout(Duration::from_millis(200), async {
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Ok(msg) = serde_json::from_str::<Value>(&line) {
-                        if msg.get("method").is_some() && msg.get("id").is_some() {
-                            let _ = write(&mut input, deny(&msg)).await;
-                            continue;
-                        }
-                        if let Some(list) = extract_agy_commands(&msg) {
-                            commands = Some(list);
-                            break;
-                        }
-                    }
-                }
-            })
-            .await;
-        }
+    let mut out_model = m["currentValue"].clone();
+    let mut out_levels = Value::Array(initial_levels);
+    let mut out_effort = initial_effort;
 
-        let mut out_model = m["currentValue"].clone();
-        let mut out_levels = Value::Array(initial_levels);
-        let mut out_effort = initial_effort;
-
-        if let Some(target) = requested_model.as_deref() {
-            if let Some(found) = models.iter().find(|item| item["value"].as_str() == Some(target)) {
-                if let Some(levels) = found["levels"].as_array() {
-                    out_model = json!(target);
-                    out_levels = Value::Array(levels.clone());
-                    out_effort = found.get("effort").cloned().unwrap_or(Value::Null);
-                } else if let Some(sid) = session_id.as_deref() {
-                    let sw = set(&mut input, &mut lines, sid, "model", target).await?;
-                    let (levels, effort) = level_options(&sw);
-                    out_model = json!(target);
-                    out_levels = Value::Array(levels.clone());
-                    out_effort = effort.clone();
-                    if let Some(slot) = models.iter_mut().find(|item| item["value"].as_str() == Some(target)) {
-                        *slot = with_model_levels(slot, levels, &effort);
-                    }
-                }
+    if let Some(target) = requested_model.as_deref() {
+        if let Some(found) = models.iter().find(|item| item["value"].as_str() == Some(target)) {
+            if let Some(levels) = found["levels"].as_array() {
+                out_model = json!(target);
+                out_levels = Value::Array(levels.clone());
+                out_effort = found.get("effort").cloned().unwrap_or(Value::Null);
             } else if let Some(sid) = session_id.as_deref() {
                 let sw = set(&mut input, &mut lines, sid, "model", target).await?;
                 let (levels, effort) = level_options(&sw);
                 out_model = json!(target);
-                out_levels = Value::Array(levels);
-                out_effort = effort;
+                out_levels = Value::Array(levels.clone());
+                out_effort = effort.clone();
+                if let Some(slot) = models.iter_mut().find(|item| item["value"].as_str() == Some(target)) {
+                    *slot = with_model_levels(slot, levels, &effort);
+                }
             }
+        } else if let Some(sid) = session_id.as_deref() {
+            let sw = set(&mut input, &mut lines, sid, "model", target).await?;
+            let (levels, effort) = level_options(&sw);
+            out_model = json!(target);
+            out_levels = Value::Array(levels);
+            out_effort = effort;
         }
+    }
 
-        let enriched_commands = if is_builtin_agy {
-            skills::enrich_agy_commands(
-                commands.unwrap_or_default(),
-                &skills::discover_agy_skills(cwd),
-            )
-        } else {
-            commands
-                .unwrap_or_default()
-                .into_iter()
-                .map(|mut item| {
-                    item["kind"] = json!("command");
-                    item["source"] = json!("protocol");
-                    item
-                })
-                .collect()
-        };
-        let modes = if is_builtin_agy {
-            approval::agy_modes()
-        } else {
-            json!([{"value": "ask"}])
-        };
-
-        Ok(json!({
-            "models": models,
-            "model": out_model,
-            "levels": out_levels,
-            "effort": out_effort,
-            "modes": modes,
-            "mode": "ask",
-            "commands": enriched_commands
-        }))
+    let enriched_commands = if opts.enrich_agy_skills {
+        skills::enrich_agy_commands(
+            commands.unwrap_or_default(),
+            &skills::discover_agy_skills(cwd),
+        )
     } else {
-        write(&mut input, json!({"method":"initialized"})).await?;
-        let mut models = vec![];
-        let mut cursor = Value::Null;
-        let mut page_id = 2u64;
-        loop {
-            let list = request(
-                &mut input,
-                &mut lines,
-                json!({"id":page_id,"method":"model/list","params":{"cursor":cursor}}),
-            )
-            .await?;
-            page_id += 1;
-            for m in list["data"].as_array().ok_or("Model list unavailable")? {
-                let levels = m["supportedReasoningEfforts"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|l| json!({"value":l["reasoningEffort"]}))
-                    .collect::<Vec<_>>();
-                models.push(json!({"value":m["model"],"name":m["displayName"],"levels":levels,"effort":m["defaultReasoningEffort"],"default":m["isDefault"]}));
-            }
-            cursor = list["nextCursor"].clone();
-            if cursor.is_null() {
-                break;
-            }
-        }
-        let config = request(
+        commands
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mut item| {
+                item["kind"] = json!("command");
+                item["source"] = json!("protocol");
+                item
+            })
+            .collect()
+    };
+    let modes = if opts.builtin_agy_modes {
+        approval::agy_modes()
+    } else {
+        json!([{"value": "ask"}])
+    };
+
+    Ok(json!({
+        "models": models,
+        "model": out_model,
+        "levels": out_levels,
+        "effort": out_effort,
+        "modes": modes,
+        "mode": "ask",
+        "commands": enriched_commands
+    }))
+}
+
+pub(super) async fn query_codex_catalog(
+    cwd: &Path,
+    (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
+) -> Result<Value> {
+    let mut lines = BufReader::new(output).lines();
+    request(&mut input, &mut lines, codex_runtime::initialize()).await?;
+    write(&mut input, json!({"method":"initialized"})).await?;
+    let mut models = vec![];
+    let mut cursor = Value::Null;
+    let mut page_id = 2u64;
+    loop {
+        let list = request(
             &mut input,
             &mut lines,
-            json!({"id":page_id,"method":"config/read","params":{"cwd":cwd}}),
+            json!({"id":page_id,"method":"model/list","params":{"cursor":cursor}}),
         )
         .await?;
-        let commands = match request(
-            &mut input,
-            &mut lines,
-            json!({"id":page_id + 1,"method":"skills/list","params":{"cwds":[cwd]}}),
-        )
-        .await
-        {
-            Ok(res) => extract_codex_skills(&res),
-            Err(_) => Vec::new(),
-        };
-        Ok(json!({
-            "models": models,
-            "model": config["config"]["model"],
-            "effort": config["config"]["model_reasoning_effort"],
-            "modes": approval::codex_modes(),
-            "mode": "read-only",
-            "commands": commands
-        }))
+        page_id += 1;
+        for m in list["data"].as_array().ok_or("Model list unavailable")? {
+            let levels = m["supportedReasoningEfforts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|l| json!({"value":l["reasoningEffort"]}))
+                .collect::<Vec<_>>();
+            models.push(json!({"value":m["model"],"name":m["displayName"],"levels":levels,"effort":m["defaultReasoningEffort"],"default":m["isDefault"]}));
+        }
+        cursor = list["nextCursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
     }
+    let config = request(
+        &mut input,
+        &mut lines,
+        json!({"id":page_id,"method":"config/read","params":{"cwd":cwd}}),
+    )
+    .await?;
+    let commands = match request(
+        &mut input,
+        &mut lines,
+        json!({"id":page_id + 1,"method":"skills/list","params":{"cwds":[cwd]}}),
+    )
+    .await
+    {
+        Ok(res) => extract_codex_skills(&res),
+        Err(_) => Vec::new(),
+    };
+    Ok(json!({
+        "models": models,
+        "model": config["config"]["model"],
+        "effort": config["config"]["model_reasoning_effort"],
+        "modes": approval::codex_modes(),
+        "mode": "read-only",
+        "commands": commands
+    }))
+}
+
+pub(crate) async fn catalog_acp(
+    mut child: tokio::process::Child,
+    cwd: &Path,
+    model: Option<String>,
+    opts: AcpCatalogOptions,
+) -> Result<Value> {
+    let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let outcome = timeout(
+        Duration::from_secs(25),
+        query_acp_catalog(cwd, model, opts, pipes),
+    )
+    .await
+    .map_err(|_| "Timed out loading models")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub(crate) async fn catalog_codex(
+    cwd: &Path,
+    _model: Option<String>,
+    manual_path: Option<&str>,
+) -> Result<Value> {
+    let mut child = codex_runtime::spawn(cwd, manual_path)?;
+    let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let outcome = timeout(Duration::from_secs(25), query_codex_catalog(cwd, pipes))
+        .await
+        .map_err(|_| "Timed out loading models")?;
+    let _ = child.kill().await;
+    outcome
 }
 
 pub async fn catalog(
@@ -472,13 +544,10 @@ pub async fn catalog(
     model: Option<String>,
     manual_path: Option<&str>,
 ) -> Result<Value> {
-    let mut child = spawn(name, cwd, None, false, manual_path)?;
-    let pipes = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    let outcome = timeout(Duration::from_secs(25), query_catalog(name, cwd, model, pipes))
-        .await
-        .map_err(|_| "Timed out loading models")?;
-    let _ = child.kill().await;
-    outcome
+    let adapter = crate::adapters::registry()
+        .get(name)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
+    adapter.query_catalog(cwd, model, manual_path).await
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -533,11 +602,14 @@ fn is_entry_stale(agent: &str, entry: &CacheEntry, now: i64) -> bool {
     let missing_command_kind = entry.catalog["commands"]
         .as_array()
         .is_some_and(|cmds| cmds.iter().any(|c| c.get("kind").is_none()));
+    let adapter_stale = crate::adapters::registry()
+        .get(agent)
+        .is_some_and(|a| a.is_catalog_stale(&entry.catalog));
     entry.from_disk
         || now.saturating_sub(entry.fetched_at) >= FRESH_TTL_MS
         || !entry.catalog["commands"].is_array()
         || missing_command_kind
-        || (agent == "agy" && !is_agy_fully_probed(&entry.catalog))
+        || adapter_stale
 }
 
 impl ModelCache {

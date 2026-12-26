@@ -1,6 +1,13 @@
-use super::*;
-use std::collections::HashMap;
-use tokio::io::{AsyncBufRead, Lines};
+use super::{
+    acp_runtime, activity::parse_activity as activity, approval::deny, codex_runtime, diff, write,
+    Result, AGY_APP_DIR, AGY_CLI_DIR,
+};
+use serde_json::{json, Value};
+use std::{collections::HashMap, path::Path, time::Duration};
+use tokio::{
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, BufReader, Lines},
+    time::timeout,
+};
 
 async fn request_with_updates(
     input: &mut (impl AsyncWrite + Unpin),
@@ -914,11 +921,11 @@ async fn list_agy_dir(
     app_data_dir: &str,
     manual_path: Option<&str>,
 ) -> Result<Vec<Value>> {
-    let mut child = spawn("agy", cwd, Some(app_data_dir), false, manual_path)?;
+    let mut child = acp_runtime::spawn_cli("agy", cwd, Some(app_data_dir), false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {
-        request_with_updates(&mut input, &mut lines, initialize(true), |_| {}).await?;
+        request_with_updates(&mut input, &mut lines, acp_runtime::initialize(), |_| {}).await?;
         let res = request_with_updates(
             &mut input,
             &mut lines,
@@ -962,60 +969,70 @@ fn parse_generic_acp_list(agent_name: &str, result: &Value) -> Vec<Value> {
     out
 }
 
-pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<Vec<Value>> {
-    if name == "agy" {
-        let (cli_res, app_res) = tokio::join!(
-            list_agy_dir(cwd, AGY_CLI_DIR, manual_path),
-            list_agy_dir(cwd, AGY_APP_DIR, manual_path),
-        );
-        let mut batches = Vec::new();
-        let mut first_err = None;
-        for res in [cli_res, app_res] {
-            match res {
-                Ok(items) => batches.push(items),
-                Err(err) => {
-                    if first_err.is_none() {
-                        first_err = Some(err);
-                    }
+pub(crate) async fn list_agy(cwd: &Path, manual_path: Option<&str>) -> Result<Vec<Value>> {
+    let (cli_res, app_res) = tokio::join!(
+        list_agy_dir(cwd, AGY_CLI_DIR, manual_path),
+        list_agy_dir(cwd, AGY_APP_DIR, manual_path),
+    );
+    let mut batches = Vec::new();
+    let mut first_err = None;
+    for res in [cli_res, app_res] {
+        match res {
+            Ok(items) => batches.push(items),
+            Err(err) => {
+                if first_err.is_none() {
+                    first_err = Some(err);
                 }
             }
         }
-        if batches.is_empty() {
-            return Err(first_err.unwrap_or_else(|| "Failed to load session list".into()));
+    }
+    if batches.is_empty() {
+        return Err(first_err.unwrap_or_else(|| "Failed to load session list".into()));
+    }
+    Ok(merge_agy_lists(batches))
+}
+
+pub(crate) async fn list_acp(
+    name: &str,
+    launch: Option<&crate::adapters::CustomLaunch>,
+    cwd: &Path,
+    manual_path: Option<&str>,
+) -> Result<Vec<Value>> {
+    let mut child = match launch {
+        Some(spec) => acp_runtime::spawn_custom(name, spec, cwd)?,
+        None => acp_runtime::spawn_cli(name, cwd, None, false, manual_path)?,
+    };
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let query = async {
+        request_with_updates(&mut input, &mut lines, acp_runtime::initialize(), |_| {}).await?;
+        match request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"session/list","params":{}}),
+            |_| {},
+        )
+        .await
+        {
+            Ok(res) => Ok(parse_generic_acp_list(name, &res)),
+            // 部分极简自定义 ACP Agent 不支持 session/list，优雅降级为空列表。
+            Err(_) => Ok(Vec::new()),
         }
-        return Ok(merge_agy_lists(batches));
-    }
-    if name != "codex" {
-        let mut child = spawn(name, cwd, None, false, manual_path)?;
-        let mut input = child.stdin.take().unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let query = async {
-            request_with_updates(&mut input, &mut lines, initialize(true), |_| {}).await?;
-            match request_with_updates(
-                &mut input,
-                &mut lines,
-                json!({"id":2,"method":"session/list","params":{}}),
-                |_| {},
-            )
-            .await
-            {
-                Ok(res) => Ok(parse_generic_acp_list(name, &res)),
-                // 部分极简自定义 ACP Agent 不支持 session/list，优雅降级为空列表。
-                Err(_) => Ok(Vec::new()),
-            }
-        };
-        let outcome = timeout(Duration::from_secs(15), query)
-            .await
-            .map_err(|_| "Timed out loading session list")?;
-        let _ = child.kill().await;
-        return outcome;
-    }
-    let mut child = spawn(name, cwd, None, false, manual_path)?;
+    };
+    let outcome = timeout(Duration::from_secs(15), query)
+        .await
+        .map_err(|_| "Timed out loading session list")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub(crate) async fn list_codex(cwd: &Path, manual_path: Option<&str>) -> Result<Vec<Value>> {
+    let mut child = codex_runtime::spawn(cwd, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     const CODEX_LIST_MAX_PAGES: usize = 10;
     let query = async {
-        request_with_updates(&mut input, &mut lines, initialize(false), |_| {}).await?;
+        request_with_updates(&mut input, &mut lines, codex_runtime::initialize(), |_| {}).await?;
         write(&mut input, json!({"method":"initialized"})).await?;
         let mut pages = Vec::new();
         let mut cursor: Option<String> = None;
@@ -1048,49 +1065,67 @@ pub async fn list(name: &str, cwd: &Path, manual_path: Option<&str>) -> Result<V
     outcome
 }
 
-pub async fn load(
+pub(crate) async fn load_acp(
     name: &str,
+    launch: Option<&crate::adapters::CustomLaunch>,
     cwd: &Path,
     native_id: &str,
     app_data_dir: Option<&str>,
     manual_path: Option<&str>,
+    include_agy_transcript_times: bool,
 ) -> Result<Value> {
-    let mut child = spawn(name, cwd, app_data_dir, false, manual_path)?;
+    let mut child = match launch {
+        Some(spec) => acp_runtime::spawn_custom(name, spec, cwd)?,
+        None => acp_runtime::spawn_cli(name, cwd, app_data_dir, false, manual_path)?,
+    };
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let agy = name != "codex";
-    let is_builtin_agy = name == "agy";
     let query = async {
-        request_with_updates(&mut input, &mut lines, initialize(agy), |_| {}).await?;
-        if agy {
-            let id = native_id.to_owned();
-            let times_task = is_builtin_agy
-                .then(|| tokio::task::spawn_blocking(move || load_agy_transcript_times(&id)));
-            let mut replay = AgyReplay::new();
-            let res = request_with_updates(
-                &mut input,
-                &mut lines,
-                json!({"id":2,"method":"session/load","params":{"sessionId":native_id,"cwd":cwd,"mcpServers":[]}}),
-                |u| replay.push(u),
-            )
-            .await?;
-            let mut loaded = replay.finish(&res);
-            if let Some(task) = times_task {
-                let times = task.await.unwrap_or_default();
-                apply_agy_transcript_times(&mut loaded, &times);
-            }
-            Ok(loaded)
-        } else {
-            write(&mut input, json!({"method":"initialized"})).await?;
-            let res = request_with_updates(
-                &mut input,
-                &mut lines,
-                json!({"id":2,"method":"thread/read","params":{"threadId":native_id,"includeTurns":true}}),
-                |_| {},
-            )
-            .await?;
-            Ok(parse_codex_thread(&res))
+        request_with_updates(&mut input, &mut lines, acp_runtime::initialize(), |_| {}).await?;
+        let id = native_id.to_owned();
+        let times_task = include_agy_transcript_times
+            .then(|| tokio::task::spawn_blocking(move || load_agy_transcript_times(&id)));
+        let mut replay = AgyReplay::new();
+        let res = request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"session/load","params":{"sessionId":native_id,"cwd":cwd,"mcpServers":[]}}),
+            |u| replay.push(u),
+        )
+        .await?;
+        let mut loaded = replay.finish(&res);
+        if let Some(task) = times_task {
+            let times = task.await.unwrap_or_default();
+            apply_agy_transcript_times(&mut loaded, &times);
         }
+        Ok(loaded)
+    };
+    let outcome = timeout(Duration::from_secs(20), query)
+        .await
+        .map_err(|_| "加载会话历史超时")?;
+    let _ = child.kill().await;
+    outcome
+}
+
+pub(crate) async fn load_codex(
+    cwd: &Path,
+    native_id: &str,
+    manual_path: Option<&str>,
+) -> Result<Value> {
+    let mut child = codex_runtime::spawn(cwd, manual_path)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let query = async {
+        request_with_updates(&mut input, &mut lines, codex_runtime::initialize(), |_| {}).await?;
+        write(&mut input, json!({"method":"initialized"})).await?;
+        let res = request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"thread/read","params":{"threadId":native_id,"includeTurns":true}}),
+            |_| {},
+        )
+        .await?;
+        Ok(parse_codex_thread(&res))
     };
     let outcome = timeout(Duration::from_secs(20), query)
         .await
@@ -1104,7 +1139,7 @@ pub async fn search_codex(
     term: &str,
     manual_path: Option<&str>,
 ) -> Result<Vec<Value>> {
-    let mut child = spawn("codex", cwd, None, false, manual_path)?;
+    let mut child = codex_runtime::spawn(cwd, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let init = json!({
@@ -1143,11 +1178,11 @@ async fn cache_agy_texts_dir(
     if sessions.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut child = spawn("agy", cwd, Some(app_data_dir), false, manual_path)?;
+    let mut child = acp_runtime::spawn_cli("agy", cwd, Some(app_data_dir), false, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {
-        request_with_updates(&mut input, &mut lines, initialize(true), |_| {}).await?;
+        request_with_updates(&mut input, &mut lines, acp_runtime::initialize(), |_| {}).await?;
         let mut texts = HashMap::new();
         for (idx, (session_id, session_cwd)) in sessions.iter().enumerate() {
             let mut buf = String::new();

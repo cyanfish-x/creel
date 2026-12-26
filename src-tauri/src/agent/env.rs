@@ -87,14 +87,9 @@ fn install_command_spec(
 }
 
 pub fn is_unsupported_login_subcommand(agent: &str, stdout: &str, stderr: &str) -> bool {
-    if agent != "agy" {
-        return false;
-    }
-    let lower = format!("{stdout}\n{stderr}").to_lowercase();
-    lower.contains("unexpected argument \"login\"")
-        || lower.contains("unexpected argument 'login'")
-        || lower.contains("unknown command \"login\"")
-        || lower.contains("unknown command 'login'")
+    crate::adapters::registry()
+        .get(agent)
+        .is_some_and(|a| a.is_unsupported_login_output(stdout, stderr))
 }
 
 fn now_ms() -> i64 {
@@ -128,23 +123,28 @@ pub struct CliEnvStatus {
 }
 
 
-pub fn parse_version_output(agent: &str, stdout: &str, stderr: &str) -> Option<String> {
+pub(crate) fn default_parse_version(agent: &str, stdout: &str, stderr: &str) -> Option<String> {
     let raw = stdout
         .lines()
         .chain(stderr.lines())
         .map(str::trim)
         .find(|l| !l.is_empty())?;
-    let stripped = match agent {
-        "codex" => raw
-            .strip_prefix("codex-cli ")
-            .or_else(|| raw.strip_prefix("codex "))
-            .unwrap_or(raw),
-        "agy" => raw.strip_prefix("agy ").unwrap_or(raw),
-        _ => raw,
-    };
+    let cli_prefix = format!("{agent}-cli ");
+    let plain_prefix = format!("{agent} ");
+    let stripped = raw
+        .strip_prefix(&cli_prefix)
+        .or_else(|| raw.strip_prefix(&plain_prefix))
+        .unwrap_or(raw);
     let clean = redact_sensitive(stripped);
     let compact = compact_text(&clean, 64);
     (!compact.is_empty()).then_some(compact)
+}
+
+pub fn parse_version_output(agent: &str, stdout: &str, stderr: &str) -> Option<String> {
+    match crate::adapters::registry().get(agent) {
+        Some(adapter) => adapter.parse_version(stdout, stderr),
+        None => default_parse_version(agent, stdout, stderr),
+    }
 }
 
 pub fn parse_auth_status(
@@ -153,63 +153,10 @@ pub fn parse_auth_status(
     stdout: &str,
     stderr: &str,
 ) -> (bool, Option<String>, Option<String>, Option<String>) {
-    let combined = format!("{stdout}\n{stderr}");
-    let lower = combined.to_lowercase();
-    if agent == "codex" {
-        if success {
-            if lower.contains("not logged in") || lower.contains("logged out") {
-                return (false, None, Some("Not signed in".into()), None);
-            }
-            if lower.contains("chatgpt") {
-                return (
-                    true,
-                    Some("chatgpt".into()),
-                    Some("Signed in (ChatGPT)".into()),
-                    None,
-                );
-            }
-            if lower.contains("api key") || lower.contains("api_key") {
-                return (
-                    true,
-                    Some("api_key".into()),
-                    Some("Signed in (API Key)".into()),
-                    None,
-                );
-            }
-            return (
-                true,
-                Some("unknown".into()),
-                Some("Signed in".into()),
-                None,
-            );
-        }
-        return (false, None, Some("Not signed in".into()), None);
+    match crate::adapters::registry().get(agent) {
+        Some(adapter) => adapter.parse_auth_status(success, stdout, stderr),
+        None => (false, None, None, Some("Unknown agent".into())),
     }
-
-    if agent == "agy" {
-        if success {
-            if lower.contains("not signed in") || lower.contains("not logged in") {
-                return (false, None, Some("Not signed in".into()), None);
-            }
-            if lower.contains("google oauth") {
-                return (
-                    true,
-                    Some("google_oauth".into()),
-                    Some("Signed in (Google OAuth)".into()),
-                    None,
-                );
-            }
-            return (
-                true,
-                Some("unknown".into()),
-                Some("Signed in".into()),
-                None,
-            );
-        }
-        return (false, None, Some("Not signed in".into()), None);
-    }
-
-    (false, None, None, Some("Unknown agent".into()))
 }
 
 
@@ -362,11 +309,10 @@ pub async fn probe_agent_with_timeouts(
     }
 
     let version = parse_version_output(agent, &ver_out, &ver_err);
-    let auth_args: &[&str] = if agent == "codex" {
-        &["login", "status"]
-    } else {
-        &["login", "--status"]
-    };
+    let auth_args: &[&str] = crate::adapters::registry()
+        .get(agent)
+        .map(|a| a.auth_probe_args())
+        .unwrap_or(&["login", "--status"]);
 
     let (auth_ok, auth_out, auth_err) =
         match run_capture_with_timeout(&resolved.path, auth_args, auth_timeout, proxy_url).await {

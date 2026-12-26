@@ -11,7 +11,7 @@ mod token_stats;
 
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::PathBuf,
     sync::Mutex,
 };
@@ -207,7 +207,7 @@ fn restore_folders(state: State<Shared>, paths: Vec<String>) -> Vec<Value> {
     out
 }
 
-async fn fetch_and_store_list(
+pub(crate) async fn fetch_and_store_list(
     state: &Shared,
     history_cache: &agent::HistoryCache,
     local_config: &config::LocalConfigStore,
@@ -314,7 +314,7 @@ async fn get_token_stats(
         });
     }
     let store = token_stats.inner().clone();
-    let agy_cwds = collect_agy_cwds(history_cache.inner());
+    let agy_cwds = collect_stats_cwds(history_cache.inner());
     tokio::task::spawn_blocking(move || {
         store.query(&period, &source_filter, utc_offset_mins, &agy_cwds)
     })
@@ -322,15 +322,20 @@ async fn get_token_stats(
     .map_err(|e| format!("聚合 Token 统计失败：{e}"))
 }
 
-fn collect_agy_cwds(history_cache: &agent::HistoryCache) -> HashMap<String, String> {
+fn collect_stats_cwds(history_cache: &agent::HistoryCache) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    if let Some(items) = history_cache.cached_list("agy") {
-        for item in items {
-            if let (Some(id), Some(cwd)) = (item["nativeId"].as_str(), item["cwd"].as_str()) {
-                let id = id.trim();
-                let cwd = cwd.trim();
-                if !id.is_empty() && !cwd.is_empty() {
-                    map.insert(id.to_owned(), cwd.to_owned());
+    for desc in adapters::registry().descriptors() {
+        if !desc.capabilities.needs_history_cwd_for_stats {
+            continue;
+        }
+        if let Some(items) = history_cache.cached_list(&desc.id) {
+            for item in items {
+                if let (Some(id), Some(cwd)) = (item["nativeId"].as_str(), item["cwd"].as_str()) {
+                    let id = id.trim();
+                    let cwd = cwd.trim();
+                    if !id.is_empty() && !cwd.is_empty() {
+                        map.insert(id.to_owned(), cwd.to_owned());
+                    }
                 }
             }
         }
@@ -438,84 +443,61 @@ async fn search_sessions(
         return Ok(json!([]));
     }
     let cwd = state.lock().unwrap().folders[0].clone();
-    let mut agy_summaries = history_cache.cached_list("agy").unwrap_or_default();
-    let codex_manual = local_config.cli_path("codex");
-    let agy_manual = local_config.cli_path("agy");
-    let codex_fut = async {
-        if let Some(cached) = history_cache.get_codex_search(trimmed) {
-            return Ok(cached);
-        }
-        let items = match adapters::registry().get("codex") {
-            Some(adapter) => {
-                adapter
-                    .search_sessions(&cwd, trimmed, codex_manual.as_deref())
-                    .await?
+    let all_adapters = adapters::registry().all();
+    let mut pending: Vec<adapters::BoxFuture<'_, (String, Result<Vec<Value>, String>)>> = all_adapters
+        .iter()
+        .map(|adapter| {
+            let state_ref = state.inner();
+            let history_ref = history_cache.inner();
+            let config_ref = local_config.inner();
+            let cwd_ref = cwd.as_path();
+            Box::pin(async move {
+                let id = adapter.id().to_owned();
+                let res = adapter
+                    .search_with_cache(adapters::SearchContext {
+                        state: state_ref,
+                        history_cache: history_ref,
+                        local_config: config_ref,
+                        cwd: cwd_ref,
+                        query: trimmed,
+                    })
+                    .await;
+                (id, res)
+            }) as adapters::BoxFuture<'_, _>
+        })
+        .collect();
+    let mut results = Vec::new();
+    while !pending.is_empty() {
+        let mut ready = Vec::new();
+        let mut still = Vec::new();
+        std::future::poll_fn(|cx| {
+            let mut progressed = false;
+            for mut fut in pending.drain(..) {
+                match fut.as_mut().poll(cx) {
+                    std::task::Poll::Ready(val) => {
+                        ready.push(val);
+                        progressed = true;
+                    }
+                    std::task::Poll::Pending => still.push(fut),
+                }
             }
-            None => Vec::new(),
-        };
-        history_cache.put_codex_search(trimmed, items.clone());
-        Ok::<Vec<Value>, String>(items)
-    };
-    let agy_fut = async {
-        if agy_summaries.is_empty() {
-            let lock = history_cache.list_lock("agy");
-            let _guard = lock.lock().await;
-            if let Some(cached) = history_cache.cached_list("agy") {
-                agy_summaries = cached;
-            } else if let Ok(list) = fetch_and_store_list(
-                state.inner(),
-                history_cache.inner(),
-                local_config.inner(),
-                "agy",
-                &cwd,
-            )
-            .await
-            {
-                agy_summaries = list;
+            if progressed {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
             }
-        }
-        let sources_snapshot: HashMap<String, String> = state
-            .lock()
-            .unwrap()
-            .session_dirs
-            .iter()
-            .filter_map(|((a, id), dir)| (a == "agy").then(|| (id.clone(), dir.clone())))
-            .collect();
-        let stale = history_cache.stale_agy_sessions(&agy_summaries, |s| {
-            s["appDataDir"].as_str().map(str::to_owned).or_else(|| {
-                s["nativeId"]
-                    .as_str()
-                    .and_then(|id| sources_snapshot.get(id).cloned())
-            })
-        });
-        if !stale.is_empty() {
-            let updated_map: HashMap<String, i64> =
-                stale.iter().map(|(id, _, _, ts)| (id.clone(), *ts)).collect();
-            let to_fetch: Vec<(String, String, Option<String>)> = stale
-                .into_iter()
-                .map(|(id, scwd, src, _)| (id, scwd, src))
-                .collect();
-            if let Ok(fetched) = agent::cache_agy_texts(&cwd, &to_fetch, agy_manual.as_deref()).await {
-                let valid_ids: HashSet<String> = agy_summaries
-                    .iter()
-                    .filter_map(|s| s["nativeId"].as_str().map(str::to_owned))
-                    .collect();
-                history_cache.store_agy_texts(fetched, &updated_map, &valid_ids);
+        })
+        .await;
+        pending = still;
+        for (agent_id, res) in ready {
+            if let Ok(mut hits) = res {
+                if !hits.is_empty() {
+                    let mut store = state.lock().unwrap();
+                    hydrate_summaries(&mut store, &agent_id, &mut hits);
+                    results.extend(hits);
+                }
             }
         }
-        let text_map = history_cache.agy_text_map();
-        agent::search_agy_cache(&agy_summaries, &text_map, trimmed)
-    };
-    let (codex_res, mut agy_hits) = tokio::join!(codex_fut, agy_fut);
-    {
-        let mut store = state.lock().unwrap();
-        hydrate_summaries(&mut store, "agy", &mut agy_hits);
-    }
-    let mut results = agy_hits;
-    if let Ok(mut codex_hits) = codex_res {
-        let mut store = state.lock().unwrap();
-        hydrate_summaries(&mut store, "codex", &mut codex_hits);
-        results.extend(codex_hits);
     }
     results.sort_by(|a, b| {
         b["updatedAt"]

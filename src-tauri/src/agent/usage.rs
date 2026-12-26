@@ -1,11 +1,20 @@
-use super::*;
+use super::{codex_runtime, executable, write, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs,
+    path::{Path, PathBuf},
+    process::Stdio,
     sync::{Arc, Mutex as StdMutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::Command,
+    sync::Mutex as AsyncMutex,
+    time::timeout,
+};
 
 const FRESH_TTL_MS: i64 = 60_000;
 const CACHE_FILE: &str = "usage-cache.json";
@@ -449,14 +458,13 @@ pub fn parse_agy_context_usage(update: &Value, updated_at: i64) -> Option<Value>
 }
 
 pub async fn fetch(agent: &str, cwd: &Path, manual_path: Option<&str>) -> Result<Value> {
-    match agent {
-        "codex" => fetch_codex(cwd, manual_path).await,
-        "agy" => fetch_agy(manual_path).await,
-        _ => Err("Unknown agent".into()),
-    }
+    let adapter = crate::adapters::registry()
+        .get(agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
+    adapter.fetch_usage(cwd, manual_path).await
 }
 
-async fn fetch_agy(manual_path: Option<&str>) -> Result<Value> {
+pub(crate) async fn fetch_agy(manual_path: Option<&str>) -> Result<Value> {
     let mut cmd = Command::new(executable("agy", manual_path)?);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
@@ -484,12 +492,12 @@ async fn fetch_agy(manual_path: Option<&str>) -> Result<Value> {
     parse_agy_usage(&raw, now_ms())
 }
 
-async fn fetch_codex(cwd: &Path, manual_path: Option<&str>) -> Result<Value> {
-    let mut child = spawn("codex", cwd, None, false, manual_path)?;
+pub(crate) async fn fetch_codex(cwd: &Path, manual_path: Option<&str>) -> Result<Value> {
+    let mut child = codex_runtime::spawn(cwd, manual_path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let outcome = timeout(Duration::from_secs(15), async {
-        write(&mut input, initialize(false)).await?;
+        write(&mut input, codex_runtime::initialize()).await?;
         loop {
             let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? else {
                 break Err("CLI disconnected while reading Codex usage".into());

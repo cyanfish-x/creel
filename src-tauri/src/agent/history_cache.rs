@@ -183,19 +183,11 @@ impl HistoryCache {
             .collect()
     }
 
-    pub fn clear_agent(&self, agent: &str) {
+    pub fn clear_text_cache(&self) {
         let save_target = {
             let mut state = self.state.lock().unwrap();
-            let mut changed = state.lists.remove(agent).is_some();
-            state.replays.retain(|r| r.agent != agent);
-            if agent == "agy" && !state.agy_texts.is_empty() {
+            if !state.agy_texts.is_empty() {
                 state.agy_texts.clear();
-                changed = true;
-            }
-            if agent == "codex" {
-                state.codex_searches.clear();
-            }
-            if changed {
                 self.path.clone()
             } else {
                 None
@@ -206,17 +198,10 @@ impl HistoryCache {
         }
     }
 
-    pub fn invalidate_session(&self, agent: &str, native_id: &str) {
+    pub fn remove_text_entry(&self, native_id: &str) {
         let save_target = {
             let mut state = self.state.lock().unwrap();
-            state
-                .replays
-                .retain(|r| !(r.agent == agent && r.native_id == native_id));
-            let removed_text = agent == "agy" && state.agy_texts.remove(native_id).is_some();
-            if agent == "codex" {
-                state.codex_searches.clear();
-            }
-            if removed_text {
+            if state.agy_texts.remove(native_id).is_some() {
                 self.path.clone()
             } else {
                 None
@@ -224,6 +209,41 @@ impl HistoryCache {
         };
         if let Some(path) = save_target {
             self.schedule_save(path);
+        }
+    }
+
+    pub fn clear_search_cache(&self) {
+        self.state.lock().unwrap().codex_searches.clear();
+    }
+
+    pub fn clear_agent(&self, agent: &str) {
+        let save_target = {
+            let mut state = self.state.lock().unwrap();
+            let changed = state.lists.remove(agent).is_some();
+            state.replays.retain(|r| r.agent != agent);
+            if changed {
+                self.path.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(path) = save_target {
+            self.schedule_save(path);
+        }
+        if let Some(adapter) = crate::adapters::registry().get(agent) {
+            adapter.on_cache_cleared(self);
+        }
+    }
+
+    pub fn invalidate_session(&self, agent: &str, native_id: &str) {
+        {
+            let mut state = self.state.lock().unwrap();
+            state
+                .replays
+                .retain(|r| !(r.agent == agent && r.native_id == native_id));
+        }
+        if let Some(adapter) = crate::adapters::registry().get(agent) {
+            adapter.on_session_invalidated(self, native_id);
         }
     }
 

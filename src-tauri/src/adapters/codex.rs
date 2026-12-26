@@ -1,9 +1,16 @@
 use super::{
     AgentAdapter, AgentCapabilities, AgentDescriptor, BoxFuture, CliCommandsDescriptor,
-    PermissionModeDescriptor, ProfileDescriptor,
+    PermissionModeDescriptor, ProfileDescriptor, SearchContext,
+};
+use crate::agent::{
+    codex_runtime, env, history, models, usage, HistoryCache, ResolveError, ResolvedCli,
+    RunOutcome, RunRequest,
 };
 use serde_json::Value;
-use std::path::Path;
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 pub struct CodexAdapter;
 
@@ -122,12 +129,149 @@ impl AgentAdapter for CodexAdapter {
         Some("irm https://chatgpt.com/codex/install.ps1 | iex")
     }
 
+    fn resolve_manual_selection(&self, selected: &Path) -> Result<PathBuf, String> {
+        codex_runtime::resolve_manual_selection(selected)
+    }
+
+    fn resolve_executable_with(
+        &self,
+        manual_path: Option<&str>,
+        path_var: Option<&OsStr>,
+        local_app_data: Option<&OsStr>,
+    ) -> Result<ResolvedCli, ResolveError> {
+        codex_runtime::resolve_executable_with(manual_path, path_var, local_app_data)
+    }
+
+    fn auth_probe_args(&self) -> &'static [&'static str] {
+        &["login", "status"]
+    }
+
+    fn parse_version(&self, stdout: &str, stderr: &str) -> Option<String> {
+        env::default_parse_version("codex", stdout, stderr)
+    }
+
+    fn parse_auth_status(
+        &self,
+        success: bool,
+        stdout: &str,
+        stderr: &str,
+    ) -> (bool, Option<String>, Option<String>, Option<String>) {
+        if !success {
+            return (false, None, Some("Not signed in".into()), None);
+        }
+        let lower = format!("{stdout}\n{stderr}").to_lowercase();
+        if lower.contains("not logged in") || lower.contains("logged out") {
+            return (false, None, Some("Not signed in".into()), None);
+        }
+        if lower.contains("chatgpt") {
+            return (
+                true,
+                Some("chatgpt".into()),
+                Some("Signed in (ChatGPT)".into()),
+                None,
+            );
+        }
+        if lower.contains("api key") || lower.contains("api_key") {
+            return (
+                true,
+                Some("api_key".into()),
+                Some("Signed in (API Key)".into()),
+                None,
+            );
+        }
+        (
+            true,
+            Some("unknown".into()),
+            Some("Signed in".into()),
+            None,
+        )
+    }
+
+    fn run_session<'a>(
+        &'a self,
+        req: RunRequest<'a>,
+    ) -> BoxFuture<'a, Result<RunOutcome, String>> {
+        Box::pin(async move {
+            codex_runtime::run(
+                req.cwd,
+                req.native,
+                req.manual_path,
+                req.prompt,
+                req.images,
+                req.stop,
+                req.approvals,
+                req.steering,
+                req.on_sent,
+                req.emit,
+            )
+            .await
+        })
+    }
+
+    fn query_catalog<'a>(
+        &'a self,
+        cwd: &'a Path,
+        model: Option<String>,
+        manual_path: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move { models::catalog_codex(cwd, model, manual_path).await })
+    }
+
+    fn list_sessions<'a>(
+        &'a self,
+        cwd: &'a Path,
+        manual_path: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
+        Box::pin(async move { history::list_codex(cwd, manual_path).await })
+    }
+
+    fn load_session<'a>(
+        &'a self,
+        cwd: &'a Path,
+        native_id: &'a str,
+        _app_data_dir: Option<&'a str>,
+        manual_path: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move { history::load_codex(cwd, native_id, manual_path).await })
+    }
+
     fn search_sessions<'a>(
         &'a self,
         cwd: &'a Path,
         term: &'a str,
         manual_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
-        Box::pin(async move { crate::agent::search_codex(cwd, term, manual_path).await })
+        Box::pin(async move { history::search_codex(cwd, term, manual_path).await })
+    }
+
+    fn search_with_cache<'a>(
+        &'a self,
+        ctx: SearchContext<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
+        Box::pin(async move {
+            if let Some(cached) = ctx.history_cache.get_codex_search(ctx.query) {
+                return Ok(cached);
+            }
+            let manual = ctx.local_config.cli_path("codex");
+            let items = history::search_codex(ctx.cwd, ctx.query, manual.as_deref()).await?;
+            ctx.history_cache.put_codex_search(ctx.query, items.clone());
+            Ok(items)
+        })
+    }
+
+    fn fetch_usage<'a>(
+        &'a self,
+        cwd: &'a Path,
+        manual_path: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move { usage::fetch_codex(cwd, manual_path).await })
+    }
+
+    fn on_cache_cleared(&self, history_cache: &HistoryCache) {
+        history_cache.clear_search_cache();
+    }
+
+    fn on_session_invalidated(&self, history_cache: &HistoryCache, _native_id: &str) {
+        history_cache.clear_search_cache();
     }
 }

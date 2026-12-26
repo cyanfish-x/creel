@@ -309,7 +309,7 @@ pub fn normalize_custom_agent(mut cfg: CustomAgentConfig) -> Result<CustomAgentC
     if !first_ok || !rest_ok {
         return Err("Agent ID can only contain lowercase letters, digits, '-' and '_'".into());
     }
-    if matches!(cfg.id.as_str(), "codex" | "agy" | "all") {
+    if cfg.id == "all" || crate::adapters::registry().is_builtin_id(&cfg.id) {
         return Err("Agent ID conflicts with a built-in agent".into());
     }
     if cfg.name.is_empty() || cfg.name.chars().count() > 48 {
