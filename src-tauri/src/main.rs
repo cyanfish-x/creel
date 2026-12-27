@@ -1293,6 +1293,10 @@ fn main() {
             adapters::registry().sync_custom_agents(&local_config.custom_agents());
             let cli_tasks = agent::env::CliTaskRegistry::default();
             let default_attachments_dir = app_data_root.as_ref().map(|root| root.join("attachments"));
+            // 验证目录位于系统临时目录，不在默认的 $APPDATA/attachments 范围内。
+            if let Some(root) = &verify {
+                app.asset_protocol_scope().allow_directory(root.join("attachments"), true)?;
+            }
             let attachments_cfg = local_config.attachments_config();
             let attachment_store = match default_attachments_dir.clone() {
                 Some(def) => {

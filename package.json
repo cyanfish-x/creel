@@ -11,7 +11,8 @@
     "coverage": "bun scripts/coverage.ts",
     "verify": "bun run check && bun test && cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "release": "bun scripts/release.ts",
-    "tauri": "bun scripts/tauri.ts"
+    "tauri": "bun scripts/tauri.ts",
+    "test:desktop": "bun run dev:verify node scripts/desktop-smoke.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -50,6 +51,7 @@
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "playwright-core": "1.66.1",
     "typescript": "^5.9"
   }
 }

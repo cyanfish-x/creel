@@ -12,6 +12,10 @@
 
 ## 后台桌面验证
 
+Windows 常驻回归用 `bun run test:desktop`，依赖 Git、Node.js 和 Bun 安装的 playwright-core，直接连接 WebView2，无需下载浏览器。首次会单独编译到 src-tauri/target/desktop-verify，避免和运行中的开发窗口争用 EXE。后续复用该目录。
+
+[桌面用例](../scripts/desktop-smoke.mjs) 在临时工作区恢复第二个项目，验证重复新建、两项目草稿隔离、页面重载恢复、图片粘贴与预览移除、存储路径、主题保存、Git 变更、文本预览和窄窗概览。图片通过页面内 paste 事件输入，不读写系统剪贴板。重载只覆盖同一进程内的恢复。新增用例优先复用真实交互，避免依赖用户账户和固定延时。
+
 Windows 上运行 `bun run dev:verify node <脚本路径>`，也可换成 Bun 或其他验证命令。入口先编译 debug EXE，再启动临时本地前端和独立 WebView2。命令退出时回收实例、服务和临时目录，返回该命令的退出码。截图需另存到临时目录之外。此入口按需运行，不并入离线 verify。
 
 - 验证命令从环境变量 `CREEL_CDP` 取得本机调试地址，可用原生 CDP 或已有 Playwright 的 `chromium.connectOverCDP(process.env.CREEL_CDP)` 接入。连接后等待实际页面状态，首次打开会出现引导。项目不依赖全局安装的 Playwright。

@@ -7,7 +7,9 @@ const command = Bun.argv.slice(2);
 if (process.platform !== "win32" || !command.length) {
   throw new Error("Windows 用法：bun run dev:verify <验证命令> [参数...]");
 }
-const build = Bun.spawnSync(["cargo", "build", "--locked", "--manifest-path", "src-tauri/Cargo.toml"], {
+// Windows 开发窗口会锁住自身 EXE，验证构建独立复用缓存。
+const target = resolve("src-tauri/target/desktop-verify");
+const build = Bun.spawnSync(["cargo", "build", "--target-dir", target, "--locked", "--manifest-path", "src-tauri/Cargo.toml"], {
   stdout: "inherit", stderr: "inherit",
 });
 if (!build.success) process.exit(1);
@@ -51,7 +53,7 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 try {
   mkdirSync(work);
-  app = Bun.spawn([resolve("src-tauri/target/debug/creel.exe")], {
+  app = Bun.spawn([resolve(target, "debug/creel.exe")], {
     cwd: work, windowsHide: true, stdout: "inherit", stderr: "inherit",
     env: {
       ...process.env, CREEL_VERIFY_ROOT: root, CREEL_VERIFY_PORT: String(server.port),

@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+
+const { CREEL_CDP, CREEL_VERIFY_DIR } = process.env;
+assert(CREEL_CDP && CREEL_VERIFY_DIR, "请通过 bun run test:desktop 启动");
+const browser = await chromium.connectOverCDP(CREEL_CDP, { timeout: 10000 });
+try {
+  const page = browser.contexts()[0].pages()[0];
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => {
+    if (m.type() === "error") errors.push(m.text() + " " + m.location().url);
+  });
+  await page.locator(".onboarding-close").click();
+  const second = join(CREEL_VERIFY_DIR, "second-project");
+  mkdirSync(second);
+  await page.evaluate(folder => {
+    const settings = JSON.parse(localStorage.getItem("creel.settings.v1") ?? "{}");
+    localStorage.setItem("creel.settings.v1", JSON.stringify({...settings, locale: "zh-CN"}));
+    localStorage.setItem("creel.workspace.v1", JSON.stringify({folders:[folder]}));
+  }, second);
+  await page.reload();
+  const editor = page.locator(".composerEditor [role=textbox]");
+  await editor.click();
+  await page.keyboard.insertText("未发送的草稿");
+  for (let i = 0; i < 2; i++) await page.locator("button.new").click();
+  assert.equal(await editor.innerText(), "未发送的草稿");
+  assert.equal(await page.locator(".thread").count(), 0);
+
+  const projects = page.locator(".context > button").first();
+  await projects.click();
+  await page.locator(".workspaceList").getByText("second-project").click();
+  await projects.getByText("second-project").waitFor();
+  await editor.locator(".cm-placeholder").waitFor();
+  await editor.click();
+  await page.keyboard.insertText("独立草稿");
+  await projects.click();
+  await page.locator(".workspaceList").getByText("workspace", {exact:true}).click();
+  await projects.getByText("workspace").waitFor();
+  assert.equal(await editor.innerText(), "未发送的草稿");
+
+  // 仅向编辑器派发事件，图片由浏览器生成，不接触系统剪贴板。
+  await editor.evaluate(async el => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise(resolve => canvas.toBlob(resolve));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([png], "smoke.png", {type: "image/png"}));
+    el.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles:true, cancelable:true}));
+  });
+  const thumb = page.locator(".attThumbBtn");
+  await thumb.click();
+  await page.locator(".imgLightbox img").evaluate(img => img.decode());
+  await page.keyboard.press("Escape");
+  await page.locator(".imgLightbox").waitFor({state:"hidden"});
+  await thumb.hover();
+  await page.locator(".attRemove").click();
+  await thumb.waitFor({state:"detached"});
+
+  await page.locator(".sidebar-foot button").first().click();
+  const settings = page.locator(".settings-dialog");
+  await settings.getByText("存储管理", {exact:true}).first().click();
+  await page.locator(".storage-refresh").click();
+  const dir = join(CREEL_VERIFY_DIR, "attachments");
+  await page.locator(".storage-path-row").getByText(dir, {exact:true}).waitFor();
+  await settings.getByText("外观", {exact:true}).first().click();
+  const alternative = page.locator('.themeModes button[aria-pressed="false"]');
+  const next = await alternative.innerText();
+  await alternative.click();
+  await page.locator(".settings-close").click();
+  assert.equal(await editor.innerText(), "未发送的草稿");
+  const cwd = join(CREEL_VERIFY_DIR, "workspace");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
+  execFileSync("git", ["init", "-q"], { cwd, env, windowsHide: true });
+  writeFileSync(join(cwd, "sample.txt"), "creel-preview-check");
+  await page.reload();
+  await editor.getByText("未发送的草稿", {exact:true}).waitFor();
+  await page.locator(".sidebar-foot button").first().click();
+  await settings.getByText("外观", {exact:true}).first().click();
+  assert.equal(await page.locator('.themeModes button[aria-pressed="true"]').innerText(), next);
+  await page.locator(".settings-close").click();
+  assert.equal(await editor.innerText(), "未发送的草稿");
+  await page.locator(".overviewTrigger").click();
+  await page.locator(".overviewNavItem").first().click();
+  await page.locator(".gRoot").getByText("sample.txt", {exact:true}).first().waitFor();
+  await page.locator(".overviewTrigger").click();
+  await page.locator(".overviewNavItem").nth(1).click();
+  await page.locator(".fvTreeList").getByText("sample.txt").click();
+  await page.getByText("creel-preview-check", {exact:true}).first().waitFor();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1000, height: 720, deviceScaleFactor: 1, mobile: false,
+  });
+  await page.locator(".overviewTrigger").click();
+  const overview = page.locator(".overviewPopover.open");
+  await overview.waitFor();
+  await overview.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  const bounds = await overview.boundingBox();
+  const dock = await page.locator(".gitDock").boundingBox();
+  assert(bounds && bounds.x >= -1 && bounds.x + bounds.width <= (dock?.x ?? 1000) + 1,
+    JSON.stringify({bounds, dock}));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览通过");
+} finally {
+  await browser.close();
+}
