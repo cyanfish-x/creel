@@ -727,16 +727,18 @@ export function SettingsDialog({
                     {onRefreshStorage && (
                       <button
                         type="button"
-                        className="cli-btn"
+                        className="storage-refresh"
+                        title={
+                          storageLoading
+                            ? strings.storageUi.counting
+                            : strings.storageUi.refreshStats
+                        }
+                        aria-label={strings.storageUi.refreshStats}
+                        aria-busy={storageLoading}
                         disabled={storageLoading || storageBusy}
                         onClick={onRefreshStorage}
                       >
                         <Icon name="refresh" />
-                        <span>
-                          {storageLoading
-                            ? strings.storageUi.counting
-                            : strings.storageUi.refreshStats}
-                        </span>
                       </button>
                     )}
                   </div>
@@ -749,6 +751,34 @@ export function SettingsDialog({
                             ? formatStorageSummary(storageStats, strings)
                             : strings.storageUi.noStats}
                       </strong>
+                      <div className="cli-actions">
+                        <button
+                          type="button"
+                          className="cli-btn"
+                          disabled={storageBusy || !onPickStorageDir}
+                          onClick={() => onPickStorageDir?.()}
+                        >
+                          {strings.storageUi.changeLocation}
+                        </button>
+                        <button
+                          type="button"
+                          className="cli-btn"
+                          disabled={!onOpenStorageDir}
+                          onClick={() => onOpenStorageDir?.()}
+                        >
+                          {strings.storageUi.openFolder}
+                        </button>
+                        {storageStats && !storageStats.isDefault && (
+                          <button
+                            type="button"
+                            className="cli-btn"
+                            disabled={storageBusy || !onResetStorageDir}
+                            onClick={() => onResetStorageDir?.()}
+                          >
+                            {strings.storageUi.restoreDefault}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="cli-meta-row storage-path-row">
                       <dt>{strings.storageUi.locationLabel}</dt>
@@ -773,34 +803,6 @@ export function SettingsDialog({
                           {storageStats?.dir || "—"}
                         </span>
                       </dd>
-                    </div>
-                    <div className="cli-actions">
-                      <button
-                        type="button"
-                        className="cli-btn"
-                        disabled={storageBusy || !onPickStorageDir}
-                        onClick={() => onPickStorageDir?.()}
-                      >
-                        {strings.storageUi.changeLocation}
-                      </button>
-                      <button
-                        type="button"
-                        className="cli-btn"
-                        disabled={!onOpenStorageDir}
-                        onClick={() => onOpenStorageDir?.()}
-                      >
-                        {strings.storageUi.openFolder}
-                      </button>
-                      {storageStats && !storageStats.isDefault && (
-                        <button
-                          type="button"
-                          className="cli-btn"
-                          disabled={storageBusy || !onResetStorageDir}
-                          onClick={() => onResetStorageDir?.()}
-                        >
-                          {strings.storageUi.restoreDefault}
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>

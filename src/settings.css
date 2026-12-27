@@ -142,6 +142,7 @@
   color: var(--muted);
   line-height: 1.5;
 }
+.storage-refresh,
 .settings-close {
   margin-left: auto;
   display: inline-flex;
@@ -154,10 +155,12 @@
   color: var(--muted);
   flex-shrink: 0;
 }
+.storage-refresh:enabled:hover,
 .settings-close:hover {
   background: var(--row-hover);
   color: inherit;
 }
+.storage-refresh svg,
 .settings-close svg {
   width: 16px;
   height: 16px;
@@ -786,7 +789,7 @@
   flex-direction: column;
   gap: var(--settings-section-gap);
 }
-.storage-sections h3 {
+.storage-sections > div > h3 {
   margin: 0 0 10px;
 }
 .storage-card {
@@ -794,6 +797,13 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
+}
+.storage-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .storage-summary-line strong {
   font-size: var(--fs-14);
