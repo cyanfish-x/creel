@@ -681,3 +681,20 @@ test("isChatReading requires foreground window and no blocking overlay", () => {
     expect(isChatReading({ ...clear, [key]: true })).toBe(false);
   }
 });
+
+test("分叉结果晚到时只新增一条历史，保留同名跨助手会话及原草稿", () => {
+  const source = { ...chat("source"), nativeId: "src", status: "", attachments: [{ id: "img" }] };
+  const other = { ...chat("other"), nativeId: "fork", agent: "agy" };
+  const summary = {
+    agent: "codex", nativeId: "fork", project: 0, cwd: "demo",
+    title: "分叉结果", updatedAt: 100,
+  };
+  const merged = mergeRemoteSessions([source, other], [summary]);
+  const refreshed = mergeRemoteSessions(merged, [summary]);
+  expect(refreshed).toHaveLength(3);
+  expect(refreshed.find(c => c.id === "source")).toEqual(source);
+  expect(refreshed.find(c => c.id === "other")).toEqual(other);
+  const fork = refreshed.find(c => c.agent === "codex" && c.nativeId === "fork");
+  expect(fork.draft).toBe("");
+  expect(fork.attachments ?? []).toEqual([]);
+});

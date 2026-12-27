@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MAX_IMAGE_BYTES,
+  saveAttachment,
   chooseNormalizedBlob,
   extractPastedImages,
   shouldAdoptWebp,
@@ -29,6 +31,13 @@ function mockDataTransfer(opts: {
 }
 
 describe("attachments", () => {
+  test("oversized GIF fails with a localized error code before desktop IPC", async () => {
+    const file = new File([new Uint8Array(MAX_IMAGE_BYTES + 1)], "large.gif", {
+      type: "image/gif",
+    });
+    await expect(saveAttachment(file)).rejects.toThrow("CREEL_ERR:ATTACHMENT_TOO_LARGE");
+  });
+
   test("extracts pure clipboard screenshot from files or items", () => {
     const shot = new File([new Uint8Array([1, 2, 3])], "image.png", {
       type: "image/png",

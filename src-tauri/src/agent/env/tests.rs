@@ -232,6 +232,21 @@ use tokio::sync::mpsc;
     }
 
     #[test]
+    fn cancellation_is_scoped_by_agent_and_task_kind() {
+        let registry = CliTaskRegistry::default();
+        let (id, mut first) = registry.begin("agy", CliTaskKind::Update).unwrap();
+        let (_, mut other) = registry.begin("codex", CliTaskKind::Update).unwrap();
+        assert!(!registry.cancel("agy", Some(CliTaskKind::Install)));
+        assert!(registry.cancel("agy", Some(CliTaskKind::Update)));
+        assert!(first.try_recv().is_ok());
+        registry.finish("agy", id);
+        assert!(!registry.updating("agy"));
+        assert!(registry.updating("codex"));
+        registry.cancel_all();
+        assert!(other.try_recv().is_ok());
+    }
+
+    #[test]
     fn registry_waits_for_cancelled_task_and_ignores_stale_finish() {
         let registry = CliTaskRegistry::default();
         let (id1, mut rx1) = registry.begin("agy", CliTaskKind::Update).unwrap();

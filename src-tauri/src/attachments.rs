@@ -1192,6 +1192,34 @@ mod tests {
     }
 
     #[test]
+    fn fork_persists_only_retained_turns_and_preserves_source() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("attachments");
+        let store = AttachmentStore::with_dir(path.clone());
+        let first = store.save_bytes(SAMPLE_PNG, None).unwrap();
+        let last = store.save_bytes(SAMPLE_GIF, None).unwrap();
+        for (i, image) in [&first, &last].into_iter().enumerate() {
+            store.record_turn("codex", "original", i, std::slice::from_ref(image)).unwrap();
+        }
+        store.fork_turns("codex", "original", "fork", 1).unwrap();
+        drop(store);
+
+        let store = AttachmentStore::with_dir(path);
+        let load = |agent, id| {
+            let mut data = json!({"turns": [{}, {}]});
+            store.hydrate_loaded_turns(agent, id, &mut data);
+            data
+        };
+        let fork = load("codex", "fork");
+        assert_eq!(fork["turns"][0]["images"][0]["id"], first.id);
+        assert!(fork["turns"][1]["images"][0].is_null());
+        assert!(load("agy", "fork")["turns"][0]["images"][0].is_null());
+        let source = load("codex", "original");
+        assert_eq!(source["turns"][0]["images"][0]["id"], first.id);
+        assert_eq!(source["turns"][1]["images"][0]["id"], last.id);
+    }
+
+    #[test]
     fn enforces_per_turn_limits_and_protects_referenced_attachments() {
         let dir = tempdir().unwrap();
         let store = AttachmentStore::with_dir(dir.path().join("attachments"));

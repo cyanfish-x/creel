@@ -72,6 +72,49 @@ fn native_ids_and_permissions() {
 use std::cell::RefCell;
 use tokio::io::duplex;
 
+#[test]
+fn invalidating_one_session_preserves_other_agents_and_replays() {
+    let cache = HistoryCache::default();
+    for (agent, id) in [("codex", "s"), ("agy", "s"), ("codex", "other")] {
+        cache.put_replay(agent, id, 1, json!([agent, id]));
+    }
+    cache.put_codex_search("query", vec![json!({"id":"s"})]);
+    cache.invalidate_session("codex", "s");
+    assert!(cache.get_replay("codex", "s", 1).is_none());
+    assert!(cache.get_codex_search("query").is_none());
+    for (agent, id) in [("agy", "s"), ("codex", "other")] {
+        assert_eq!(cache.get_replay(agent, id, 1), Some(json!([agent, id])));
+    }
+}
+
+#[tokio::test]
+async fn unsupported_fork_positions_fail_before_launch() {
+    for (agent, keep) in [("agy", 1), ("codex", 0), ("codex", 3)] {
+        let result = history::fork_session(agent, Path::new("demo"), "s", keep, 2,
+            None, Some("nonexistent-test-cli")).await;
+        assert_eq!(result.unwrap_err(), "Invalid fork position");
+    }
+}
+
+#[tokio::test]
+async fn agy_disconnect_during_resume_never_submits_prompt() {
+    let mut output = Vec::new();
+    let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
+    let mut native = Some("saved".to_owned());
+    let input = br#"{"id":1,"result":{}}
+"#;
+    let error = exchange(
+        "agy", Path::new("demo"), &mut native, ("继续", &Value::Null), rx, arx,
+        |_| Ok(()), (&mut output, &input[..]),
+    ).await.unwrap_err();
+    assert!(error.contains("CLI_DISCONNECTED"), "{error}");
+    let requests = String::from_utf8(output).unwrap();
+    assert!(requests.contains("session/load"));
+    assert!(!requests.contains("session/prompt"));
+    assert_eq!(native.as_deref(), Some("saved"));
+}
+
 #[tokio::test]
 async fn agy_resume_filters_history_and_refuses_permission() {
     let frames = [
