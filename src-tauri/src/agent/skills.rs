@@ -128,7 +128,7 @@ pub(super) fn discover_skills_from_roots(roots: &[(&Path, &'static str)], plugin
 }
 
 fn user_home_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE")
+    crate::verify_root().map(PathBuf::into_os_string).or_else(|| std::env::var_os("USERPROFILE"))
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty())

@@ -156,6 +156,11 @@ pub fn resolve_executable(
     name: &str,
     manual_path: Option<&str>,
 ) -> std::result::Result<ResolvedCli, ResolveError> {
+    if crate::verify_root().is_some() {
+        return Err(ResolveError::NotFound {
+            message: "后台界面验证未启用真实 CLI".into(),
+        });
+    }
     let path_var = std_env::var_os("PATH");
     let local_app_data = std_env::var_os("LOCALAPPDATA");
     let res = resolve_executable_with(

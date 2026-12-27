@@ -411,6 +411,10 @@ async fn list_sessions(
             return Ok(json!(cached));
         }
     }
+    // 后台验证只展示隔离缓存，不从用户 CLI 补拉会话。
+    if verify_root().is_some() {
+        return Ok(json!([]));
+    }
     let lock = history_cache.list_lock(&agent);
     let _guard = lock.lock().await;
     if !force {
@@ -1188,6 +1192,14 @@ async fn send(
     events.send(finish_event).map_err(|e| e.to_string())
 }
 
+fn verify_root() -> Option<PathBuf> {
+    if cfg!(all(windows, debug_assertions)) {
+        std::env::var_os("CREEL_VERIFY_ROOT").map(PathBuf::from).filter(|p| p.is_absolute())
+    } else {
+        None
+    }
+}
+
 fn main() {
     let mut folder = std::env::current_dir().expect("工作目录不可用");
     if folder.ends_with("src-tauri") && folder.join("tauri.conf.json").exists() {
@@ -1196,6 +1208,15 @@ fn main() {
     let mut context = tauri::generate_context!();
     if cfg!(debug_assertions) {
         context.config_mut().identifier.push_str(".debug");
+    }
+    let verify = verify_root();
+    if verify.is_some() {
+        let port = std::env::var("CREEL_VERIFY_PORT")
+            .ok().and_then(|s| s.parse::<u16>().ok())
+            .expect("验证实例缺少有效的前端端口");
+        context.config_mut().build.dev_url = Some(format!("http://127.0.0.1:{port}").parse().unwrap());
+        // 单实例插件按 identifier 区分进程，避免唤醒正在工作的开发实例。
+        context.config_mut().identifier.push_str(&format!(".verify{}", std::process::id()));
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::restore(app)))
@@ -1206,9 +1227,9 @@ fn main() {
         )
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
-            let cache_dir = app.path().app_cache_dir().ok();
-            let app_data_root = app.path().app_data_dir().ok();
+        .setup(move |app| {
+            let cache_dir = verify.as_ref().map(|p| p.join("cache")).or_else(|| app.path().app_cache_dir().ok());
+            let app_data_root = verify.clone().or_else(|| app.path().app_data_dir().ok());
             let no_project_dir = app_data_root.as_ref().map(|d| d.join("no-project"));
             if let Some(dir) = no_project_dir {
                 match std::fs::create_dir_all(&dir) {
@@ -1290,7 +1311,7 @@ fn main() {
             let initial_cwd = app.state::<Shared>().lock().unwrap().folders[0].clone();
             let initial_key = normalize_path(&initial_cwd);
             let app_handle = app.handle().clone();
-            for agent_name in adapters::registry().ids() {
+            for agent_name in adapters::registry().ids().into_iter().filter(|_| verify.is_none()) {
                 let supports_quota = adapters::registry()
                     .get(&agent_name)
                     .is_some_and(|a| a.descriptor().capabilities.quota_usage);
@@ -1347,6 +1368,29 @@ fn main() {
             let builder = builder
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
+            #[cfg(all(windows, debug_assertions))]
+            if verify.is_some() {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{
+                    SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+                };
+                let window = builder
+                    .visible(false)
+                    .focused(false)
+                    .focusable(false)
+                    .skip_taskbar(true)
+                    .build()?;
+                // 首次显示就放到底层，避免先激活再恢复焦点。保持可见以便 WebView2 渲染。
+                let hwnd = window.hwnd()?.0;
+                if unsafe {
+                    SetWindowPos(
+                        hwnd, HWND_BOTTOM, 0, 0, 0, 0,
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                    )
+                } == 0 {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+                return Ok(());
+            }
             let window = builder.build()?;
             tray::install(app.handle(), &window)?;
             Ok(())

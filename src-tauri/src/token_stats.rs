@@ -139,7 +139,7 @@ pub struct ScanRoots {
 
 impl ScanRoots {
     pub fn detect_default() -> Self {
-        let home = std::env::var_os("USERPROFILE")
+        let home = crate::verify_root().map(PathBuf::into_os_string).or_else(|| std::env::var_os("USERPROFILE"))
             .or_else(|| std::env::var_os("HOME"))
             .map(PathBuf::from);
         let Some(home) = home else {

@@ -4,6 +4,7 @@
   "version": "0.1.0-alpha.8",
   "packageManager": "bun@1.3.14",
   "scripts": {
+    "dev:verify": "bun scripts/dev-verify.ts",
     "dev": "bun --port=1420 ./index.html",
     "build": "bun run check && bun build ./index.html --minify --outdir=dist --production",
     "check": "tsc --noEmit",
