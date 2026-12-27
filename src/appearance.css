@@ -1,15 +1,10 @@
 .appearance {
   font-size: var(--fs-13);
 }
-.themeModes {
+.appearance .themeModes {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  margin-bottom: 16px;
-  border-radius: 11px;
-}
-.themeModes button {
-  flex: 1;
+  width: fit-content;
+  margin-block: var(--settings-section-gap) 16px;
 }
 .appearance .settings-row {
   padding: 10px 16px;
