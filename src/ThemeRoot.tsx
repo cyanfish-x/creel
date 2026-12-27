@@ -1,11 +1,14 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
 import { readThemes, themeColors, themeKey, type Mode, type Palette } from "./theme";
+import { fontKey, readFonts, type Fonts } from "./fonts";
 
 type Theme = {
+  fonts: Fonts;
+  onFonts: (next: Fonts) => void;
   mode: Mode;
   palette: Palette;
   colors: ReturnType<typeof themeColors>;
@@ -32,6 +35,13 @@ export function ThemeRoot({ appRef, sideResizing, sideWidth, children, onClick }
 }) {
   const [mode, setMode] = useState<Mode>(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [themes, setThemes] = useState(() => readThemes(localStorage.getItem(themeKey)));
+  const [fonts, setFonts] = useState(() => readFonts(localStorage.getItem(fontKey)));
+  useLayoutEffect(() => {
+    const style = document.documentElement.style;
+    style.setProperty("--font-size-base", fonts.size + "px");
+    if (fonts.family === "system") style.removeProperty("--font-ui");
+    else style.setProperty("--font-ui", '"' + fonts.family + '", "Microsoft YaHei UI", sans-serif');
+  }, [fonts]);
   const requested = useRef(mode);
   const capturing = useRef(false);
   useEffect(() => {
@@ -59,6 +69,11 @@ export function ThemeRoot({ appRef, sideResizing, sideWidth, children, onClick }
       });
     }
     return {
+      fonts,
+      onFonts(next) {
+        setFonts(next);
+        localStorage.setItem(fontKey, JSON.stringify(next));
+      },
       mode,
       palette: themes[mode],
       colors: themeColors(mode, themes[mode]),
@@ -70,7 +85,7 @@ export function ThemeRoot({ appRef, sideResizing, sideWidth, children, onClick }
         localStorage.setItem(themeKey, JSON.stringify(next));
       },
     };
-  }, [mode, themes]);
+  }, [mode, themes, fonts]);
 
   return (
     <ThemeContext.Provider value={theme}>

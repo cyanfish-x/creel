@@ -25,14 +25,14 @@ type Props = {
 };
 
 export function TerminalTab({ active, projectId }: Props) {
-  const { mode, colors } = useTheme();
+  const { mode, colors, fonts } = useTheme();
   const s = useStrings();
   const stringsRef = useRef(s);
   stringsRef.current = s;
   const activeRef = useRef(active);
   activeRef.current = active;
-  const themeRef = useRef({ mode, colors });
-  themeRef.current = { mode, colors };
+  const themeRef = useRef({ mode, colors, fonts });
+  themeRef.current = { mode, colors, fonts };
 
   const [phase, setPhase] = useState<Phase>(() =>
     isTauri() ? "starting" : "desktopOnly",
@@ -165,12 +165,11 @@ export function TerminalTab({ active, projectId }: Props) {
     const host = hostRef.current;
     if (!host) return;
 
-    const { mode: initialMode, colors: initialColors } = themeRef.current;
+    const { mode: initialMode, colors: initialColors, fonts: initialFonts } = themeRef.current;
     const term = new Terminal({
       theme: buildTerminalTheme(initialMode, initialColors),
-      fontFamily:
-        '"Cascadia Mono", Consolas, "Microsoft YaHei UI", "Courier New", monospace',
-      fontSize: 13,
+      fontFamily: getComputedStyle(host).getPropertyValue("--font-mono").trim(),
+      fontSize: Math.round(initialFonts.size * 13 / 14),
       lineHeight: 1.35,
       cursorBlink: true,
       scrollback: 5000,
@@ -264,6 +263,14 @@ export function TerminalTab({ active, projectId }: Props) {
     if (!term) return;
     term.options.theme = buildTerminalTheme(mode, colors);
   }, [mode, colors]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.fontSize = Math.round(fonts.size * 13 / 14);
+    const frame = requestAnimationFrame(syncSize);
+    return () => cancelAnimationFrame(frame);
+  }, [fonts.size, syncSize]);
 
   useEffect(() => {
     const prev = prevActiveRef.current;

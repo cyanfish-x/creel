@@ -19,7 +19,7 @@
   padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--divider);
   background: var(--bg);
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
 }
 
 .termMeta {

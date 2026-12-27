@@ -7,7 +7,7 @@
 
 .ts-empty-card {
   padding: 20px 16px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   color: var(--muted);
 }
 
@@ -47,7 +47,7 @@
   display: grid;
   place-items: center;
   height: 136px;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   color: var(--muted);
 }
 
@@ -77,12 +77,12 @@
 }
 
 .ts-kpi-label {
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--muted);
 }
 
 .ts-kpi-value {
-  font-size: 20px;
+  font-size: var(--fs-20);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.02em;
@@ -94,7 +94,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--muted);
   line-height: 1.4;
 }
@@ -116,12 +116,12 @@
 
 .ts-card-head h4 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
 .ts-muted-meta {
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -168,7 +168,7 @@
   gap: 4px 12px;
   line-height: 20px;
   min-height: 20px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .ts-legend:lang(en) {
@@ -196,7 +196,7 @@
 
 .ts-legend-note {
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
 }
 
 .ts-dot {
@@ -258,7 +258,7 @@
   line-height: 18px;
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -277,7 +277,7 @@
   grid-template-rows: repeat(7, 12px);
   gap: 3px;
   padding-top: 17px;
-  font-size: 10px;
+  font-size: var(--fs-10);
   line-height: 12px;
   color: var(--muted);
   flex: none;
@@ -300,7 +300,7 @@
 
 .ts-heatmap-month {
   height: 14px;
-  font-size: 10px;
+  font-size: var(--fs-10);
   line-height: 14px;
   color: var(--muted);
   white-space: nowrap;
@@ -375,7 +375,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--muted);
 }
 
@@ -391,7 +391,7 @@
   grid-template-columns: minmax(140px, 1.4fr) minmax(70px, 1fr) minmax(110px, auto);
   align-items: center;
   gap: 12px;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
 }
 
 .ts-rank-main {
@@ -409,7 +409,7 @@
 }
 
 .ts-rank-meta {
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -445,20 +445,20 @@
 .ts-rank-nums span {
   min-width: 50px;
   text-align: right;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--muted);
 }
 
 .ts-empty-inline {
   padding: 16px 0;
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   color: var(--muted);
 }
 
 .ts-footnote {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   line-height: 1.5;
   color: var(--muted);
 }

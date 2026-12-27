@@ -14,7 +14,7 @@
   border-radius: var(--btn-radius-lg, 9px);
   background: var(--btn-surface, var(--bg));
   color: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -98,7 +98,7 @@
 .ui-select-header {
   padding: 6px 10px 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .ui-select-option {
   width: 100%;
@@ -141,12 +141,12 @@
   min-width: 0;
 }
 .ui-select-copy strong {
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   line-height: 1.3;
 }
 .ui-select-copy small {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   line-height: 1.35;
 }

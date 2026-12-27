@@ -7,7 +7,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--fs-15);
   min-height: 57px;
   max-height: 220px;
 }
@@ -153,7 +153,7 @@
   border-radius: 5px;
   background: var(--soft);
   color: var(--accent);
-  font: 0.91em/1.55 Consolas, monospace;
+  font: 0.91em/1.55 var(--font-mono);
   cursor: pointer;
   vertical-align: baseline;
   transition:
@@ -192,7 +192,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 7px 12px 5px;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   font-weight: 600;
   color: var(--muted);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
@@ -201,7 +201,7 @@
 
 .mentionHead small {
   font-weight: 400;
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--muted);
 }
 
@@ -220,7 +220,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
   cursor: pointer;
 }
@@ -248,7 +248,7 @@
 }
 
 .mentionDir {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   min-width: 0;
 }
@@ -263,6 +263,6 @@
 .mentionEmpty {
   padding: 14px 12px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   color: var(--muted);
 }

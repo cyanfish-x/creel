@@ -27,7 +27,7 @@
   border-radius: 999px;
   background: var(--btn-primary-bg);
   color: var(--btn-primary-fg);
-  font-size: 10px;
+  font-size: var(--fs-10);
   font-weight: 600;
   line-height: 14px;
   text-align: center;
@@ -87,7 +87,7 @@
 }
 
 .overviewHeading {
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 400;
   color: var(--muted);
 }
@@ -155,7 +155,7 @@
 .overviewMenu button {
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   justify-content: flex-start;
   color: var(--ink);
 }
@@ -183,7 +183,7 @@
   width: 100%;
   padding: 6px 8px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   color: var(--ink);
   justify-content: flex-start;
@@ -212,7 +212,7 @@
 }
 
 .overviewNavMeta {
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   font-weight: 500;
   color: var(--muted);
   flex: none;
@@ -237,7 +237,7 @@
   width: 100%;
   padding: 6px 12px;
   border-radius: 0;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 400;
   color: var(--muted);
   justify-content: flex-start;
@@ -306,7 +306,7 @@
   border-radius: 999px;
   background: var(--soft);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 400;
   line-height: 17px;
   text-align: center;
@@ -319,7 +319,7 @@
 
 .overviewFilterPill {
   margin-left: auto;
-  font-size: 10.5px;
+  font-size: var(--fs-10_5);
   font-weight: 500;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -338,7 +338,7 @@
 
 .overviewEmpty {
   padding: 14px 10px 16px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   text-align: center;
 }
@@ -411,14 +411,14 @@
 }
 
 .overviewTaskTitle {
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   font-weight: 500;
   line-height: 1.3;
   color: var(--ink);
 }
 
 .overviewTaskSub {
-  font-size: 11px;
+  font-size: var(--fs-11);
   line-height: 1.3;
   color: var(--muted);
 }
@@ -447,7 +447,7 @@
 }
 
 .overviewMetaLine {
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--muted);
   word-break: break-all;
 }
@@ -458,7 +458,7 @@
   border-radius: 6px;
   background: var(--bg);
   border: 1px solid var(--line);
-  font: 11px/1.45 Consolas, "Cascadia Mono", monospace;
+  font: var(--fs-11)/1.45 var(--font-mono);
   color: var(--ink);
   max-height: 120px;
   overflow: auto;
@@ -474,7 +474,7 @@
 
 .overviewActBtn {
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: var(--fs-11);
 }
 
 .overviewStepList {
@@ -484,7 +484,7 @@
 }
 
 .overviewStepExplanation {
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   line-height: 1.45;
   color: var(--muted);
   margin: 0 0 6px;
@@ -501,7 +501,7 @@
 
 .overviewStepItem {
   display: flex;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   line-height: 1.4;
   color: var(--muted);
 }

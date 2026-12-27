@@ -61,7 +61,7 @@
   margin: 0;
   background: transparent;
   color: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1;
   outline: none;
   box-shadow: none;
@@ -78,7 +78,7 @@
 }
 .settings-group-label {
   padding: 0 10px 4px;
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.04em;
@@ -92,7 +92,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
 }
 .settings-nav-item svg {
@@ -133,12 +133,12 @@
 }
 .settings-pane-head h2 {
   margin: 0 0 6px;
-  font-size: 20px;
+  font-size: var(--fs-20);
   font-weight: 600;
 }
 .settings-pane-head p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-13);
   color: var(--muted);
   line-height: 1.5;
 }
@@ -167,7 +167,7 @@
 }
 .settings-section h3 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   color: inherit;
 }
@@ -207,8 +207,8 @@
   border-radius: 999px;
   background: var(--bg);
   color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
   font-weight: 600;
   line-height: 1.45;
   white-space: nowrap;
@@ -298,11 +298,11 @@
   min-width: 0;
 }
 .settings-row-info strong {
-  font-size: 13.5px;
+  font-size: var(--fs-13_5);
   font-weight: 600;
 }
 .settings-row-info span {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   line-height: 1.4;
 }
@@ -381,7 +381,7 @@
   border: 1px solid #ffffff1a;
   background: #2b333b;
   color: #f4f6f8;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 400;
   line-height: 1.45;
   text-align: left;
@@ -426,7 +426,7 @@
 .settings-empty-nav,
 .settings-empty-pane {
   padding: 18px 10px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   color: var(--muted);
 }
 .cli-section-bar {
@@ -451,7 +451,7 @@
   border-radius: 10px;
   background: color-mix(in srgb, #dc2626 10%, transparent);
   color: #f87171;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   line-height: 1.45;
 }
 .app:not(.dark) .cli-inline-alert {
@@ -489,7 +489,7 @@
   flex-shrink: 0;
 }
 .cli-card-title strong {
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
 }
 .cli-badge {
@@ -497,7 +497,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
@@ -529,7 +529,7 @@
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
 }
 .cli-meta-row {
   display: grid;
@@ -559,7 +559,7 @@
 }
 .cli-release-link {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   text-decoration: none;
 }
 .cli-release-link:hover {
@@ -570,7 +570,7 @@
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   font-weight: 500;
   line-height: 1.5;
   background: color-mix(in srgb, var(--accent, #087969) 14%, transparent);
@@ -580,13 +580,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   font-weight: 500;
   color: var(--accent, #087969);
 }
 .cli-profiles-text {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
 }
 .cli-upgrade-hint {
   display: flex;
@@ -601,7 +601,7 @@
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-11);
   line-height: 1.4;
 }
 .cli-source-tag.manual {
@@ -613,8 +613,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
 }
 .cli-detail-text {
   color: var(--muted);
@@ -628,7 +628,7 @@
   border: 1px dashed var(--line);
   border-radius: 8px;
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--fs-12);
   min-width: 0;
 }
 .cli-auth-fallback-label {
@@ -641,15 +641,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11_5);
 }
 .cli-login-error {
   padding: 7px 10px;
   border-radius: 8px;
   background: color-mix(in srgb, #dc2626 10%, transparent);
   color: #f87171;
-  font-size: 12px;
+  font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
 .app:not(.dark) .cli-login-error {
@@ -666,8 +666,8 @@
 .cli-update-log-cmd {
   padding: 5px 10px;
   border-bottom: 1px solid var(--line);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -678,8 +678,8 @@
   padding: 8px 10px;
   height: 140px;
   overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11_5);
   line-height: 1.5;
   color: var(--ink, inherit);
   white-space: pre-wrap;
@@ -709,10 +709,10 @@
 }
 .cli-btn-sm {
   padding: 4px 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
 }
 .cli-fallback-details {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
 }
 .cli-fallback-details summary {
@@ -731,8 +731,8 @@
   background: var(--bg);
 }
 .cli-fallback-cmd code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
   color: var(--ink, inherit);
   overflow-wrap: anywhere;
 }
@@ -741,12 +741,12 @@
 }
 .cli-fallback-alt-label {
   display: block;
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--muted);
 }
 .cli-proxy-desc {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   line-height: 1.45;
 }
@@ -768,8 +768,8 @@
   border-radius: var(--btn-radius, 8px);
   background: var(--bg);
   color: var(--ink, inherit);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
   box-shadow: var(--inset-shadow);
   transition: var(--btn-transition);
 }
@@ -781,11 +781,11 @@
   box-shadow: var(--inset-shadow), var(--focus-ring);
 }
 .cli-proxy-note {
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--muted);
 }
 .cli-proxy-saved {
-  font-size: 11.5px;
+  font-size: var(--fs-11_5);
   color: var(--accent, #0f766e);
 }
 .storage-sections {
@@ -803,11 +803,11 @@
   padding: 14px 16px;
 }
 .storage-summary-line strong {
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
 }
 .storage-path-row {
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
 }
 .storage-notice {
   padding: 9px 12px;
@@ -815,7 +815,7 @@
   border-radius: 10px;
   background: color-mix(in srgb, var(--accent, #087969) 10%, transparent);
   color: var(--accent, #087969);
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   line-height: 1.45;
 }
 .storage-confirm-actions {
@@ -861,7 +861,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
 }
 .settings-trigger:hover {
@@ -903,7 +903,7 @@
 
 .update-notes {
   padding: 12px 16px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 12rem;
@@ -915,14 +915,14 @@
 }
 .custom-agent-desc {
   margin: -4px 0 12px;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   color: var(--muted);
 }
 .custom-agent-empty {
   padding: 14px 16px;
   border: 1px dashed var(--line);
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-12_5);
   color: var(--muted);
 }
 .custom-agent-form {
@@ -940,7 +940,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
 }
 .custom-agent-field input {
@@ -949,7 +949,7 @@
   border-radius: 8px;
   background: var(--bg);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .custom-agent-field input:disabled {
   opacity: 0.65;
@@ -963,8 +963,8 @@
   min-width: 0;
 }
 .custom-agent-id {
-  font-family: Consolas, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11_5);
   color: var(--muted);
   background: var(--row-hover);
   padding: 1px 6px;

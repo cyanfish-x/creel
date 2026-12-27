@@ -152,8 +152,8 @@ function themeExtension(dark: boolean): Extension {
           height: "100%",
           backgroundColor: "var(--bg)",
           color: "var(--ink)",
-          fontSize: "13px",
-          fontFamily: 'ui-monospace, "Cascadia Code", Consolas, monospace',
+          fontSize: "var(--fs-13)",
+          fontFamily: "var(--font-mono)",
         },
         ".cm-scroller": {
           overflow: "auto",
@@ -199,7 +199,7 @@ function themeExtension(dark: boolean): Extension {
           flexWrap: "wrap",
           gap: "6px",
           alignItems: "center",
-          fontSize: "12px",
+          fontSize: "var(--fs-12)",
         },
         ".cm-panel.cm-search input": {
           backgroundColor: "var(--bg)",
@@ -219,7 +219,7 @@ function themeExtension(dark: boolean): Extension {
         ".cm-panel.cm-search button[name='close']": {
           background: "transparent",
           border: "none",
-          fontSize: "15px",
+          fontSize: "var(--fs-15)",
           padding: "0 4px",
         },
         ".cm-matchingBracket": {

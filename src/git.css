@@ -7,7 +7,7 @@
   flex-direction: column;
   border-left: 1px solid var(--divider);
   background: var(--bg);
-  font-size: 13px;
+  font-size: var(--fs-13);
   min-height: 0;
 }
 .gGrip {
@@ -60,7 +60,7 @@
 .gitDock small {
   border-radius: 6px;
   background: var(--soft);
-  font: 12px "Segoe UI", sans-serif;
+  font: var(--fs-12) var(--font-ui);
   padding: 1px 5px;
   color: var(--muted);
 }
@@ -95,7 +95,7 @@
   border-radius: 8px;
   background: #d8575414;
   color: var(--negative);
-  font-size: 12px;
+  font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
 .gError button {
@@ -131,7 +131,7 @@
   min-width: 0;
   min-height: 28px;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-13);
   padding: 4px 8px;
   gap: 5px;
   border-radius: 0;
@@ -151,7 +151,7 @@
   border-left: 1px solid var(--divider);
   border-radius: 0;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   gap: 4px;
 }
@@ -200,10 +200,10 @@
   width: 100%;
   justify-content: space-between;
   padding: 5px 10px;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .gMenu kbd {
-  font: 11px "Segoe UI", sans-serif;
+  font: var(--fs-11) var(--font-ui);
   color: var(--muted);
 }
 .gMenu hr {
@@ -256,7 +256,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   gap: 6px;
 }
 .gOpBar strong {
@@ -265,7 +265,7 @@
 }
 .gOpBar button {
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--bg);
@@ -298,7 +298,7 @@
 .gConflictCode {
   flex: none;
   margin-left: auto;
-  font: 600 10px/16px Consolas, monospace;
+  font: 600 var(--fs-10)/16px var(--font-mono);
   font-style: normal;
   padding: 0 5px;
   border-radius: 4px;
@@ -307,7 +307,7 @@
 }
 .gConflictNotice {
   padding: 8px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1.45;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
@@ -328,13 +328,13 @@
   border-bottom: 1px solid var(--line);
 }
 .gConflictIdx {
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--muted);
   margin-right: 4px;
 }
 .gConflictActions button {
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: var(--fs-11);
   line-height: 18px;
   border-radius: 5px;
   border: 1px solid var(--divider);
@@ -360,7 +360,7 @@
   color: var(--muted);
 }
 .gConflictBlock pre .gConflictTag {
-  font-size: 10px;
+  font-size: var(--fs-10);
   line-height: 1.5;
   font-weight: 600;
   padding-top: 2px;
@@ -414,7 +414,7 @@
   justify-content: flex-start;
   gap: 7px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   border-radius: 6px;
 }
 .gContextMenu button svg {
@@ -440,7 +440,7 @@
   background: var(--panel);
   border: 1px solid var(--divider);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   padding: 8px;
   resize: vertical;
   outline: none;
@@ -478,7 +478,7 @@
 .gNote {
   padding: 10px 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .gChanges > .gNote {
   padding: 10px 16px;
@@ -539,7 +539,7 @@
 .gDir {
   width: 100%;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .gDir svg:first-child {
   width: 12px;
@@ -550,7 +550,7 @@
   height: 14px;
 }
 .gFile b {
-  font: 600 12px Consolas, monospace;
+  font: 600 var(--fs-12) var(--font-mono);
   min-width: 14px;
   text-align: center;
 }
@@ -587,7 +587,7 @@
   background: var(--bg);
 }
 .gitPatch > div {
-  font: 11px/2 Consolas, monospace;
+  font: var(--fs-11)/2 var(--font-mono);
   color: var(--muted);
   overflow-wrap: anywhere;
   padding: 2px 7px;
@@ -596,7 +596,7 @@
 .gitPatch pre {
   margin: 0;
   padding: 4px 0;
-  font: 12px/1.55 Consolas, monospace;
+  font: var(--fs-12)/1.55 var(--font-mono);
   overflow: auto;
   background: var(--bg);
 }
@@ -715,7 +715,7 @@
   font-weight: 500;
 }
 .gRevision > .gEntry em {
-  font: 11px/18px Consolas, monospace;
+  font: var(--fs-11)/18px var(--font-mono);
   font-style: normal;
   color: var(--accent);
   background: var(--active);
@@ -731,10 +731,10 @@
   gap: 6px;
   padding-left: 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .gMeta button {
-  font: 12px Consolas, monospace;
+  font: var(--fs-12) var(--font-mono);
   padding: 2px 4px;
   gap: 4px;
   color: var(--muted);
@@ -745,7 +745,7 @@
 }
 .gTimeline > .positive {
   margin-left: 20px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .gDialog {
   width: min(370px, 94vw);
@@ -755,7 +755,7 @@
   border-radius: 15px;
   box-shadow: 0 14px 44px #17203924;
   padding: 18px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   overflow-wrap: anywhere;
 }
 .dark .gDialog {
@@ -765,10 +765,10 @@
   background: #121c273d;
 }
 .gDialog strong {
-  font-size: 15px;
+  font-size: var(--fs-15);
 }
 .gDialog > .gRow:first-child button {
-  font-size: 19px;
+  font-size: var(--fs-19);
   padding: 0 6px;
 }
 .gDialog input,
@@ -817,7 +817,7 @@
 }
 .gRemoteUrl {
   margin-top: 4px;
-  font: 12px/1.5 Consolas, monospace;
+  font: var(--fs-12)/1.5 var(--font-mono);
   color: var(--muted);
   overflow-wrap: anywhere;
   display: flex;
@@ -826,11 +826,11 @@
 }
 .gRemoteUrl small {
   flex: none;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   padding: 0 4px;
   border-radius: 4px;
   background: var(--soft);
-  font-size: 11px;
+  font-size: var(--fs-11);
 }
 .gRemoteBranches {
   margin-top: 8px;
@@ -841,7 +841,7 @@
   gap: 3px;
 }
 .gRemoteBranches > .gRow {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--muted);
   gap: 6px;
 }
@@ -857,7 +857,7 @@
   padding: 0;
 }
 .gTag {
-  font: 11px/18px "Segoe UI", sans-serif;
+  font: var(--fs-11)/18px var(--font-ui);
   font-style: normal;
   color: var(--accent);
   background: var(--active);

@@ -66,6 +66,7 @@ export const zhCN: Strings = {
       },
     },
     appearance: {
+      font: "字体", fontSize: "字体大小", systemFont: "系统默认",
       light: "浅色主题", dark: "深色主题", preset: "预设", reset: "恢复默认",
       custom: "自定义", background: "背景色", foreground: "前景色", accent: "强调色",
       preview: "效果预览", selection: "选中项", action: "主按钮", input: "试试输入…",

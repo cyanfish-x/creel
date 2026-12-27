@@ -196,6 +196,7 @@ export const en = {
       },
     },
     appearance: {
+      font: "Font", fontSize: "Font size", systemFont: "System default",
       light: "Light theme", dark: "Dark theme", preset: "Preset", reset: "Reset",
       custom: "Custom", background: "Background", foreground: "Foreground", accent: "Accent",
       preview: "Preview", selection: "Selected", action: "Primary", input: "Sample input",

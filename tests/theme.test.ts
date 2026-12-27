@@ -1,3 +1,4 @@
+import { readFonts } from "../src/fonts";
 import { describe, expect, test } from "bun:test";
 import { contrast, isHex, presets, readThemes, themeColors } from "../src/theme";
 
@@ -33,5 +34,13 @@ describe("appearance", () => {
       expect(c["--positive"]).not.toBe(c["--accent"]);
       expect(c["--positive"]).not.toBe(c["--negative"]);
     });
+  }
+});
+
+test("font preferences validate family and size independently", () => {
+  expect(readFonts("{")).toEqual({ family: "system", size: 14 });
+  expect(readFonts('{"family":"Georgia","size":13}')).toEqual({ family: "Georgia", size: 14 });
+  for (const size of [12, 14, 16]) {
+    expect(readFonts(JSON.stringify({ family: "unknown", size }))).toEqual({ family: "system", size });
   }
 });

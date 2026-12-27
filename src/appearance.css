@@ -1,5 +1,5 @@
 .appearance {
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .themeModes {
   display: flex;
@@ -19,7 +19,7 @@
   margin-left: auto;
   color: var(--accent);
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .themeReset:disabled {
   color: var(--muted);
@@ -37,8 +37,8 @@
   border-radius: 8px;
   background: var(--bg);
   box-shadow: var(--inset-shadow);
-  font-family: Consolas, monospace;
-  font-size: 13px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-13);
   letter-spacing: 0.4px;
 }
 .themeLabel {

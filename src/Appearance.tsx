@@ -4,6 +4,7 @@ import { Icon } from "./Icon";
 import { Select } from "./Select";
 import { channels, isHex, presets } from "./theme";
 import { useTheme } from "./ThemeRoot";
+import { families, sizes } from "./fonts";
 import "./appearance.css";
 
 function ColorField({ label, value, onChange }: {
@@ -45,7 +46,7 @@ function ColorField({ label, value, onChange }: {
 }
 
 export function Appearance() {
-  const { mode, palette, colors, onMode, onPalette } = useTheme();
+  const { mode, palette, colors, onMode, onPalette, fonts, onFonts } = useTheme();
   const t = useStrings().settings.appearance;
   const options = Object.entries(presets[mode]);
   const selected = options.find(([, p]) => channels.every((k) => p[k] === palette[k]))?.[0];
@@ -58,6 +59,20 @@ export function Appearance() {
     || colors["--accent"] !== palette.accent;
   return (
     <div className="settings-section appearance">
+      <div className="settings-card">
+        <div className="settings-row">
+          <span>{t.font}</span>
+          <Select label={t.font} value={fonts.family}
+            options={families.map(value => ({ value, label: value === "system" ? t.systemFont : value }))}
+            onChange={value => onFonts({ ...fonts, family: families.find(f => f === value) ?? "system" })} />
+        </div>
+        <div className="settings-row">
+          <span>{t.fontSize}</span>
+          <Select label={t.fontSize} value={String(fonts.size)}
+            options={sizes.map(size => ({ value: String(size), label: size + "px" }))}
+            onChange={value => onFonts({ ...fonts, size: sizes.find(n => String(n) === value) ?? 14 })} />
+        </div>
+      </div>
       <div className="themeModes">
         {(["light", "dark"] as const).map((m) => (
           <button key={m} type="button" aria-pressed={mode === m} onClick={() => onMode(m)}>
