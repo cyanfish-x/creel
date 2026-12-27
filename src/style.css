@@ -212,8 +212,9 @@ dialog::backdrop {
   align-items: center;
   justify-content: flex-end;
   height: 100%;
-  flex: none;
-  min-width: var(--chat-right);
+  /* 最大化及还原时会话宽度可接近零，给标题栏左侧留出空间。 */
+  width: var(--chat-right);
+  min-width: max-content;
 }
 .tbTools .dockMaxToggle {
   overflow: hidden;
@@ -224,12 +225,12 @@ dialog::backdrop {
 .tbTools .dockMaxToggle:disabled {
   visibility: hidden;
   width: 0;
-  margin-left: -2px;
+  margin-left: calc(-1 * var(--tool-gap));
 }
 @media (max-width: 1040px) {
   /* 覆盖式右栏不改变 main 宽度，边界只在开合时更新一次。 */
   .globalTools {
-    transition: min-width var(--transition-duration) var(--transition-ease);
+    transition: width var(--transition-duration) var(--transition-ease);
   }
 }
 .app:has(.dockMax) .overviewWrap {
@@ -245,9 +246,10 @@ dialog::backdrop {
   transition: none;
 }
 .tbTools {
+  --tool-gap: 2px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--tool-gap);
   padding-right: 6px;
 }
 .tbIcon {
