@@ -574,7 +574,7 @@ describe("SettingsDialog CLI section", () => {
     expect(html).toContain(en.cli.moreActions);
     expect(html).toContain("v0.179.0");
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("cli-btn-accent");
+    expect(html).toContain("cli-btn-mini cli-btn-accent");
     expect(html.indexOf("v0.179.0")).toBeLessThan(html.indexOf(en.cli.runtime));
     expect(html).toContain(en.cli.updateToVersion("1.6.4"));
     expect(html).toContain(en.cli.profilesLabel);

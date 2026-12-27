@@ -1005,6 +1005,18 @@
   background: var(--row-hover);
   color: var(--ink);
 }
+.cli-btn.cli-btn-mini {
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-11_5);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.cli-btn.cli-btn-mini svg {
+  width: 11px;
+  height: 11px;
+}
 .cli-btn.cli-btn-accent {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
@@ -1016,8 +1028,8 @@
   border-color: color-mix(in srgb, var(--accent) 36%, transparent);
 }
 .cli-btn.cli-btn-accent svg {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
 }
 .agent-list {
   display: flex;
@@ -1100,15 +1112,18 @@
 .agent-row .cli-up-to-date {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: var(--fs-12);
+  gap: 3px;
+  font-size: var(--fs-11_5);
   font-weight: 500;
   color: var(--muted);
 }
 .agent-row .cli-up-to-date svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   color: var(--positive);
+}
+.agent-identity .cli-profiles-text {
+  font-size: var(--fs-11_5);
 }
 .agent-row-sub {
   display: flex;

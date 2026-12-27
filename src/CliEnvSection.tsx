@@ -293,28 +293,18 @@ export function CliEnvSection({
           const needsPath = env.status === "invalid_path" || env.status === "not_found";
           const showUpdate = canUpdate && (isLoginUnsupported || !isUpToDate || updateState?.phase === "failed")
             && (isLoginUnsupported || onStartCliUpdate);
+          const blockingUpdate = showUpdate && isLoginUnsupported;
+          const inlineUpdate =
+            !busy &&
+            !needsPath &&
+            env.status !== "not_logged_in" &&
+            !isLoginUnsupported &&
+            showUpdate;
           const updateLabel = updateState?.phase === "failed"
             ? strings.cli.retryUpdate
             : hasUpdate && latestVersion
               ? strings.cli.updateToVersion(latestVersion)
               : strings.cli.update;
-          const updateButton = showUpdate && (
-            <button
-              type="button"
-              className={
-                isLoginUnsupported
-                  ? "cli-btn cli-btn-sm cli-btn-primary"
-                  : hasUpdate
-                    ? "cli-btn cli-btn-sm cli-btn-accent"
-                    : "cli-btn cli-btn-sm"
-              }
-              disabled={!onStartCliUpdate}
-              onClick={() => onStartCliUpdate?.(a)}
-            >
-              {hasUpdate && !isLoginUnsupported && <Icon name="up" />}
-              <span>{updateLabel}</span>
-            </button>
-          );
           const menuId = "agent-actions-" + a;
           const runtimeId = "agent-runtime-" + a;
           const runtimeOpen = openRuntime[a] ?? (env.status === "invalid_path");
@@ -344,9 +334,6 @@ export function CliEnvSection({
                           {"v" + env.version}
                         </span>
                       )}
-                    </div>
-
-                    <div className="agent-row-actions">
                       {!busy && isUpToDate && (
                         <span className="cli-up-to-date">
                           <Icon name="check" />
@@ -366,6 +353,24 @@ export function CliEnvSection({
                             {strings.cli.updateAvailableBadge(latestVersion)}
                           </span>
                         )}
+                      {inlineUpdate && (
+                        <button
+                          type="button"
+                          className={
+                            hasUpdate
+                              ? "cli-btn cli-btn-mini cli-btn-accent"
+                              : "cli-btn cli-btn-mini"
+                          }
+                          disabled={!onStartCliUpdate}
+                          onClick={() => onStartCliUpdate?.(a)}
+                        >
+                          {hasUpdate && <Icon name="up" />}
+                          <span>{updateLabel}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="agent-row-actions">
                       {isInstalling ? (
                         <>
                           <button
@@ -459,9 +464,16 @@ export function CliEnvSection({
                             {strings.cli.locateExe}
                           </button>
                         )
-                      ) : (
-                        updateButton
-                      )}
+                      ) : blockingUpdate ? (
+                        <button
+                          type="button"
+                          className="cli-btn cli-btn-sm cli-btn-primary"
+                          disabled={!onStartCliUpdate}
+                          onClick={() => onStartCliUpdate?.(a)}
+                        >
+                          <span>{updateLabel}</span>
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="agent-more"
