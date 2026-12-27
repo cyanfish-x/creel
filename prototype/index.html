@@ -101,14 +101,19 @@ make(1,'agy','大气散射性能分析','应该先测哪一部分？','<p>建议
 make(1,'codex','云层边缘闪烁','如何定位云层边缘闪烁？','<p>先固定相机，依次关闭时间抖动和历史帧混合，比较边缘变化。</p>','周五')
 make(2,'codex','运行渲染测试','跑一下渲染测试。','<div class="approval">允许执行 <code>pnpm test</code> 吗？<p><button class="yes" data-ok="1">允许一次</button><button data-ok="0">拒绝</button></p></div>','周四')
 make(2,'agy','相机控制器设计','怎么处理相机惯性？','<p>使用随时间指数衰减的速度，保持不同帧率下的操作手感一致。</p>','周三')
-const folded=new Set(),mobile=()=>innerWidth<=800
+for(const p of [0,1]) ['检查构建日志','修复快捷键冲突','整理测试用例','更新依赖','检查内存占用','补充文档','版本回顾'].forEach((t,i)=>make(p,'codex',t,t,'<p>已完成。</p>',(i+2)+'天前'))
+const expandedHistory=new Set(),folded=new Set(),mobile=()=>innerWidth<=800
 function sidebar(){
 let html='<div class="label">项目</div>'
 projects.forEach((name,p)=>{
 const rows=sessions.filter(s=>s.p===p&&s.t.toLowerCase().includes($('search').value.toLowerCase()))
 if(!rows.length)return
 html+='<button class="folder" data-p="'+p+'">'+icon('folder')+name+'<span class="push">'+icon(folded.has(p)?'right':'down')+'</span></button>'
-if(!folded.has(p))for(let s of rows)html+='<button data-s="'+sessions.indexOf(s)+'" class="thread '+(s===current?'active':'')+'">'+icon(s.a)+'<span>'+esc(s.t)+'</span><time class="push">'+(s.timer?'•••':s.when)+'</time></button>'
+if(folded.has(p))return
+const preview=rows.filter((s,i)=>i<5||s===current||s.timer)
+const hidden=rows.length-preview.length,more=hidden>1&&!$('search').value,expanded=expandedHistory.has(p)
+for(let s of more&&!expanded?preview:rows)html+='<button data-s="'+sessions.indexOf(s)+'" class="thread '+(s===current?'active':'')+'">'+icon(s.a)+'<span>'+esc(s.t)+'</span><time class="push">'+(s.timer?'•••':s.when)+'</time></button>'
+if(more)html+='<button class="thread" style="opacity:.75" data-history="'+p+'" aria-expanded="'+expanded+'">'+(expanded?'⌃ 收起':'⌄ 显示更多 ('+hidden+')')+'</button>'
 })
 $('nav').innerHTML=html.includes('button')?html:'<p class="label">未找到对话</p>'
 }
@@ -211,6 +216,7 @@ if(d.model!=null){current.model=Number(d.model);modelPanel()}
 if(d.level!=null)setLevel(Number(d.level))
 if(b.id==='send')send()
 if(d.s!=null)select(sessions[d.s])
+if(d.history!=null){let p=+d.history;expandedHistory.has(p)?expandedHistory.delete(p):expandedHistory.add(p);sidebar();return}
 if(d.p!=null){let p=+d.p;folded.has(p)?folded.delete(p):folded.add(p);sidebar()}
 if(d.a)pick(d.a,current.p)
 if(d.project!=null)pick(current.a,+d.project)

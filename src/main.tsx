@@ -145,6 +145,7 @@ import {
   clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  projectPreview,
   folderIndicatorKind,
   formatFullTime,
   formatSessionTime,
@@ -720,6 +721,7 @@ function App({
     {},
   );
   const [foldedPaths, setFoldedPaths] = useState<string[]>(savedLayout.foldedPaths);
+  const [expandedHistory, setExpandedHistory] = useState<string[]>([]);
   const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
   const [navHasMoreBelow, setNavHasMoreBelow] = useState(false);
   const [listMenuPos, setListMenuPos] = useState<{ top: number; left: number }>({
@@ -2108,6 +2110,38 @@ function App({
     setDockState((prev) => closeProjectTabs(prev, target.id));
     setProjectMenu(null);
   }
+  function renderProjectRows(key: string, chats: Chat[]) {
+    const preview = projectPreview(chats, readState, active, pinnedKeys);
+    const hidden = chats.length - preview.length;
+    const expanded = expandedHistory.includes(key);
+    return (
+      <>
+        {(expanded ? chats : preview).map((c) =>
+          renderThreadRow(c, false, { showPin: isChatPinned(pinnedKeys, c) }),
+        )}
+        {hidden > 0 && (
+          <button
+            type="button"
+            className="historyToggle"
+            aria-expanded={expanded}
+            onClick={(event) => {
+              const button = event.currentTarget;
+              setExpandedHistory((keys) =>
+                expanded ? keys.filter((k) => k !== key) : [...keys, key],
+              );
+              if (expanded) {
+                requestAnimationFrame(() => button.scrollIntoView({ block: "nearest" }));
+              }
+            }}
+          >
+            <span aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+            {expanded ? strings.main.lessHistory : strings.main.moreHistory(hidden)}
+          </button>
+        )}
+      </>
+    );
+  }
+
   function renderThreadRow(
     c: Chat,
     flat: boolean,
@@ -3136,11 +3170,7 @@ function App({
                       {...(isFolded ? { inert: true } : {})}
                     >
                       <div className="folderBodyInner">
-                        {projectChats.map((c) =>
-                          renderThreadRow(c, false, {
-                            showPin: isChatPinned(pinnedKeys, c),
-                          }),
-                        )}
+                        {renderProjectRows(pKey, projectChats)}
                       </div>
                     </div>
                   </section>
@@ -3346,9 +3376,7 @@ function App({
                                     {...(isFolded ? { inert: true } : {})}
                                   >
                                     <div className="folderBodyInner">
-                                      {projectChats.map((c) =>
-                                        renderThreadRow(c, false),
-                                      )}
+                                      {renderProjectRows(pKey, projectChats)}
                                     </div>
                                   </div>
                                 </section>

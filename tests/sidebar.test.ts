@@ -8,6 +8,7 @@ import {
   clampSidebarWidth,
   defaultListPrefs,
   filterAndSortChats,
+  projectPreview,
   folderIndicatorKind,
   formatFullTime,
   formatSessionTime,
@@ -475,4 +476,19 @@ test("侧栏状态收敛：会话与折叠项目按克制图形优先级分类",
   // 展开文件夹不重复显示转圈或等待审批，仅保留未读聚合点
   expect(folderIndicatorKind([idle, running, waiting], readState, undefined, false)).toBe("unread");
   expect(folderIndicatorKind([idle, { ...running, updatedAt: 900 }], readState, undefined, false)).toBe("none");
+});
+
+test("项目预览只在能节省空间时收起，并保留选中、运行、审批、未读和置顶项", () => {
+  const rows = Array.from({ length: 12 }, (_, i) => makeChat(String(i), "codex", 900 - i));
+  const state = { baseline: 1000, readAt: {} };
+  const preview = (n: number) => projectPreview(rows.slice(0, n), state, undefined, []);
+  expect(preview(6)).toHaveLength(6);
+  expect(preview(7)).toEqual(rows.slice(0, 5));
+  rows[6].status = "running";
+  rows[7].status = "waiting_approval";
+  rows[8].unread = true;
+  expect(preview(9)).toHaveLength(9);
+  const pins = togglePinnedChat([], rows[9]);
+  expect(projectPreview(rows, state, "11", pins).map((c) => c.id))
+    .toEqual(["0", "1", "2", "3", "4", "6", "7", "8", "9", "11"]);
 });

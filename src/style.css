@@ -1817,6 +1817,21 @@ details[open] > summary svg:last-child {
 .threadRow.selected.menuOpen {
   background: var(--active);
 }
+.historyToggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 6px 6px 21px;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  background: transparent;
+}
+.historyToggle span {
+  width: 16px;
+}
+.historyToggle:hover {
+  color: inherit;
+}
 .thread {
   flex: 1;
   min-width: 0;

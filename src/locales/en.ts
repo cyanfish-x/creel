@@ -979,6 +979,8 @@ export const en = {
     chatsSectionLabel: "Chats",
     newStandaloneChat: "New standalone chat",
     newChatInProject: (name: string) => `New chat in ${name}`,
+    moreHistory: (count: number) => "Show more (" + count + ")",
+    lessHistory: "Show less",
     projectActions: "Project actions",
     pinProject: "Pin project",
     unpinProject: "Unpin project",

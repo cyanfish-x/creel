@@ -835,6 +835,8 @@ export const zhCN: Strings = {
     chatsSectionLabel: "对话",
     newStandaloneChat: "新建独立对话",
     newChatInProject: (name: string) => `在「${name}」中新建对话`,
+    moreHistory: (count: number) => "显示更多 (" + count + ")",
+    lessHistory: "收起",
     projectActions: "项目操作",
     pinProject: "置顶项目",
     unpinProject: "取消置顶",

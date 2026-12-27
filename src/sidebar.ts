@@ -206,6 +206,18 @@ export function threadIndicatorKind(
 
 export type FolderIndicatorKind = "waiting" | "running" | "unread" | "none";
 
+export function projectPreview(
+  chats: Chat[], state: ReadState, activeId: string | undefined, pinned: string[],
+) {
+  if (chats.length <= 6) return chats;
+  const rows = chats.filter((c, i) =>
+    i < 5 || c.id === activeId || isActiveChat(c) ||
+    isChatUnread(c, state, activeId) || isChatPinned(pinned, c),
+  );
+  // 只隐藏一条时，展开按钮会占用同样的空间。
+  return chats.length - rows.length > 1 ? rows : chats;
+}
+
 export function folderIndicatorKind(
   chats: Pick<
     Chat,
