@@ -76,7 +76,7 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
     if (!form || !native) return;
     setError("");
     try {
-      const picked = await pickCustomAgentExecutable(strings);
+      const picked = await pickCustomAgentExecutable(strings, form.command);
       if (picked) {
         setForm((prev) => (prev ? { ...prev, command: picked } : prev));
       }

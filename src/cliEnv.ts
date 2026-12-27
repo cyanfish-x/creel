@@ -443,6 +443,7 @@ export async function checkCliUpdates(
 export async function pickCliExecutable(
   agent: Agent,
   strings: Strings = en,
+  currentPath?: string,
 ): Promise<CliEnvStatus | null> {
   const title =
     agent === "codex"
@@ -454,6 +455,7 @@ export async function pickCliExecutable(
     agent,
     title,
     filterName: strings.dialogs.executableFilter,
+    currentPath,
   });
 }
 

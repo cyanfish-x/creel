@@ -422,10 +422,12 @@ export async function listCustomAgents(): Promise<CustomAgentConfig[]> {
 
 export async function pickCustomAgentExecutable(
   strings: Strings,
+  currentPath?: string,
 ): Promise<string | null> {
   return invoke<string | null>("pick_custom_agent_executable", {
     title: strings.customAgents.pickTitle,
     filterName: strings.dialogs.executableFilter,
+    currentPath,
   });
 }
 

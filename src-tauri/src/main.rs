@@ -917,11 +917,16 @@ async fn pick_attachments_dir(
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("Select image attachment storage folder");
-    let Some(picked) = rfd::AsyncFileDialog::new()
-        .set_title(dialog_title)
-        .pick_folder()
-        .await
-    else {
+    let dialog = rfd::AsyncFileDialog::new().set_title(dialog_title);
+    let initial_dir = attachment_store
+        .current_dir()
+        .or_else(|| Some(def.clone()))
+        .and_then(|p| cli_commands::resolve_dialog_directory(&p.to_string_lossy()));
+    let dialog = match initial_dir {
+        Some(dir) => dialog.set_directory(dir),
+        None => dialog,
+    };
+    let Some(picked) = dialog.pick_folder().await else {
         return Ok(None);
     };
     let target_dir = attachments::resolve_target_attachments_dir(picked.path())?;

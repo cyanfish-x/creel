@@ -1,6 +1,38 @@
 use crate::{adapters, agent, clear_agent_caches, config, Shared};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use tauri::{Emitter, State};
+
+pub(crate) fn resolve_dialog_directory(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return None;
+    }
+    #[cfg(windows)]
+    let normalized = trimmed
+        .strip_prefix(r"\\?\")
+        .filter(|rest| !rest.starts_with(r"UNC\"))
+        .unwrap_or(trimmed);
+    #[cfg(not(windows))]
+    let normalized = trimmed;
+
+    let path = Path::new(normalized);
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut cur = if path.is_dir() {
+        Some(path)
+    } else {
+        path.parent()
+    };
+    while let Some(dir) = cur {
+        if dir.is_dir() {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
+}
 
 #[tauri::command]
 pub async fn check_cli_env(
@@ -29,6 +61,7 @@ pub async fn pick_cli_executable(
     agent: String,
     title: Option<String>,
     filter_name: Option<String>,
+    current_path: Option<String>,
 ) -> Result<Option<agent::env::CliEnvStatus>, String> {
     let Some(adapter) = adapters::registry().get(&agent) else {
         return Err("Unknown agent".into());
@@ -39,6 +72,19 @@ pub async fn pick_cli_executable(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&default_title);
     let dialog = rfd::AsyncFileDialog::new().set_title(dialog_title);
+    let initial_dir = current_path
+        .as_deref()
+        .and_then(resolve_dialog_directory)
+        .or_else(|| {
+            local_config
+                .cli_path(&agent)
+                .as_deref()
+                .and_then(resolve_dialog_directory)
+        });
+    let dialog = match initial_dir {
+        Some(dir) => dialog.set_directory(dir),
+        None => dialog,
+    };
     #[cfg(windows)]
     let dialog = {
         let label = filter_name
@@ -244,12 +290,17 @@ pub fn list_custom_agents(
 pub async fn pick_custom_agent_executable(
     title: Option<String>,
     filter_name: Option<String>,
+    current_path: Option<String>,
 ) -> Result<Option<String>, String> {
     let dialog_title = title
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("Select ACP agent executable");
     let dialog = rfd::AsyncFileDialog::new().set_title(dialog_title);
+    let dialog = match current_path.as_deref().and_then(resolve_dialog_directory) {
+        Some(dir) => dialog.set_directory(dir),
+        None => dialog,
+    };
     #[cfg(windows)]
     let dialog = {
         let label = filter_name
@@ -316,4 +367,59 @@ pub async fn delete_custom_agent(
     let descriptors = adapters::registry().descriptors();
     let _ = app.emit("agents-updated", &descriptors);
     Ok(descriptors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_dialog_directory;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn resolve_dialog_directory_handles_files_dirs_ancestors_and_relative_inputs() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("creel_dialog_dir_{stamp}"));
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("agy.exe");
+        fs::write(&exe, b"").unwrap();
+
+        // 已有文件 -> 返回所在目录
+        assert_eq!(
+            resolve_dialog_directory(&exe.to_string_lossy()),
+            Some(bin.clone())
+        );
+        // 带引号的路径 -> 正常去掉引号并定位父目录
+        assert_eq!(
+            resolve_dialog_directory(&format!("  \"{}\"  ", exe.display())),
+            Some(bin.clone())
+        );
+        // 已有目录 -> 返回目录本身
+        assert_eq!(
+            resolve_dialog_directory(&bin.to_string_lossy()),
+            Some(bin.clone())
+        );
+        // 失效深层路径 -> 向上回退到首个存在的祖先目录
+        let missing = bin.join("gone").join("nested").join("agy.exe");
+        assert_eq!(
+            resolve_dialog_directory(&missing.to_string_lossy()),
+            Some(bin.clone())
+        );
+        // 相对路径、裸命令名与空串 -> 返回 None
+        assert_eq!(resolve_dialog_directory(""), None);
+        assert_eq!(resolve_dialog_directory("   "), None);
+        assert_eq!(resolve_dialog_directory("npx"), None);
+        assert_eq!(resolve_dialog_directory("./agy.exe"), None);
+
+        #[cfg(windows)]
+        {
+            let verbatim = format!(r"\\?\{}", exe.display());
+            assert_eq!(resolve_dialog_directory(&verbatim), Some(bin.clone()));
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

@@ -63,6 +63,8 @@ export function useCliEnv({
   const [proxyError, setProxyError] = useState("");
   const [cliError, setCliError] = useState("");
   const cliCheckSeq = useRef(0);
+  const cliEnvRef = useRef(cliEnv);
+  cliEnvRef.current = cliEnv;
   const onAgentReadyRef = useRef(onAgentReady);
   onAgentReadyRef.current = onAgentReady;
 
@@ -119,7 +121,14 @@ export function useCliEnv({
     async (target: Agent) => {
       setCliError("");
       try {
-        const updated = await pickCliExecutable(target, stringsRef.current);
+        const current = cliEnvRef.current[target];
+        const currentPath =
+          current && current.status !== "checking" ? current.path : undefined;
+        const updated = await pickCliExecutable(
+          target,
+          stringsRef.current,
+          currentPath,
+        );
         if (!updated) return;
         setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
         if (updated.status === "ready") onAgentReadyRef.current(target);
