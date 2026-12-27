@@ -206,6 +206,14 @@ export const en = {
     general: {
       appearanceTitle: "Language",
       languageLabel: "Language",
+      closeLabel: "When closing the window",
+      closeDesc: "Tasks keep running in the system tray.",
+      busy: "Keep running only during tasks",
+      always: "Always minimize to tray",
+      exit: "Quit Creel",
+      completed: "Task completed",
+      failed: "Task failed",
+      approval: "Task needs approval",
       languageDesc:
         "Switch display language immediately without restarting or clearing drafts.",
       languageAuto: (resolvedNativeName: string) =>

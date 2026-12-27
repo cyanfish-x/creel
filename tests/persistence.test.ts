@@ -174,3 +174,13 @@ describe("persistence helpers", () => {
     });
   });
 });
+
+test("tray close preference survives restart and rejects unknown modes", () => {
+  const storage = memoryStorage();
+  for (const closeMode of ["always", "exit", "busy"] as const) {
+    saveSettings({ ...loadSettings(storage), closeMode }, storage);
+    expect(loadSettings(storage).closeMode ?? "busy").toBe(closeMode);
+  }
+  storage.setItem(SETTINGS_KEY, JSON.stringify({ closeMode: "invalid" }));
+  expect(loadSettings(storage).closeMode).toBeUndefined();
+});

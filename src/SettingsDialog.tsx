@@ -70,6 +70,7 @@ function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem
       icon: "sliders",
       keywords: [
         "general",
+        "tray", "close", "quit", "托盘", "关闭", "退出",
         "language",
         "locale",
         "english",
@@ -593,6 +594,22 @@ export function SettingsDialog({
                           value={settings.locale}
                           options={languageOptions}
                           onChange={updateLocale}
+                        />
+                      </div>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <strong>{strings.settings.general.closeLabel}</strong>
+                        <span>{strings.settings.general.closeDesc}</span>
+                      </div>
+                      <div className="settings-row-control">
+                        <Select
+                          label={strings.settings.general.closeLabel}
+                          value={settings.closeMode ?? "busy"}
+                          options={(["busy", "always", "exit"] as const).map(value => ({
+                            value, label: strings.settings.general[value],
+                          }))}
+                          onChange={value => onChange({ ...settings, closeMode: value as Settings["closeMode"] })}
                         />
                       </div>
                     </div>

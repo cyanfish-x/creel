@@ -5,6 +5,7 @@ import {
   newChatDraft,
   receive,
   eventQueue,
+  taskNotice,
   shouldLoadChatHistory,
 } from "../src/chat";
 
@@ -640,4 +641,14 @@ test("活跃会话不触发 history 回放，避免脏状态覆盖实时流", ()
       false,
     ),
   ).toBe(false);
+});
+
+test("task notifications prefer final status and skip cancelled or resolved requests", () => {
+  const request = { approval: { id: "a" } };
+  expect(taskNotice([{ delta: "text" }])).toBeNull();
+  expect(taskNotice([request])).toBe("approval");
+  expect(taskNotice([request, { approvalResolved: { id: "a" } }])).toBeNull();
+  expect(taskNotice([request, { finished: true, stopped: true }])).toBeNull();
+  expect(taskNotice([request, { finished: true, error: "failed" }])).toBe("failed");
+  expect(taskNotice([{ finished: true }])).toBe("completed");
 });

@@ -16,10 +16,16 @@
 - Windows x64 在 PATH 目录查原生 exe 和 Codex npm 包内的供应商二进制，Agy 还检查本地应用数据目录，并支持通过 [本地配置](../src-tauri/src/config.rs)（`app_data_dir()/local-config.json`）持久化用户通过原生文件选择器授予的手动 CLI 路径（手动路径失效时明确报错，不静默回退）。CLI 环境探测与一键无黑框登录见 [env.rs](../src-tauri/src/agent/env.rs)；图片附件在 [attachments.rs](../src-tauri/src/attachments.rs) 中按 SHA-256 去重、自动清理孤儿与超期/超额文件，并支持跨盘安全迁移自定义目录（配合 `asset_protocol_scope().allow_directory` 动态放行）。新目录由本机选择器授予（或由受信任的原生 CLI 列表返回后在 Rust 侧登记），前端只传数字项目 ID，不传任意外部程序、路径或命令行。升级 npm 包布局后需复查发现逻辑。
 - **轻量双语国际化（i18n）**：零第三方依赖，前端文案集中于 [en.ts](../src/locales/en.ts)（基准真相源）与 [zh-CN.ts](../src/locales/zh-CN.ts)，通过 [i18n.tsx](../src/i18n.tsx) 支持 `auto`（默认跟随系统语言，最长前缀匹配）/ `en` / `zh-CN` 实时切换并同步 `<html lang>`。跨端状态机（`phase`/`outcome`/`stopped`/`approvalResolved.selectedKind`/`authMethod`/`detailCode`/`messageCode`/`titleKey`/`grantRoot`）全部使用语言无关枚举码，高频业务错误通过 [errors.ts](../src/errors.ts) 解析 `[CREEL_ERR:<CODE>(:<arg>)]` 前缀（严禁把路径塞进错误码头部），原生文件/目录选择弹窗标题由前端传入当前语言文案；磁盘缓存 `history_cache.rs`、`models.rs`、`usage.rs` 的 `CACHE_VERSION` 均升至 `2`。外部贡献者新增语言只需复制 `en.ts` 翻译并在 `src/i18n.tsx` 注册。
 
+## 窗口与后台任务
+
+[系统托盘](../src-tauri/src/tray.rs)按 Rust 会话的 busy 状态计数，含等待审批的轮次。默认有运行中会话时关窗只隐藏窗口，空闲时退出。设置中可改为始终隐藏或退出应用。隐藏后最后一个任务结束仍保留进程，便于通过托盘、再次启动或 Windows 通知返回。主动退出时若有会话运行会先确认，进程退出时清理终端和 CLI 管理任务。仅有独立终端或 CLI 安装任务不会触发默认隐藏。
+
+Windows 通知仅在主窗口隐藏或失焦时发送，点击后按会话 ID 定位。真正退出、关机或崩溃后无法接管执行中的轮次。如需跨进程接管，再评估独立后台服务和协议重连。
+
 ## 后续设计目标（未全部实现）
 
 - 默认权限与默认模型/档位已通过 [settings.ts](../src/settings.ts) 持久化到 `localStorage`（`creel.settings.v1`），主题沿用 `localStorage`；布局状态（左右栏开合、右栏宽度、折叠项目）、已打开项目与活动项目、以及新对话/续聊/Git 提交草稿已通过 [persistence.ts](../src/persistence.ts) 持久化（`creel.layout.v1`、`creel.workspace.v1`、`creel.drafts.v1`）。启动时通过受限命令 `restore_folders` 校验并重新登记仍存在的目录。后续按需在设置面板中补齐默认模型可视化管理。
-- 断线时清除旧连接的审批句柄，忽略迟到事件，禁止自动重发。活动任务退出前提示用户，不能承诺关机后继续。
+- 断线时清除旧连接的审批句柄，忽略迟到事件，禁止自动重发。
 - 输入区展示最近确认的模型与档位。Codex 在新轮提交前校验选项组合。Agy 先改模型，从回执重建可选档位，再提交有效强度。模型切换成功但强度失败时显示原生实际值。生成中的修改排到下轮，不能改写历史。缺少能力时隐藏对应控件。
 
 ## 运行与故障处理

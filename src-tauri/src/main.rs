@@ -7,6 +7,7 @@ mod config;
 mod fs;
 mod git;
 mod terminal;
+mod tray;
 mod token_stats;
 
 use serde_json::{json, Value};
@@ -1034,6 +1035,7 @@ fn open_attachments_dir(
 
 #[tauri::command]
 async fn send(
+    app: tauri::AppHandle,
     tasks: State<'_, agent::env::CliTaskRegistry>,
     state: State<'_, Shared>,
     cache: State<'_, agent::ModelCache>,
@@ -1102,6 +1104,7 @@ async fn send(
         };
         (cwd, native, dir)
     };
+    tray::refresh(&app);
     // 对照当前 (agent, cwd) 已发现的 Skill 白名单校验前端传来的 path，防止任意路径注入。
     if let Some(obj) = choice.as_object_mut() {
         if let Some(raw_skills) = obj.remove("skills") {
@@ -1175,6 +1178,7 @@ async fn send(
     session.steer = None;
     session.approval = None;
     drop(store);
+    tray::refresh(&app);
     // 终态与增量走同一有序通道，避免大输出晚于命令返回。
     let finish_event = match result {
         Ok(agent::RunOutcome::Completed) => serde_json::json!({"finished": true}),
@@ -1190,6 +1194,7 @@ fn main() {
         folder.pop();
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::restore(app)))
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(false)
@@ -1339,13 +1344,7 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
             let window = builder.build()?;
-            let win_handle = app.handle().clone();
-            window.on_window_event(move |event| {
-                if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
-                    win_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
-                    win_handle.state::<terminal::TerminalManager>().close_all();
-                }
-            });
+            tray::install(app.handle(), &window)?;
             Ok(())
         })
         .manage(Mutex::new(Store {
@@ -1353,6 +1352,8 @@ fn main() {
             ..Store::default()
         }))
         .invoke_handler(tauri::generate_handler![
+            tray::tray_preferences,
+            tray::task_notification,
             initial_folder,
             no_project_folder,
             list_agents,
@@ -1407,7 +1408,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Creel 启动失败")
         .run(|app_handle, event| {
-            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+            if matches!(event, tauri::RunEvent::Exit) {
                 app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
                 app_handle.state::<terminal::TerminalManager>().close_all();
             }

@@ -119,6 +119,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   defaultSourceForAgent,
   eventQueue,
+  taskNotice,
   chatHistory,
   chatTitle,
   isDesktopSource,
@@ -1771,6 +1772,24 @@ function App({
   function patch(id: string, update: (c: Chat) => Chat) {
     setChats((prev) => prev.map((c) => (c.id === id ? update(c) : c)));
   }
+  const selectFromTray = useRef<(id: string) => void>(() => {});
+  useLayoutEffect(() => {
+    selectFromTray.current = id => {
+      if (chats.some(c => c.id === id)) select(id);
+    };
+  });
+  useEffect(() => {
+    if (!native) return;
+    void invoke("tray_preferences", {
+      mode: settings.closeMode ?? "busy", english: activeLocale.startsWith("en"),
+    });
+  }, [native, settings.closeMode, activeLocale]);
+  useEffect(() => {
+    if (!native) return;
+    const subscription = listen<string>("tray-select", e => selectFromTray.current(e.payload));
+    return () => { void subscription.then(unlisten => unlisten()); };
+  }, [native]);
+
   function select(id: string) {
     if (atBottom(stream.current!)) positions.current.delete(active);
     else positions.current.set(active, stream.current!.scrollTop);
@@ -2549,6 +2568,12 @@ function App({
           ),
         );
         const ended = batch.find((e) => e.finished);
+        const notice = taskNotice(batch);
+        if (native && notice) {
+          const message = strings.settings.general[notice];
+          void invoke("task_notification", { chat: active, message: agent + " · " + message })
+            .catch(console.warn);
+        }
         if (ended) {
           dispatching.current.delete(active);
           if (!background) {

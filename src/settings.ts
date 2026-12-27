@@ -19,6 +19,7 @@ export type ModelPreference = {
 };
 
 export type Settings = {
+  closeMode?: "busy" | "always" | "exit";
   locale: LocalePreference;
   defaultPermissions: Record<Agent, string>;
   defaultModels?: Partial<Record<Agent, ModelPreference>>;
@@ -89,6 +90,7 @@ export function loadSettings(
       if (pref) defaultModels[a.id] = pref;
     }
     return {
+      ...(parsed.closeMode === 'always' || parsed.closeMode === 'exit' ? { closeMode: parsed.closeMode } : {}),
       locale: sanitizeLocalePreference(parsed.locale),
       defaultPermissions,
       defaultModels,
