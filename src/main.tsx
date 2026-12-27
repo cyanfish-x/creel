@@ -119,6 +119,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   defaultSourceForAgent,
   eventQueue,
+  isChatReading,
   taskNotice,
   chatHistory,
   chatTitle,
@@ -525,6 +526,7 @@ function App({
   useEffect(startUpdateChecks, []);
   const stringsRef = useRef(strings);
   stringsRef.current = strings;
+  const [settingsSuspended, setSettingsSuspended] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
     useState<SectionId>("general");
@@ -922,9 +924,61 @@ function App({
     listPrefs.time !== "all" ||
     Boolean(listPrefs.archived);
   const filtersActive = hasActiveFilters(listPrefs);
+  const [foreground, setForeground] = useState(!native);
+  const foregroundRef = useRef(foreground);
+  foregroundRef.current = foreground;
+  useEffect(() => {
+    if (!native) return;
+    let disposed = false;
+    let revision = 0;
+    const refresh = async () => {
+      const request = ++revision;
+      const visible = await invoke<boolean>("window_foreground");
+      if (!disposed && request === revision) setForeground(visible);
+    };
+    const subscription = getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (payload) void refresh();
+      else {
+        revision++;
+        if (!disposed) setForeground(false);
+      }
+    });
+    void subscription.then(refresh);
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten());
+    };
+  }, [native]);
+  const [narrowDock, setNarrowDock] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1040px)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 1040px)");
+    const sync = () => setNarrowDock(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const reading = isChatReading({
+    foreground,
+    settingsOpen,
+    settingsSuspended,
+    onboardingOpen,
+    searchOpen,
+    showOverview,
+    previewOpen: Boolean(previewImg),
+    dockCovering: dock && (dockMax || narrowDock),
+  });
+  const readingId = reading ? active : "";
+  useEffect(() => {
+    if (!reading || !current.unread) return;
+    setReadState(prev => markChatRead(prev, current));
+    patch(current.id, c => ({ ...c, unread: false }));
+  }, [reading, current]);
   const unreadCount = history
     .filter((c) => !isChatArchived(archivedKeys, c))
-    .filter((c) => isChatUnread(c, readState, active)).length;
+    .filter((c) => isChatUnread(c, readState, readingId)).length;
   const visibleRealProjects = visibleProjects.filter((p) => !isNoProject(p));
   const {
     pinnedProjects: pinnedProjectItems,
@@ -1165,6 +1219,10 @@ function App({
   }, []);
   const openSettings = useCallback(
     (section: SectionId = "general") => {
+      if (settingsSuspended) {
+        setSettingsSuspended(false);
+        return;
+      }
       setSettingsSection(section);
       setSettingsOpen(true);
       if (section === "cli" && isTauri()) {
@@ -1178,9 +1236,10 @@ function App({
         void refreshStorageStats();
       }
     },
-    [refreshCliEnv, refreshStorageStats],
+    [refreshCliEnv, refreshStorageStats, settingsSuspended],
   );
   const openOnboardingPreview = useCallback(() => {
+    setSettingsSuspended(false);
     setSettingsOpen(false);
     setCliError("");
     setStorageError("");
@@ -1779,14 +1838,25 @@ function App({
   const selectFromTray = useRef<(id: string) => void>(() => {});
   useLayoutEffect(() => {
     selectFromTray.current = id => {
-      if (chats.some(c => c.id === id)) select(id);
+      if (!chats.some(c => c.id === id)) return;
+      if (settingsOpen) setSettingsSuspended(true);
+      setOnboardingOpen(false);
+      setSearchOpen(false);
+      setOverviewOpen(false);
+      setPreviewImg(null);
+      setChatMenu(null);
+      setProjectMenu(null);
+      closeImageMenu();
+      setDockMax(false);
+      if (innerWidth <= 1040) setDock(false);
+      select(id, true);
     };
   });
   useEffect(() => {
     if (!native) return;
     void invoke("tray_preferences", {
       mode: settings.closeMode ?? "busy", english: activeLocale.startsWith("en"),
-    });
+    }).catch(console.warn);
   }, [native, settings.closeMode, activeLocale]);
   useEffect(() => {
     if (!native) return;
@@ -1794,15 +1864,15 @@ function App({
     return () => { void subscription.then(unlisten => unlisten()); };
   }, [native]);
 
-  function select(id: string) {
+  function select(id: string, fromTray = false) {
     if (atBottom(stream.current!)) positions.current.delete(active);
     else positions.current.set(active, stream.current!.scrollTop);
     if (innerWidth <= 800) setSide(false);
     setSearch("");
     selectedId.current = id;
     const target = chats.find((c) => c.id === id);
-    if (target) setReadState((prev) => markChatRead(prev, target));
-    patch(id, (c) => ({ ...c, unread: false }));
+    if (!fromTray && target) setReadState((prev) => markChatRead(prev, target));
+    patch(id, (c) => ({ ...c, unread: fromTray ? c.unread : false }));
     setActive(id);
     setMenu("");
     input.current?.focus();
@@ -2150,7 +2220,7 @@ function App({
     flat: boolean,
     opts?: { projectLabel?: string; showPin?: boolean },
   ) {
-    const indicator = threadIndicatorKind(c, readState, active);
+    const indicator = threadIndicatorKind(c, readState, readingId);
     const sortAt = chatSortAt(c);
     const timeText = formatSessionTime(
       sortAt,
@@ -2551,7 +2621,6 @@ function App({
     }
     const index = turns.length;
     const startedAt = Date.now();
-    let boundNativeId = chat.nativeId;
     if (!queued) {
       setReadState((prev) =>
         markChatRead(prev, { ...chat, updatedAt: startedAt }, startedAt),
@@ -2582,10 +2651,6 @@ function App({
     let sawContext = false;
     const enqueue = eventQueue(
       (batch) => {
-        const background = selectedId.current !== active;
-        for (const e of batch) {
-          if (e.nativeId && !boundNativeId) boundNativeId = e.nativeId;
-        }
         if (batch.some((e) => e.contextUsage)) sawContext = true;
         const latestRateLimits = [...batch]
           .reverse()
@@ -2600,7 +2665,7 @@ function App({
         setChats((prev) =>
           batch.reduce(
             (list, event) =>
-              receive(list, active, index, event, event.receivedAt, background),
+              receive(list, active, index, event, event.receivedAt, true),
             prev,
           ),
         );
@@ -2613,22 +2678,6 @@ function App({
         }
         if (ended) {
           dispatching.current.delete(active);
-          if (!background) {
-            const endedAt = ended.receivedAt ?? Date.now();
-            setReadState((prev) =>
-              markChatRead(
-                prev,
-                {
-                  id: active,
-                  agent,
-                  nativeId: boundNativeId,
-                  updatedAt: endedAt,
-                  turns: [],
-                },
-                endedAt,
-              ),
-            );
-          }
         }
         if (ended?.error && shouldRefreshEnvOnError(ended.error)) {
           void refreshCliEnv(agent);
@@ -2637,7 +2686,7 @@ function App({
           void loadUsage(agent, true);
         }
       },
-      () => selectedId.current !== active || document.hidden,
+      () => selectedId.current !== active || !foregroundRef.current,
     );
     events.onmessage = enqueue;
     try {
@@ -3082,7 +3131,7 @@ function App({
                 const folderStatus = folderIndicatorKind(
                   projectChats,
                   readState,
-                  active,
+                  readingId,
                   isFolded,
                 );
                 return (
@@ -3273,7 +3322,7 @@ function App({
                               const folderStatus = folderIndicatorKind(
                                 projectChats,
                                 readState,
-                                active,
+                                readingId,
                                 isFolded,
                               );
                               return (
@@ -3507,7 +3556,7 @@ function App({
               const target =
                 chats.find((c) => c.id === chatMenu.chat.id) ?? chatMenu.chat;
               const pinned = isChatPinned(pinnedKeys, target);
-              const unread = isChatUnread(target, readState, active);
+              const unread = isChatUnread(target, readState, readingId);
               return (
                 <div
                   className="menu threadMenu"
@@ -4723,8 +4772,12 @@ function App({
       <SettingsDialog
         tasksRunning={chats.some((chat) => Boolean(chat.status)) ||
           [cliUpdate, cliInstall, cliLogin].some((tasks) => Object.values(tasks).some((item) => item?.phase === "running"))}
+        suspended={settingsSuspended}
         open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setSettingsSuspended(false);
+          setSettingsOpen(false);
+        }}
         settings={settings}
         onChange={updateSettings}
         initialSection={settingsSection}

@@ -771,6 +771,27 @@ export function taskNotice(batch: Event[]) {
   return pending.size ? "approval" : null;
 }
 
+export function isChatReading(state: {
+  foreground: boolean;
+  settingsOpen: boolean;
+  settingsSuspended: boolean;
+  onboardingOpen: boolean;
+  searchOpen: boolean;
+  showOverview: boolean;
+  previewOpen: boolean;
+  dockCovering: boolean;
+}): boolean {
+  return (
+    state.foreground &&
+    !(state.settingsOpen && !state.settingsSuspended) &&
+    !state.onboardingOpen &&
+    !state.searchOpen &&
+    !state.showOverview &&
+    !state.previewOpen &&
+    !state.dockCovering
+  );
+}
+
 export function eventQueue(
   consume: (batch: Event[]) => void,
   immediate: () => boolean,

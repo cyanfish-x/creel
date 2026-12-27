@@ -5,6 +5,7 @@ import {
   newChatDraft,
   receive,
   eventQueue,
+  isChatReading,
   taskNotice,
   shouldLoadChatHistory,
 } from "../src/chat";
@@ -651,4 +652,32 @@ test("task notifications prefer final status and skip cancelled or resolved requ
   expect(taskNotice([request, { finished: true, stopped: true }])).toBeNull();
   expect(taskNotice([request, { finished: true, error: "failed" }])).toBe("failed");
   expect(taskNotice([{ finished: true }])).toBe("completed");
+});
+
+test("isChatReading requires foreground window and no blocking overlay", () => {
+  const clear = {
+    foreground: true,
+    settingsOpen: false,
+    settingsSuspended: false,
+    onboardingOpen: false,
+    searchOpen: false,
+    showOverview: false,
+    previewOpen: false,
+    dockCovering: false,
+  };
+  expect(isChatReading(clear)).toBe(true);
+  expect(isChatReading({ ...clear, foreground: false })).toBe(false);
+  expect(isChatReading({ ...clear, settingsOpen: true })).toBe(false);
+  expect(
+    isChatReading({ ...clear, settingsOpen: true, settingsSuspended: true }),
+  ).toBe(true);
+  for (const key of [
+    "onboardingOpen",
+    "searchOpen",
+    "showOverview",
+    "previewOpen",
+    "dockCovering",
+  ]) {
+    expect(isChatReading({ ...clear, [key]: true })).toBe(false);
+  }
 });

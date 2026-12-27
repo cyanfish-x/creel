@@ -300,6 +300,7 @@ export function matchPermissionVisibility(
 
 export function SettingsDialog({
   open,
+  suspended = false,
   onClose,
   settings,
   onChange,
@@ -339,6 +340,7 @@ export function SettingsDialog({
   onCleanupStorage,
 }: {
   open: boolean;
+  suspended?: boolean;
   onClose: () => void;
   settings: Settings;
   onChange: (next: Settings) => void;
@@ -396,6 +398,10 @@ export function SettingsDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    if (open && suspended) {
+      if (dialog.open) dialog.close();
+      return;
+    }
     if (open) {
       if (!dialog.open) dialog.showModal();
       if (!wasOpenRef.current) {
@@ -403,9 +409,6 @@ export function SettingsDialog({
         setSection(initialSection);
         setConfirmClearAll(false);
         setTimeout(() => searchRef.current?.focus(), 0);
-      } else {
-        setSection(initialSection);
-        setConfirmClearAll(false);
       }
       wasOpenRef.current = true;
     } else {
@@ -413,7 +416,7 @@ export function SettingsDialog({
       wasOpenRef.current = false;
       if (dialog.open) dialog.close();
     }
-  }, [open, initialSection, statsSession]);
+  }, [open, suspended, initialSection, statsSession]);
 
   const filteredNav = useMemo(() => {
     const q = query.trim().toLowerCase();

@@ -1193,6 +1193,10 @@ fn main() {
     if folder.ends_with("src-tauri") && folder.join("tauri.conf.json").exists() {
         folder.pop();
     }
+    let mut context = tauri::generate_context!();
+    if cfg!(debug_assertions) {
+        context.config_mut().identifier.push_str(".debug");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::restore(app)))
         .plugin(
@@ -1354,6 +1358,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             tray::tray_preferences,
             tray::task_notification,
+            tray::window_foreground,
             initial_folder,
             no_project_folder,
             list_agents,
@@ -1405,7 +1410,7 @@ fn main() {
             terminal::terminal_resize,
             terminal::terminal_close
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Creel 启动失败")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {

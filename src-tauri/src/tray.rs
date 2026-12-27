@@ -1,4 +1,4 @@
-use crate::Shared;
+use crate::{config::LocalConfigStore, Shared};
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -35,10 +35,21 @@ fn running(app: &AppHandle) -> usize {
         .count()
 }
 pub fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || refresh_menu(&handle));
+}
+
+fn refresh_menu(app: &AppHandle) {
     let Some(t) = app.try_state::<Tray>() else {
         return;
     };
     let en = t.prefs.lock().unwrap().english;
+    let _ = t
+        .open
+        .set_text(if en { "Open Creel" } else { "打开 Creel" });
+    let _ = t
+        .quit
+        .set_text(if en { "Quit Creel" } else { "退出 Creel" });
     let n = running(app);
     let label = if en {
         format!("Running tasks: {n}")
@@ -51,21 +62,17 @@ pub fn refresh(app: &AppHandle) {
     }
 }
 #[tauri::command]
-pub async fn tray_preferences(app: AppHandle, mode: Mode, english: bool) {
+pub async fn tray_preferences(app: AppHandle, mode: Mode, english: bool) -> Result<(), String> {
     if let Some(t) = app.try_state::<Tray>() {
         *t.prefs.lock().unwrap() = Preferences { mode, english };
-        let _ = t.open.set_text(if english {
-            "Open Creel"
-        } else {
-            "打开 Creel"
-        });
-        let _ = t.quit.set_text(if english {
-            "Quit Creel"
-        } else {
-            "退出 Creel"
-        });
         refresh(&app);
     }
+    app.state::<LocalConfigStore>()
+        .cache_close_mode(match mode {
+            Mode::Busy => "busy",
+            Mode::Exit => "exit",
+            Mode::Always => "always",
+        })
 }
 pub fn restore(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -74,6 +81,14 @@ pub fn restore(app: &AppHandle) {
         let _ = w.set_focus();
     }
 }
+fn cached_mode(mode: Option<&str>) -> Mode {
+    match mode {
+        Some("always") => Mode::Always,
+        Some("exit") => Mode::Exit,
+        _ => Mode::Busy,
+    }
+}
+
 fn hide(mode: Mode, n: usize) -> bool {
     matches!(mode, Mode::Always) || matches!(mode, Mode::Busy) && n > 0
 }
@@ -103,8 +118,13 @@ pub fn install(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result<
     let open = MenuItem::with_id(app, "open", "打开 Creel", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出 Creel", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&count, &open, &quit_item])?;
+    let cached = app.state::<LocalConfigStore>().close_mode();
+    let mode = cached_mode(cached.as_deref());
     app.manage(Tray {
-        prefs: Mutex::default(),
+        prefs: Mutex::new(Preferences {
+            mode,
+            english: false,
+        }),
         count,
         open,
         quit: quit_item,
@@ -153,6 +173,15 @@ pub fn install(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result<
     Ok(())
 }
 #[tauri::command]
+pub fn window_foreground(app: AppHandle) -> bool {
+    app.get_webview_window("main").is_some_and(|w| {
+        w.is_visible().unwrap_or(false)
+            && !w.is_minimized().unwrap_or(true)
+            && w.is_focused().unwrap_or(false)
+    })
+}
+
+#[tauri::command]
 pub async fn task_notification(
     app: AppHandle,
     chat: String,
@@ -160,10 +189,7 @@ pub async fn task_notification(
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if app
-            .get_webview_window("main")
-            .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
-        {
+        if window_foreground(app.clone()) {
             return Ok(());
         }
         let id = app.config().identifier.clone();
@@ -171,8 +197,8 @@ pub async fn task_notification(
             .title("Creel")
             .text1(&message)
             .on_activated(move |_| {
-                restore(&app);
                 let _ = app.emit("tray-select", &chat);
+                restore(&app);
                 Ok(())
             })
             .show()
@@ -186,5 +212,18 @@ fn close_policy() {
         assert_eq!(hide(Mode::default(), n), n > 0);
         assert!(hide(Mode::Always, n));
         assert!(!hide(Mode::Exit, n));
+    }
+}
+
+#[test]
+fn close_policy_before_webview_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    for value in ["always", "exit", "busy", "unknown"] {
+        let store = LocalConfigStore::with_dir(dir.path().to_owned());
+        store.cache_close_mode(value).unwrap();
+        let saved = LocalConfigStore::with_dir(dir.path().to_owned()).snapshot();
+        let mode = cached_mode(saved.close_mode.as_deref());
+        assert_eq!(hide(mode, 0), value == "always");
+        assert_eq!(hide(mode, 1), value != "exit");
     }
 }

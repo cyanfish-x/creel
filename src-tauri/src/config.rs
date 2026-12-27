@@ -334,6 +334,8 @@ pub struct LocalConfig {
     pub proxy: ProxyConfig,
     #[serde(default)]
     pub custom_agents: Vec<CustomAgentConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_mode: Option<String>,
 }
 
 impl Default for LocalConfig {
@@ -344,6 +346,7 @@ impl Default for LocalConfig {
             attachments: AttachmentsConfig::default(),
             proxy: ProxyConfig::default(),
             custom_agents: Vec::new(),
+            close_mode: None,
         }
     }
 }
@@ -468,6 +471,25 @@ impl LocalConfigStore {
         }
         *guard = candidate;
         Ok(next)
+    }
+
+    pub fn close_mode(&self) -> Option<String> {
+        self.state.lock().unwrap().close_mode.clone()
+    }
+
+    pub fn cache_close_mode(&self, mode: &str) -> Result<(), String> {
+        let _write_guard = self.write_lock.lock().unwrap();
+        let mut guard = self.state.lock().unwrap();
+        if guard.close_mode.as_deref().unwrap_or("busy") == mode {
+            return Ok(());
+        }
+        let mut candidate = guard.clone();
+        candidate.close_mode = Some(mode.to_owned());
+        if let Some(file) = &self.path {
+            save_to_disk(file, &candidate)?;
+        }
+        *guard = candidate;
+        Ok(())
     }
 
     pub fn set_attachments_dir(&self, dir: Option<String>) -> Result<(), String> {
