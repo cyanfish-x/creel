@@ -492,3 +492,25 @@ test("项目预览只在能节省空间时收起，并保留选中、运行、�
   expect(projectPreview(rows, state, "11", pins).map((c) => c.id))
     .toEqual(["0", "1", "2", "3", "4", "6", "7", "8", "9", "11"]);
 });
+
+test("纯对话先分离置顶项，再折叠历史并保留当前会话", () => {
+  const chats = Array.from({ length: 9 }, (_, i) =>
+    makeChat(String(i), "codex", 900 - i, 99, {
+      project: { id: 99, path: "no-project", isNoProject: true },
+    }),
+  );
+  const pins = togglePinnedChat([], chats[0]);
+  const { standaloneChats } = partitionPinnedSidebar({
+    projects: [],
+    filteredChats: chats,
+    pinnedChatKeys: pins,
+    pinnedProjectKeys: [],
+    getProjectKey: (p) => p.path,
+    isNoProject: (c) => Boolean(c.project.isNoProject),
+    group: "project",
+    includeEmptyProjects: true,
+  });
+  expect(standaloneChats).toHaveLength(8);
+  const preview = projectPreview(standaloneChats, { baseline: 1000, readAt: {} }, "8", pins);
+  expect(preview.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "8"]);
+});

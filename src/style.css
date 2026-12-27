@@ -1841,6 +1841,7 @@ details[open] > summary svg:last-child {
   font-size: var(--fs-13);
   background: transparent;
 }
+.standaloneSection .historyToggle,
 .thread.flat {
   padding-left: 10px;
 }

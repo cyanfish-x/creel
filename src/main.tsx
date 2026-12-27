@@ -2110,14 +2110,15 @@ function App({
     setDockState((prev) => closeProjectTabs(prev, target.id));
     setProjectMenu(null);
   }
-  function renderProjectRows(key: string, chats: Chat[]) {
+  function renderHistoryRows(key: string, chats: Chat[]) {
+    const standalone = key === NO_PROJECT_KEY;
     const preview = projectPreview(chats, readState, active, pinnedKeys);
     const hidden = chats.length - preview.length;
     const expanded = expandedHistory.includes(key);
     return (
       <>
         {(expanded ? chats : preview).map((c) =>
-          renderThreadRow(c, false, { showPin: isChatPinned(pinnedKeys, c) }),
+          renderThreadRow(c, standalone, { showPin: isChatPinned(pinnedKeys, c) }),
         )}
         {hidden > 0 && (
           <button
@@ -3170,7 +3171,7 @@ function App({
                       {...(isFolded ? { inert: true } : {})}
                     >
                       <div className="folderBodyInner">
-                        {renderProjectRows(pKey, projectChats)}
+                        {renderHistoryRows(pKey, projectChats)}
                       </div>
                     </div>
                   </section>
@@ -3376,7 +3377,7 @@ function App({
                                     {...(isFolded ? { inert: true } : {})}
                                   >
                                     <div className="folderBodyInner">
-                                      {renderProjectRows(pKey, projectChats)}
+                                      {renderHistoryRows(pKey, projectChats)}
                                     </div>
                                   </div>
                                 </section>
@@ -3436,9 +3437,7 @@ function App({
                           {...(isCollapsed ? { inert: true } : {})}
                         >
                           <div className="folderBodyInner">
-                            {standaloneChats.map((c) =>
-                              renderThreadRow(c, true),
-                            )}
+                            {renderHistoryRows(NO_PROJECT_KEY, standaloneChats)}
                           </div>
                         </div>
                       </section>
