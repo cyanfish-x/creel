@@ -144,7 +144,7 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
         {native && !form && (
           <button
             type="button"
-            className="cli-btn"
+            className="cli-btn cli-btn-sm"
             onClick={() => {
               setError("");
               setForm(emptyForm());
@@ -168,7 +168,7 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
       ) : (
         <>
           {form && (
-            <form className="cli-card custom-agent-form" onSubmit={handleSubmit}>
+            <form className="settings-card custom-agent-form" onSubmit={handleSubmit}>
               <div className="custom-agent-grid">
                 <label className="custom-agent-field">
                   <span>{s.nameLabel}</span>
@@ -274,73 +274,87 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
           {items.length === 0 ? (
             !form && <div className="custom-agent-empty">{s.empty}</div>
           ) : (
-            <div className="cli-card-list">
-              {items.map((item) => (
-                <div key={item.id} className="cli-card">
-                  <div className="cli-card-head">
-                    <div className="cli-card-title">
-                      <Icon name="spark" />
-                      <strong>{item.name}</strong>
-                      <span className="custom-agent-id">{item.id}</span>
+            <div className="settings-card agent-list">
+              {items.map((item) => {
+                const cmdText = [item.command, ...item.args].join(" ");
+                return (
+                  <div key={item.id} className="agent-row">
+                    <div className="agent-row-main">
+                      <div className="agent-avatar">
+                        <Icon name="spark" />
+                      </div>
+                      <div className="agent-row-body">
+                        <div className="agent-row-top">
+                          <div className="agent-identity">
+                            <strong>{item.name}</strong>
+                            <span className="custom-agent-id">{item.id}</span>
+                          </div>
+                          <div className="agent-row-actions">
+                            <button
+                              type="button"
+                              className="cli-btn cli-btn-sm"
+                              disabled={busy}
+                              onClick={() => void handleToggle(item)}
+                            >
+                              {item.enabled ? s.disabled : s.enabled}
+                            </button>
+                            <button
+                              type="button"
+                              className="cli-btn cli-btn-sm"
+                              disabled={busy}
+                              onClick={() => {
+                                setError("");
+                                setForm({
+                                  editingId: item.id,
+                                  id: item.id,
+                                  idTouched: true,
+                                  name: item.name,
+                                  command: item.command,
+                                  argsLine: formatArgsLine(item.args),
+                                  env: item.env ?? {},
+                                  enabled: item.enabled,
+                                });
+                              }}
+                            >
+                              {s.editBtn}
+                            </button>
+                            <button
+                              type="button"
+                              className="cli-btn cli-btn-sm btn-danger-outline"
+                              disabled={busy}
+                              onClick={() => void handleDelete(item.id)}
+                            >
+                              {s.deleteBtn}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="agent-row-sub">
+                          <div className="agent-summary">
+                            <span
+                              className={
+                                item.enabled
+                                  ? "agent-status ok"
+                                  : "agent-status checking"
+                              }
+                            >
+                              {item.enabled ? s.enabled : s.disabled}
+                            </span>
+                            <span
+                              className="agent-summary-sep"
+                              aria-hidden="true"
+                            >
+                              ·
+                            </span>
+                            <code className="custom-agent-cmd" title={cmdText}>
+                              {cmdText}
+                            </code>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <span
-                      className={
-                        item.enabled
-                          ? "cli-badge cli-badge-ok"
-                          : "cli-badge cli-badge-checking"
-                      }
-                    >
-                      {item.enabled ? s.enabled : s.disabled}
-                    </span>
                   </div>
-                  <div className="cli-meta">
-                    <div className="cli-meta-row">
-                      <span className="cli-meta-label">{s.commandLabel}</span>
-                      <code className="cli-meta-value">
-                        {[item.command, ...item.args].join(" ")}
-                      </code>
-                    </div>
-                  </div>
-                  <div className="cli-actions">
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={busy}
-                      onClick={() => void handleToggle(item)}
-                    >
-                      {item.enabled ? s.disabled : s.enabled}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={busy}
-                      onClick={() => {
-                        setError("");
-                        setForm({
-                          editingId: item.id,
-                          id: item.id,
-                          idTouched: true,
-                          name: item.name,
-                          command: item.command,
-                          argsLine: formatArgsLine(item.args),
-                          env: item.env ?? {},
-                          enabled: item.enabled,
-                        });
-                      }}
-                    >
-                      {s.editBtn}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={busy}
-                      onClick={() => void handleDelete(item.id)}
-                    >
-                      {s.deleteBtn}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </>
