@@ -2,6 +2,14 @@
 
 在仓库根目录按 [README](../README.md) 配好 Bun、Cargo、Windows 编译工具并安装依赖。提交前跑 `bun run verify`。任一步失败都会中止，修复后重跑整条命令。首次编译可能下载依赖，测试本身不启动 CLI、不读取账户。
 
+## 离线覆盖率
+
+需要量化回归缺口时运行 `bun run coverage`，首次使用先通过 `rustup component add llvm-tools-preview` 安装当前工具链的 LLVM 工具。命令会重新运行 Bun 测试及插桩的 Rust 测试，不替代日常类型检查。结果保存在本地 `coverage/`，不参与提交。
+
+- `report.md` 按未命中行数排序，列出行和函数的命中数、总数与比例。变化列以本机上次成功采集的 `counts.json` 为基准，跨分支或工具链升级后先核对统计范围。原始 LCOV 文件为 `frontend.info`、`rust.info`。
+- 前端只统计进入 Bun 报告的 src 下 TS/TSX，排除类型声明。Rust 只统计 src-tauri/src，排除独立 tests.rs，仍包含同文件内嵌测试。未收录文件单列，不进入分母。不合并两端比例，不计桌面回归和分支覆盖率。
+- 优先核查数据丢失、消息串台、失败后无法恢复等行为。没有稳定的统一分母前，不设百分比门禁。
+
 ## 后台桌面验证
 
 Windows 上运行 `bun run dev:verify node <脚本路径>`，也可换成 Bun 或其他验证命令。入口先编译 debug EXE，再启动临时本地前端和独立 WebView2。命令退出时回收实例、服务和临时目录，返回该命令的退出码。截图需另存到临时目录之外。此入口按需运行，不并入离线 verify。
