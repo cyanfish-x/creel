@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { receive, running, type Chat } from "../src/chat";
+import { receive, restoredTurns, running, type Chat } from "../src/chat";
 import {
   collectOverviewTasks,
   countActiveOverviewTasks,
@@ -430,4 +430,26 @@ test("概览按会话可见宽度判断并排、覆盖和极窄窗口", () => {
   });
   expect(overviewBounds(210, 990, 474).fits).toBe(true);
   expect(overviewBounds(210, 990, 473).fits).toBe(false);
+});
+
+test("历史派发和后台命令没有实时证据时不计活跃，保留终态与原始快照", () => {
+  const dispatched = { kind: "subAgent", status: "dispatched", subAgent: { state: "dispatched" } };
+  const turns = [
+    { question: "audit", reply: "", notice: "", blocks: [
+      dispatched, dispatched, "reply",
+      { kind: "commandExecution", background: true, status: "in_progress" },
+      { kind: "subAgent", status: "failed" },
+      { ...dispatched, subAgent: { state: "completed" } },
+    ] },
+  ];
+  const chat = baseChat({ status: "", turns: restoredTurns(turns) });
+  expect(chat.turns[0].blocks).toMatchObject([
+    { status: "unknown", subAgent: { state: "unknown" } },
+    { status: "unknown", subAgent: { state: "unknown" } },
+    "reply", { status: "unknown" }, { status: "failed" }, { status: "completed" },
+  ]);
+  expect(countActiveOverviewTasks(chat)).toBe(0);
+  expect(collectOverviewTasks(chat).activeCount).toBe(0);
+  expect(dispatched.subAgent.state).toBe("dispatched");
+  expect(countActiveOverviewTasks(baseChat({ turns }))).toBeGreaterThanOrEqual(2);
 });

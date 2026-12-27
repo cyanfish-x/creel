@@ -386,6 +386,28 @@ export function running(b: Activity) {
   );
 }
 
+// load_session 只提供历史快照，没有实时订阅。保留协议原文，展示时不推断成功或仍在运行。
+export function restoredTurns(turns: Turn[]): Turn[] {
+  return turns.map(turn => {
+    if (!turn.blocks) return turn;
+    const blocks = turn.blocks.map(block => {
+      if (typeof block === "string") return block;
+      const state = block.subAgent?.state;
+      const pendingState = state && running({ status: state });
+      if (!running(block) && !pendingState) return block;
+      const status = running(block)
+        ? (state && !pendingState ? state : "unknown")
+        : block.status ?? "unknown";
+      return {
+        ...block,
+        status,
+        ...(pendingState ? { subAgent: { ...block.subAgent, state: status } } : {}),
+      };
+    });
+    return { ...turn, blocks };
+  });
+}
+
 function mergeSubAgent(
   prev?: SubAgentInfo,
   incoming?: SubAgentInfo,

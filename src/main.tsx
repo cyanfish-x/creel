@@ -122,6 +122,7 @@ import {
   isChatReading,
   taskNotice,
   chatHistory,
+  restoredTurns,
   chatTitle,
   isDesktopSource,
   mergeRemoteSessions,
@@ -1930,7 +1931,7 @@ function App({
           }
           return {
             ...c,
-            turns: data.turns,
+            turns: restoredTurns(data.turns),
             ...(data.contextUsage ? { contextUsage: data.contextUsage } : {}),
             ...(nextModel ? { historyModel: nextModel } : {}),
             ...(nextEffort ? { historyEffort: nextEffort } : {}),
