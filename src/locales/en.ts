@@ -843,6 +843,7 @@ export const en = {
     switchScopeAria: "Switch search type",
   },
   markdown: {
+    copyCode: "Copy code",
     clickToPreview: (path: string) => `${path} (click to preview)`,
   },
   sidebar: {

@@ -1558,6 +1558,36 @@ kbd {
   border-radius: 10px;
   font-size: var(--fs-14);
 }
+.messageCode {
+  margin: 1em 0;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.messageCodeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 2px 14px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+.messageCodeHeader > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.messageCodeHeader .replyActions {
+  opacity: 1;
+  margin: 0;
+  flex: none;
+}
+.reply .messageCode pre {
+  margin: 0;
+  background: transparent;
+  border-radius: 0 0 10px 10px;
+}
 .reply pre code {
   padding: 0;
 }

@@ -700,6 +700,7 @@ export const zhCN: Strings = {
     switchScopeAria: "切换搜索类型",
   },
   markdown: {
+    copyCode: "复制代码",
     clickToPreview: (path: string) => `${path}（点击预览）`,
   },
   sidebar: {

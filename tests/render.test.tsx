@@ -108,6 +108,16 @@ test("Codex 记忆引用合并去重，正文示例、空行与未知指令边�
   }
 });
 
+test("消息代码块独立复制，流式围栏保留语言，行内代码不显示按钮", () => {
+  for (const status of ["生成中", ""]) {
+    const delta = "行内 `x`\n\n~~~\nfirst\n~~~\n\n~~~ts meta\n  second" + (status ? "" : "\n~~~");
+    const html = renderToStaticMarkup(<Reply status={status} turn={stream([{ delta }])} />);
+    expect(html.match(/aria-label="Copy code"/g)).toHaveLength(2);
+    expect(html).toContain("<span>ts</span>");
+    expect(html).toContain("  second");
+  }
+});
+
 function stream(events: Event[]) {
   let chats: Chat[] = [
     {

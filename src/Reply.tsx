@@ -55,6 +55,25 @@ export type OpenDiffFn = (input: {
 
 const InPreContext = createContext(false);
 
+function CodeBlock({ text, language, children }: {
+  text: string;
+  language?: string;
+  children: ReactNode;
+}) {
+  const s = useStrings();
+  return (
+    <div className="messageCode">
+      <div className="messageCodeHeader">
+        <span>{language}</span>
+        <MessageActions text={text} label={s.markdown.copyCode} />
+      </div>
+      <InPreContext.Provider value={true}>
+        <pre>{children}</pre>
+      </InPreContext.Provider>
+    </div>
+  );
+}
+
 function renderMentions(
   children: ReactNode,
   projectPath?: string,
@@ -160,11 +179,19 @@ export const TextBlock = memo(function TextBlock({
         }
         return <span>{children}</span>;
       },
-      pre: ({ children }) => (
-        <InPreContext.Provider value={true}>
-          <pre>{children}</pre>
-        </InPreContext.Provider>
-      ),
+      pre: ({ children, node }) => {
+        const code = node?.children[0];
+        const classes = code?.type === "element" ? code.properties.className : undefined;
+        const language = Array.isArray(classes)
+          ? classes.map(String).find(name => name.startsWith("language-"))?.slice(9)
+          : undefined;
+        const content = code?.type === "element" ? code.children[0] : undefined;
+        return (
+          <CodeBlock language={language} text={content?.type === "text" ? content.value : ""}>
+            {children}
+          </CodeBlock>
+        );
+      },
       code: ({ className, children }) => (
         <InlineCode
           className={className}
@@ -777,9 +804,9 @@ function GrowingBlock({
       ).test(body)
     )
       return (
-        <pre>
+        <CodeBlock text={body} language={open[0].slice(open[1].length).trim().split(/\s+/)[0]}>
           <code>{body}</code>
-        </pre>
+        </CodeBlock>
       );
   }
   return (
