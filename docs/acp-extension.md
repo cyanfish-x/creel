@@ -91,7 +91,7 @@ Creel 不另造私有基础协议，外部接入采用 **“标准 ACP 核心 + 
 
 ## 4. 在 Creel 中注册自定义 ACP Agent
 
-在 Creel **「设置 → CLI 环境 → 自定义 ACP 助手」** 中添加，配置持久化于 Creel 应用数据目录下的 `local-config.json`：
+在 Creel **「设置 → AI 助手 → 自定义 ACP 助手」** 中添加，配置持久化于 Creel 应用数据目录下的 `local-config.json`：
 
 ```json
 {

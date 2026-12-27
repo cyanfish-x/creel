@@ -569,7 +569,11 @@ describe("SettingsDialog CLI section", () => {
     expect(hasCliUpdate(cliEnv.agy, partial)).toBe(true);
     expect(mergeCliChecks(partial, latest).codex?.failed).toBeUndefined();
     expect(html).toContain(en.cli.updateAvailableBadge("0.180.0"));
-    expect(html).toContain(en.cli.updateAvailableBadge("1.6.4"));
+    expect(html).not.toContain(en.cli.updateAvailableBadge("1.6.4"));
+    expect(html).toContain(en.cli.runtime);
+    expect(html).toContain(en.cli.moreActions);
+    expect(html).toContain("v0.179.0");
+    expect(html.indexOf("v0.179.0")).toBeLessThan(html.indexOf(en.cli.runtime));
     expect(html).toContain(en.cli.updateToVersion("1.6.4"));
     expect(html).toContain(en.cli.profilesLabel);
     expect(html).toContain(`${en.cli.profileCli} / ${en.cli.profileDesktop}`);

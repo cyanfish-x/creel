@@ -550,13 +550,6 @@
   gap: 6px;
   min-width: 0;
 }
-.cli-version-cell {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
 .cli-release-link {
   color: var(--accent);
   font-size: var(--fs-12);
@@ -970,3 +963,42 @@
   padding: 1px 6px;
   border-radius: 5px;
 }
+
+/* Built-in agents */
+[data-cli-agent] { gap: 10px; }
+[data-cli-agent] :is(.cli-card-head,.cli-card-title) { flex-wrap: wrap; gap: 8px; }
+[data-cli-agent] .cli-card-title svg { width: 20px; height: 20px; }
+[data-cli-agent] .cli-card-title strong { font-size: var(--fs-16,16px); }
+[data-cli-agent] .cli-card-head > .cli-actions { margin-left: auto; align-items: center; }
+.agent-version, .agent-status, [data-cli-agent] .cli-up-to-date {
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.agent-status { display: inline-flex; align-items: center; gap: 5px; }
+.agent-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.agent-status.ok::before { background: #26ac7e; }
+.agent-status.warn::before { background: #e59a25; }
+.agent-status.danger::before { background: #e46161; }
+[data-cli-agent] .cli-meta-row { grid-template-columns: 7em minmax(0,1fr); overflow-wrap: anywhere; }
+.agent-runtime, [data-cli-agent] > .cli-meta { margin-left: 28px; min-width: 0; }
+[data-cli-agent] > .cli-meta:empty { display: none; }
+.agent-runtime summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: var(--fs-12_5); }
+.agent-runtime summary:hover { color: inherit; }
+.agent-runtime .cli-meta { border-top: 1px solid var(--line); padding-top: 10px; margin: 10px 0 6px; }
+.agent-runtime .cli-path-cell { background: var(--bg); border-radius: 6px; padding: 4px 8px; justify-content: space-between; }
+.agent-runtime .cli-path-text { font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.agent-more, .agent-menu > :is(a,button), .agent-runtime .cli-btn, .cli-section-actions .cli-btn {
+  background: transparent; box-shadow: none; border: 0; color: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 6px 8px;
+}
+.agent-more svg,.agent-menu svg { width: 15px; height: 15px; }
+.agent-more:hover,.agent-menu > :is(a,button):hover,.agent-runtime .cli-btn:hover,.cli-section-actions .cli-btn:hover {
+  background: color-mix(in srgb,currentColor 8%,transparent);
+}
+.agent-menu {
+  position: fixed; inset: auto; margin: 4px 0;
+  top: anchor(bottom); right: anchor(right); position-try-fallbacks: flip-block;
+  background: var(--popover-bg); color: inherit; border: 1px solid var(--popover-border);
+  border-radius: 10px; padding: 5px; box-shadow: var(--popover-shadow);
+}
+.agent-menu > :is(a,button) { display: flex; width: 100%; font-size: var(--fs-12_5); justify-content: flex-start; }

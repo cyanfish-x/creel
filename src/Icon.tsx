@@ -28,6 +28,7 @@ export const ICON_PATHS: Record<string, string> = {
   learn: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20",
   spark: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8L19 17Z",
   diff: "M12 4v16M5 9h4M7 7v4M15 15h4M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1Z",
+  bot: "M12 7V3H9M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 12v3m8-3v3M1 12v3m22-3v3",
   term: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
   check: "M4 12l5 5L20 6",
   copy: "M9 9h12v12H9zM15 6V3H3v12h3",

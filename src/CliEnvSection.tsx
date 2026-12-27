@@ -277,78 +277,140 @@ export function CliEnvSection({
             updateState?.phase === "failed" ||
             installState?.phase === "failed";
 
+
+          const busy = isInstalling || isUpdating || isLoggingIn;
+          const needsPath = env.status === "invalid_path" || env.status === "not_found";
+          const showUpdate = canUpdate && (isLoginUnsupported || !isUpToDate || updateState?.phase === "failed")
+            && (isLoginUnsupported || onStartCliUpdate);
+          const updateButton = showUpdate && (
+            <button type="button" className={hasUpdate || isLoginUnsupported ? "cli-btn cli-btn-primary" : "cli-btn"}
+              disabled={!onStartCliUpdate} onClick={() => onStartCliUpdate?.(a)}>
+              {updateState?.phase === "failed" ? strings.cli.retryUpdate
+                : hasUpdate && latestVersion ? strings.cli.updateToVersion(latestVersion) : strings.cli.update}
+            </button>
+          );
+          const menuId = "agent-actions-" + a;
           return (
             <div key={a} className="cli-card" data-cli-agent={a}>
               <div className="cli-card-head">
                 <div className="cli-card-title">
                   <Icon name={a} />
                   <strong>{name}</strong>
-                </div>
-                <span className={`cli-badge cli-badge-${tone}`}>{label}</span>
-              </div>
-
-              <dl className="cli-meta">
-                <div className="cli-meta-row">
-                  <dt>{strings.cli.versionLabel}</dt>
-                  <dd className="cli-version-cell" title={check?.checkedAt ? strings.cli.lastCheck + " " + new Date(check.checkedAt).toLocaleString() : undefined}>
-                    <span>
-                      {isChecking ? strings.cli.checking : env.version || "—"}
+                  {!isChecking && env.version && (
+                    <span className="agent-version" title={check?.checkedAt ? strings.cli.lastCheck + " " + new Date(check.checkedAt).toLocaleString() : undefined}>
+                      {"v" + env.version}
                     </span>
-                    {hasUpdate && latestVersion && (
-                      <span className="cli-update-pill">
-                        {strings.cli.updateAvailableBadge(latestVersion)}
-                      </span>
-                    )}
-                    {isUpToDate && (
-                      <span className="cli-up-to-date">
-                        <span aria-hidden="true">✓</span>
-                        {strings.cli.upToDate}
-                      </span>
-                    )}
-                    {check?.failed && !isChecking && env.version && (
-                      <span className="cli-profiles-text">{strings.cli.checkFailed}</span>
-                    )}
-                    {a === "codex" && !isChecking && env.canUpdate && (
-                      <span className="cli-profiles-text">npm</span>
-                    )}
-                    {notes && (
-                      <ExternalLink className="cli-release-link" href={notes} onErrorChange={setFailedUrl}>
-                        {strings.cli.releaseNotes} ↗
-                      </ExternalLink>
-                    )}
-                    {notes && failedUrl === notes && <code>{notes}</code>}
-                  </dd>
+                  )}
+                  <span className={"agent-status " + tone}>{label}</span>
                 </div>
-                {profileLabels.length > 1 && (
-                  <div className="cli-meta-row">
-                    <dt>{strings.cli.profilesLabel}</dt>
-                    <dd className="cli-profiles-text">
-                      {profileLabels.join(" / ")}
-                    </dd>
-                  </div>
-                )}
-                <div className="cli-meta-row">
-                  <dt>{strings.cli.locationLabel}</dt>
-                  <dd className="cli-path-cell">
-                    {!isChecking && env.source && (
-                      <span
-                        className={
-                          isManual ? "cli-source-tag manual" : "cli-source-tag"
-                        }
+                <div className="cli-actions">
+                  {!busy && isUpToDate && <span className="cli-up-to-date">✓ {strings.cli.upToDate}</span>}
+                  {!busy && check?.failed && !isChecking && env.version && <span className="cli-profiles-text">{strings.cli.checkFailed}</span>}
+                  {!busy && hasUpdate && latestVersion && (!showUpdate || env.status === "not_logged_in") && (
+                    <span className="cli-update-pill">{strings.cli.updateAvailableBadge(latestVersion)}</span>
+                  )}
+                  {isInstalling ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cli-btn cli-btn-primary"
+                        disabled
                       >
-                        {sourceLabel(env.source, strings)}
-                      </span>
-                    )}
-                    <span
-                      className="cli-path-text"
-                      title={!isChecking ? env.path : undefined}
-                    >
-                      {isChecking
-                        ? strings.cli.checking
-                        : env.path || strings.cli.notDetected}
-                    </span>
-                  </dd>
+                        {formatElapsedLabel(
+                          installState?.startedAt,
+                          elapsedNow,
+                          strings.cli.installing,
+                          strings.cli.installingElapsed,
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        onClick={() => onCancelCliInstall?.(a)}
+                      >
+                        {strings.common.cancel}
+                      </button>
+                    </>
+                  ) : isUpdating ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cli-btn cli-btn-primary"
+                        disabled
+                      >
+                        {formatElapsedLabel(
+                          updateState?.startedAt,
+                          elapsedNow,
+                          strings.cli.updating,
+                          strings.cli.updatingElapsed,
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        onClick={() => onCancelCliUpdate?.(a)}
+                      >
+                        {strings.common.cancel}
+                      </button>
+                    </>
+                  ) : isLoggingIn ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cli-btn cli-btn-primary"
+                        disabled
+                      >
+                        {strings.cli.waitingBrowser}
+                      </button>
+                      <button
+                        type="button"
+                        className="cli-btn"
+                        onClick={() => onCancelCliLogin?.(a)}
+                      >
+                        {strings.common.cancel}
+                      </button>
+                    </>
+                  ) : env.status === "not_logged_in" ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cli-btn cli-btn-primary"
+                        disabled={!onStartCliLogin}
+                        onClick={() => onStartCliLogin?.(a)}
+                      >
+                        {loginState?.phase === "failed"
+                          ? strings.cli.retrySignIn
+                          : strings.cli.signIn}
+                      </button>
+                    </>
+                  ) : needsPath ? (
+                    env.status === "not_found" && onStartCliInstall ? (
+                      <button type="button" className="cli-btn cli-btn-primary" onClick={() => onStartCliInstall(a)}>
+                        {installState?.phase === "failed" ? strings.cli.retryInstall : strings.cli.install}
+                      </button>
+                    ) : (
+                      <button type="button" className="cli-btn cli-btn-primary" disabled={!onPickCli} onClick={() => onPickCli?.(a)}>
+                        {strings.cli.locateExe}
+                      </button>
+                    )
+                  ) : updateButton}
+                  <button type="button" className="agent-more" style={{ anchorName: "--" + menuId }} popoverTarget={menuId} aria-label={strings.cli.moreActions + " · " + name}>
+                    <Icon name="more" />
+                  </button>
+                  <div id={menuId} style={{ positionAnchor: "--" + menuId }} popover="auto" className="agent-menu"
+                    onClick={e => { if ((e.target as Element).closest("button,a")) e.currentTarget.hidePopover(); }}>
+                    <button type="button" disabled={busy || isChecking || !onRecheckCli} onClick={() => onRecheckCli?.(a)}>
+                      <Icon name="refresh" /> {strings.cli.recheck}
+                    </button>
+                    {!busy && env.status === "not_logged_in" && updateButton}
+                    {notes && <ExternalLink className="cli-release-link" href={notes} onErrorChange={setFailedUrl}>
+                      {strings.cli.releaseNotes} ↗
+                    </ExternalLink>}
+                  </div>
                 </div>
+              </div>
+              {notes && failedUrl === notes && <code>{notes}</code>}
+              <dl className="cli-meta">
                 {!isChecking && formatAuthSummary(env, strings) && (
                   <div className="cli-meta-row">
                     <dt>{strings.cli.authLabel}</dt>
@@ -363,7 +425,47 @@ export function CliEnvSection({
                     </dd>
                   </div>
                 )}
+                {profileLabels.length > 1 && (
+                  <div className="cli-meta-row">
+                    <dt>{strings.cli.profilesLabel}</dt>
+                    <dd className="cli-profiles-text">
+                      {profileLabels.join(" / ")}
+                    </dd>
+                  </div>
+                )}
               </dl>
+              <details className="agent-runtime" open={env.status === "invalid_path" ? true : undefined}>
+                <summary>{strings.cli.runtime}</summary>
+                <dl className="cli-meta">
+                  {a === "codex" && !isChecking && env.canUpdate && (
+                    <div className="cli-meta-row"><dt>{strings.cli.channel}</dt><dd>npm</dd></div>
+                  )}
+                  <div className="cli-meta-row">
+                    <dt>{strings.cli.locationLabel}</dt>
+                    <dd className="cli-actions">
+                      {!isChecking && env.source && sourceLabel(env.source, strings)}
+                      {(!needsPath || (env.status === "not_found" && onStartCliInstall)) &&
+                        <button type="button" className="cli-btn" disabled={busy || !onPickCli} onClick={() => onPickCli?.(a)}>
+                          {env.status === "not_logged_in" ? strings.cli.locateFile : strings.cli.changePath}
+                        </button>}
+                      {isManual && <button type="button" className="cli-btn" disabled={busy || !onClearCli} onClick={() => onClearCli?.(a)}>
+                        {strings.cli.restoreAuto}
+                      </button>}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="cli-path-cell">
+                  <bdi className="cli-path-text" title={isChecking ? undefined : env.path}>
+                    {isChecking ? strings.cli.checking : env.path && env.path.length > 54 ? env.path.slice(0, 10) + "…" + env.path.slice(-40) : env.path || strings.cli.notDetected}
+                  </bdi>
+                  {!isChecking && env.path && (
+                    <button type="button" className="agent-more" aria-label={strings.common.copy}
+                      onClick={() => copyText(env.path!, () => flashCopied("path:" + a))}>
+                      <Icon name={copiedKey === "path:" + a ? "check" : "copy"} />
+                    </button>
+                  )}
+                </div>
+              </details>
 
               {loginState?.phase === "running" && loginState.authUrl && (
                 <div className="cli-auth-fallback">
@@ -432,233 +534,6 @@ export function CliEnvSection({
                     waitingText={strings.cli.waitingOutput}
                   />
                 )}
-
-              <div className="cli-actions">
-                {isInstalling ? (
-                  <>
-                    <button
-                      type="button"
-                      className="cli-btn cli-btn-primary"
-                      disabled
-                    >
-                      {formatElapsedLabel(
-                        installState?.startedAt,
-                        elapsedNow,
-                        strings.cli.installing,
-                        strings.cli.installingElapsed,
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      onClick={() => onCancelCliInstall?.(a)}
-                    >
-                      {strings.common.cancel}
-                    </button>
-                  </>
-                ) : isUpdating ? (
-                  <>
-                    <button
-                      type="button"
-                      className="cli-btn cli-btn-primary"
-                      disabled
-                    >
-                      {formatElapsedLabel(
-                        updateState?.startedAt,
-                        elapsedNow,
-                        strings.cli.updating,
-                        strings.cli.updatingElapsed,
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      onClick={() => onCancelCliUpdate?.(a)}
-                    >
-                      {strings.common.cancel}
-                    </button>
-                  </>
-                ) : isLoggingIn ? (
-                  <>
-                    <button
-                      type="button"
-                      className="cli-btn cli-btn-primary"
-                      disabled
-                    >
-                      {strings.cli.waitingBrowser}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      onClick={() => onCancelCliLogin?.(a)}
-                    >
-                      {strings.common.cancel}
-                    </button>
-                  </>
-                ) : env.status === "not_logged_in" ? (
-                  <>
-                    <button
-                      type="button"
-                      className="cli-btn cli-btn-primary"
-                      disabled={!onStartCliLogin}
-                      onClick={() => onStartCliLogin?.(a)}
-                    >
-                      {loginState?.phase === "failed"
-                        ? strings.cli.retrySignIn
-                        : strings.cli.signIn}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={!onPickCli}
-                      onClick={() => onPickCli?.(a)}
-                    >
-                      {strings.cli.locateFile}
-                    </button>
-                    {isManual && (
-                      <button
-                        type="button"
-                        className="cli-btn"
-                        disabled={!onClearCli}
-                        onClick={() => onClearCli?.(a)}
-                      >
-                        {strings.cli.restoreAuto}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={isChecking || !onRecheckCli}
-                      onClick={() => onRecheckCli?.(a)}
-                    >
-                      {strings.cli.recheck}
-                    </button>
-                    {canUpdate &&
-                      (!isUpToDate || updateState?.phase === "failed") &&
-                      onStartCliUpdate && (
-                      <button
-                        type="button"
-                        className={
-                          hasUpdate ? "cli-btn cli-btn-primary" : "cli-btn"
-                        }
-                        disabled={isChecking}
-                        onClick={() => onStartCliUpdate(a)}
-                      >
-                        {updateState?.phase === "failed"
-                          ? strings.cli.retryUpdate
-                          : hasUpdate && latestVersion
-                            ? strings.cli.updateToVersion(latestVersion)
-                            : strings.cli.update}
-                      </button>
-                    )}
-                  </>
-                ) : env.status === "not_found" ||
-                  env.status === "invalid_path" ? (
-                  <>
-                    {env.status === "not_found" && onStartCliInstall && (
-                      <button
-                        type="button"
-                        className="cli-btn cli-btn-primary"
-                        onClick={() => onStartCliInstall(a)}
-                      >
-                        {installState?.phase === "failed"
-                          ? strings.cli.retryInstall
-                          : strings.cli.install}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={
-                        env.status === "not_found" && onStartCliInstall
-                          ? "cli-btn"
-                          : "cli-btn cli-btn-primary"
-                      }
-                      disabled={!onPickCli}
-                      onClick={() => onPickCli?.(a)}
-                    >
-                      {strings.cli.locateExe}
-                    </button>
-                    {isManual && (
-                      <button
-                        type="button"
-                        className="cli-btn"
-                        disabled={!onClearCli}
-                        onClick={() => onClearCli?.(a)}
-                      >
-                        {strings.cli.restoreAuto}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={isChecking || !onRecheckCli}
-                      onClick={() => onRecheckCli?.(a)}
-                    >
-                      {strings.cli.recheck}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {canUpdate && isLoginUnsupported && (
-                      <button
-                        type="button"
-                        className="cli-btn cli-btn-primary"
-                        disabled={!onStartCliUpdate}
-                        onClick={() => onStartCliUpdate?.(a)}
-                      >
-                        {updateState?.phase === "failed"
-                          ? strings.cli.retryUpdate
-                          : strings.cli.update}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={isChecking || !onRecheckCli}
-                      onClick={() => onRecheckCli?.(a)}
-                    >
-                      {strings.cli.recheck}
-                    </button>
-                    <button
-                      type="button"
-                      className="cli-btn"
-                      disabled={!onPickCli}
-                      onClick={() => onPickCli?.(a)}
-                    >
-                      {strings.cli.changePath}
-                    </button>
-                    {canUpdate &&
-                      !isLoginUnsupported &&
-                      (!isUpToDate || updateState?.phase === "failed") &&
-                      onStartCliUpdate && (
-                      <button
-                        type="button"
-                        className={
-                          hasUpdate ? "cli-btn cli-btn-primary" : "cli-btn"
-                        }
-                        disabled={isChecking}
-                        onClick={() => onStartCliUpdate(a)}
-                      >
-                        {updateState?.phase === "failed"
-                          ? strings.cli.retryUpdate
-                          : hasUpdate && latestVersion
-                            ? strings.cli.updateToVersion(latestVersion)
-                            : strings.cli.update}
-                      </button>
-                    )}
-                    {isManual && (
-                      <button
-                        type="button"
-                        className="cli-btn"
-                        disabled={!onClearCli}
-                        onClick={() => onClearCli?.(a)}
-                      >
-                        {strings.cli.restoreAuto}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
 
               {upgradeHintCmd && (
                 <div className="cli-upgrade-hint">
