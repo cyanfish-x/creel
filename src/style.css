@@ -212,10 +212,25 @@ dialog::backdrop {
   align-items: center;
   justify-content: flex-end;
   height: 100%;
-}
-.globalTools.docked {
-  width: var(--chat-right);
   flex: none;
+  min-width: var(--chat-right);
+}
+.tbTools .dockMaxToggle {
+  overflow: hidden;
+  transition:
+    width var(--transition-duration) var(--transition-ease),
+    margin-left var(--transition-duration) var(--transition-ease);
+}
+.tbTools .dockMaxToggle:disabled {
+  visibility: hidden;
+  width: 0;
+  margin-left: -2px;
+}
+@media (max-width: 1040px) {
+  /* 覆盖式右栏不改变 main 宽度，边界只在开合时更新一次。 */
+  .globalTools {
+    transition: min-width var(--transition-duration) var(--transition-ease);
+  }
 }
 .app:has(.dockMax) .overviewWrap {
   display: none;

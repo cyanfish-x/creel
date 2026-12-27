@@ -2871,29 +2871,25 @@ function App({
             flashLocated(el);
           }}
         />
-        <div
-          className={docked ? "globalTools docked" : "globalTools"}
-          data-tauri-drag-region
-        >
+        <div className="globalTools" data-tauri-drag-region>
           <div className="tbTools">
             <ThemeToggle />
-            {dock && (
-              <button
-                className="tbIcon"
-                title={
-                  dockMax
-                    ? strings.main.restoreDockTitle
-                    : strings.main.maxDockTitle
-                }
-                aria-label={
-                  dockMax ? strings.main.restoreDockAria : strings.main.maxDockAria
-                }
-                aria-pressed={dockMax}
-                onClick={() => setDockMax((v) => !v)}
-              >
-                <Icon name={dockMax ? "restore" : "maximize"} />
-              </button>
-            )}
+            <button
+              className="tbIcon dockMaxToggle"
+              disabled={!dock}
+              title={
+                dockMax
+                  ? strings.main.restoreDockTitle
+                  : strings.main.maxDockTitle
+              }
+              aria-label={
+                dockMax ? strings.main.restoreDockAria : strings.main.maxDockAria
+              }
+              aria-pressed={dockMax}
+              onClick={() => setDockMax((v) => !v)}
+            >
+              <Icon name={dockMax ? "restore" : "maximize"} />
+            </button>
             <button
               className="tbIcon flip"
               title={dock ? strings.main.collapseDock : strings.main.openDock}
