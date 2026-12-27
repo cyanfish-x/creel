@@ -555,6 +555,47 @@ fn stop_session(
 }
 
 #[tauri::command]
+async fn fork_session(
+    state: State<'_, Shared>,
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    project: usize,
+    agent: String,
+    chat: Option<String>,
+    native_id: String,
+    source: Option<String>,
+    keep: usize, total: usize,
+) -> Result<String, String> {
+    let adapter = adapters::registry()
+        .get(&agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
+    let (cwd, app_data_dir) = {
+        let store = state.lock().unwrap();
+        let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        ensure_no_project_dir(&store, project, &cwd)?;
+        if is_session_busy_for_load(&store, project, &agent, chat.as_deref(), &native_id) {
+            return Err("[CREEL_ERR:SESSION_BUSY] Session is currently running.".into());
+        }
+        let dir = store
+            .session_dirs
+            .get(&(agent.clone(), native_id.clone()))
+            .cloned()
+            .or_else(|| adapter.resolve_app_data_dir(source.as_deref()).map(str::to_owned));
+        (cwd, dir)
+    };
+    let path = local_config.cli_path(&agent);
+    let id = agent::history::fork_session(&agent, &cwd, &native_id, keep, total,
+        app_data_dir.as_deref(), path.as_deref()).await?;
+    if let Some(dir) = app_data_dir {
+        state.lock().unwrap().session_dirs.insert((agent.clone(), id.clone()), dir);
+    }
+    if let Err(err) = attachment_store.fork_turns(&agent, &native_id, &id, keep) {
+        eprintln!("Fork attachment index: {err}");
+    }
+    Ok(id)
+}
+
+#[tauri::command]
 async fn load_session(
     state: State<'_, Shared>,
     history_cache: State<'_, agent::HistoryCache>,
@@ -1431,6 +1472,7 @@ fn main() {
             get_token_stats,
             list_sessions,
             search_sessions,
+            fork_session,
             load_session,
             pick_folder,
             restore_folders,

@@ -1959,6 +1959,28 @@ function App({
         if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(targetAgent);
       });
   }
+  const [forking, setForking] = useState(false);
+  async function forkSession(keep: number) {
+    if (forking || !current.nativeId) return;
+    setForking(true);
+    try {
+      const source = resolveChatSource(current);
+      const nativeId = await invoke<string>("fork_session", {
+        project: project.id, agent, chat: active, nativeId: current.nativeId,
+        source, keep, total: turns.length,
+      });
+      const summary = {
+        agent, source, nativeId, project: project.id, cwd: project.path,
+        isNoProject: project.isNoProject, title: "⑂ " + current.title, updatedAt: Date.now(),
+      };
+      if (selectedId.current === active) openSummary(summary, "native:" + agent + ":" + nativeId);
+      else setChats(prev => mergeRemoteSessions(prev, [summary]));
+    } catch (err) {
+      showToast(formatError(err, strings.errors), true);
+    } finally {
+      setForking(false);
+    }
+  }
   function openSearchHit(hit: (typeof searchResults)[number]) {
     setSearchOpen(false);
     const existing = chats.find((c) => c.id === hit.chatId);
@@ -1966,8 +1988,10 @@ function App({
       select(hit.chatId);
       return;
     }
-    const s = hit.summary;
-    const id = hit.chatId;
+    openSummary(hit.summary, hit.chatId);
+  }
+  function openSummary(s: SessionSummary, id: string) {
+
     if (atBottom(stream.current!)) positions.current.delete(active);
     else positions.current.set(active, stream.current!.scrollTop);
     if (innerWidth <= 800) setSide(false);
@@ -4014,6 +4038,9 @@ function App({
                 ))}
                 <div className="answerBlock">
                   <Reply
+                    onFork={native && current.nativeId && !current.status && !current.loadingHistory && !forking &&
+                      (agent === "codex" || (agent === "agy" && i === turns.length - 1))
+                      ? () => forkSession(i + 1) : undefined}
                     agent={agent}
                     turn={t}
                     status={i === turns.length - 1 ? status : ""}

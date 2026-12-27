@@ -763,6 +763,7 @@ export const zhCN: Strings = {
     },
     groupRunning: (count: number) => `${count} 项进行中`,
     groupFailed: (count: number) => `${count} 项失败或拒绝`,
+    fork: "Fork 对话",
     copyReply: "复制回复",
     browserEnded: "浏览器操作已结束",
     memoryCount: (n: number) => `参考了 ${n} 条记忆`,

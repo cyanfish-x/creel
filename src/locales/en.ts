@@ -906,6 +906,7 @@ export const en = {
     },
     groupRunning: (count: number) => `${count} running`,
     groupFailed: (count: number) => `${count} failed or denied`,
+    fork: "Fork conversation",
     copyReply: "Copy reply",
     browserEnded: "Browser session ended",
     memoryCount: (n: number) => n === 1 ? "1 memory referenced" : `${n} memories referenced`,

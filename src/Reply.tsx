@@ -982,6 +982,7 @@ const MemoryReferences = memo(function MemoryReferences({
 });
 
 export const Reply = memo(function Reply({
+  onFork,
   agent,
   turn,
   status = "",
@@ -990,6 +991,7 @@ export const Reply = memo(function Reply({
   onOpenFile,
   onOpenDiff,
 }: {
+  onFork?: () => void;
   agent?: string;
   turn: Turn;
   status?: string;
@@ -1130,6 +1132,7 @@ export const Reply = memo(function Reply({
           ts={replyTs}
           fallbackTime={turn.time}
           label={s.reply.copyReply}
+          onFork={onFork}
         />
       )}
     </>

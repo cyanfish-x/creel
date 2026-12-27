@@ -313,6 +313,17 @@ impl AttachmentStore {
         save_index(&inner.dir, &inner.index)
     }
 
+    pub fn fork_turns(&self, agent: &str, from: &str, to: &str, keep: usize) -> Result<(), String> {
+        let mut guard = self.state.lock().unwrap();
+        let inner = ready_inner_mut(&mut guard)?;
+        if let Some(mut refs) = inner.index.turns.get(&session_key(agent, from)).cloned() {
+            refs.retain(|index, _| *index < keep);
+            inner.index.turns.insert(session_key(agent, to), refs);
+            save_index(&inner.dir, &inner.index)?;
+        }
+        Ok(())
+    }
+
     pub fn hydrate_loaded_turns(&self, agent: &str, native_id: &str, loaded: &mut Value) {
         let Some(turns) = loaded["turns"].as_array_mut() else {
             return;

@@ -43,12 +43,14 @@ function formatReplyFullTime(ts: number | undefined, locale: string): string {
 }
 
 export const MessageActions = memo(function MessageActions({
+  onFork,
   text,
   ts,
   fallbackTime,
   label,
   align = "left",
 }: {
+  onFork?: () => void;
   text?: string;
   ts?: number;
   fallbackTime?: string;
@@ -104,6 +106,13 @@ export const MessageActions = memo(function MessageActions({
             : copyState === "failed"
               ? s.common.copyFailed
               : null}
+        </button>
+      )}
+      {onFork && (
+        <button type="button" className="copy" title={s.reply.fork} aria-label={s.reply.fork} onClick={onFork}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M15 21V4m-4 4 4-4 4 4M15 18Q15 12 8 12H4m4-4-4 4 4 4" />
+          </svg>
         </button>
       )}
       {timeText && (

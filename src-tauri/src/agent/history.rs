@@ -486,6 +486,7 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
         let notice = t["error"]["message"].as_str().unwrap_or_default();
         let (started, ended) = extract_codex_turn_times(t);
         let mut turn_obj = json!({
+            "nativeTurnId": t["id"],
             "question": question,
             "reply": reply_parts.join("\n\n"),
             "notice": notice,
@@ -1139,6 +1140,62 @@ pub(crate) async fn load_acp(
         .map_err(|_| "加载会话历史超时")?;
     let _ = child.kill().await;
     outcome
+}
+
+pub(crate) async fn fork_session(
+    agent: &str, cwd: &Path, id: &str, keep: usize, total: usize,
+    dir: Option<&str>, path: Option<&str>,
+) -> Result<String> {
+    if keep == 0 || keep > total || (agent == "agy" && keep != total) {
+        return Err("Invalid fork position".into());
+    }
+    let (mut child, init) = match agent {
+        "codex" => (codex_runtime::spawn(cwd, path)?, codex_runtime::initialize()),
+        "agy" => (acp_runtime::spawn_cli(agent, cwd, dir, false, path)?, acp_runtime::initialize()),
+        _ => return Err("Fork unsupported".into()),
+    };
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let query = async {
+        let caps = request_with_updates(&mut input, &mut lines, init, |_| {}).await?;
+        let req = if agent == "codex" {
+            write(&mut input, json!({"method":"initialized"})).await?;
+            let read = request_with_updates(&mut input, &mut lines,
+                json!({"id":2,"method":"thread/read","params":{"threadId":id,"includeTurns":true}}),
+                |_| {}).await?;
+            let history = parse_codex_thread(&read);
+            let turn = fork_turn(&history, keep, total)?;
+            json!({"id":3,"method":"thread/fork","params":{"threadId":id,"lastTurnId":turn}})
+        } else {
+            if caps["agentCapabilities"]["sessionCapabilities"]["fork"].is_null() {
+                return Err("ACP session/fork unsupported".into());
+            }
+            json!({"id":3,"method":"session/fork","params":{"sessionId":id,"cwd":cwd,"mcpServers":[]}})
+        };
+        let res = request_with_updates(&mut input, &mut lines, req, |_| {}).await?;
+        let new_id = if agent == "codex" { &res["thread"]["id"] } else { &res["sessionId"] };
+        new_id.as_str().filter(|s| !s.is_empty() && *s != id)
+            .map(str::to_owned).ok_or_else(|| "Invalid fork response".to_owned())
+    };
+    let result = timeout(Duration::from_secs(30), query).await;
+    let _ = child.kill().await;
+    result.map_err(|_| "Fork timed out")?
+}
+
+fn fork_turn(history: &Value, keep: usize, total: usize) -> Result<&str> {
+    history["turns"].as_array().filter(|t| t.len() == total)
+        .and_then(|t| t.get(keep.checked_sub(1)?))
+        .and_then(|t| t["nativeTurnId"].as_str())
+        .ok_or_else(|| "Session history changed. Reload before forking.".to_owned())
+}
+
+#[test]
+fn fork_uses_visible_turn_and_rejects_stale_history() {
+    let data = parse_codex_thread(&json!({"thread":{"turns":[
+        {"id":"hidden","items":[]},{"id":"first","status":"interrupted"},{"id":"last","status":"failed"}
+    ]}}));
+    assert_eq!(fork_turn(&data, 1, 2).unwrap(), "first");
+    assert!(fork_turn(&data, 1, 1).is_err());
 }
 
 pub(crate) async fn load_codex(
