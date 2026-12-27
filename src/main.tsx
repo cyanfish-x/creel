@@ -40,7 +40,7 @@ import { ModelPicker } from "./ModelPicker";
 import { UsagePopover } from "./UsagePopover";
 import type { UsageSnapshot } from "./usage";
 import "./usage.css";
-import { resolveMode, selectModel, type Catalog } from "./models";
+import { resolveMode, selectModel, trySelectModel, type Catalog } from "./models";
 import { Select } from "./Select";
 import {
   getAgentDescriptor,
@@ -1017,7 +1017,8 @@ function App({
           prev?.model && fresh.models.some((m) => m.value === prev.model)
             ? prev.model
             : fresh.model;
-        const raw = selectModel(fresh, keepModel, prev?.effort, prevMode);
+        const { catalog: raw } = trySelectModel(fresh, keepModel, prev?.effort, prevMode);
+        if (!raw) return c;
         const data: Catalog = {
           ...raw,
           mode: resolveMode(raw.modes, prevMode, raw.mode),
@@ -1255,7 +1256,8 @@ function App({
         const preferredEffort = isNewChat
           ? (modelPref?.effort ?? fetched.effort)
           : (c.historyEffort ?? modelPref?.effort ?? fetched.effort);
-        const raw = selectModel(fetched, preferredModel, preferredEffort);
+        const { catalog: raw, error } = trySelectModel(fetched, preferredModel, preferredEffort);
+        if (!raw) return { ...c, loading: undefined, problem: error, retryModel: model };
         const latestMode =
           c.catalog?.mode ??
           c.preferredMode ??
@@ -1844,13 +1846,13 @@ function App({
           let nextCatalog = c.catalog;
           if (nextCatalog && nextModel) {
             const prevMode = nextCatalog.mode ?? c.preferredMode;
-            const synced = selectModel(
+            const { catalog: synced } = trySelectModel(
               nextCatalog,
               nextModel,
               nextEffort ?? "",
               prevMode,
             );
-            nextCatalog = {
+            if (synced) nextCatalog = {
               ...synced,
               mode: resolveMode(synced.modes, prevMode, synced.mode),
               stale: nextCatalog.stale,

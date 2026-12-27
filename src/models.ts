@@ -80,3 +80,12 @@ export function resolveMode(
     return "on-request";
   return modes.find((m) => m.value === fallback)?.value ?? modes[0].value;
 }
+
+// React 状态更新可能延后执行，不能依赖发起 IPC 时的 try/catch。
+export function trySelectModel(...args: Parameters<typeof selectModel>) {
+  try {
+    return { catalog: selectModel(...args) };
+  } catch (error) {
+    return { error: String(error) };
+  }
+}

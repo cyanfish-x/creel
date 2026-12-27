@@ -6,7 +6,7 @@ import { turnSummaryText } from "../src/TurnIndicator";
 import { DiffTab } from "../src/DiffTab";
 import { BranchPicker } from "../src/BranchPicker";
 import { ModelPicker } from "../src/ModelPicker";
-import { resolveMode, selectModel } from "../src/models";
+import { resolveMode, selectModel, trySelectModel } from "../src/models";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
 import { I18nProvider } from "../src/i18n";
 import { en } from "../src/locales/en";
@@ -928,4 +928,12 @@ test("scheduled history folds quiet details and preserves malformed text", () =>
   expect(silent).toMatch(/<details[^>]*><summary>.*静默执行.*<\/summary>.*no change.*<\/details>/);
   expect(silent).not.toContain(" open=");
   expect(render("&lt;heartbeat>broken")).toContain("&lt;heartbeat&gt;broken");
+});
+
+test("model refresh reports empty and obsolete selections without throwing during render", () => {
+  const data = { models: [], levels: [], model: "" };
+  expect(trySelectModel(data).error).toContain("MODEL_NONE_AVAILABLE");
+  const available = { ...data, models: [{ value: "a" }], model: "a" };
+  expect(trySelectModel(available, "missing").error).toContain("MODEL_UNAVAILABLE");
+  expect(trySelectModel(available).catalog?.model).toBe("a");
 });
