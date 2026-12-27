@@ -372,10 +372,22 @@ pub(super) fn extract_codex_user_images(content: &Value) -> Vec<String> {
         .collect()
 }
 
+fn parse_heartbeat(text: &str) -> Option<(&str, &str, &str)> {
+    let (prefix, body) = text.trim_end().strip_suffix("</heartbeat>")?.rsplit_once("<heartbeat>")?;
+    let (metadata, message) = body.trim().strip_suffix("</message>")?.split_once("<message>")?;
+    let (_, decision) = metadata.trim().strip_suffix("</decision>")?.rsplit_once("<decision>")?;
+    let decision = decision.trim();
+    if !matches!(decision, "NOTIFY" | "DONT_NOTIFY") || message.trim().is_empty() {
+        return None;
+    }
+    Some((prefix.trim_end(), decision, message.trim()))
+}
+
 pub(super) fn parse_codex_thread(result: &Value) -> Value {
     let thread = &result["thread"];
     let mut turns = Vec::new();
     for t in thread["turns"].as_array().into_iter().flatten() {
+        let mut decision = None;
         let automation = t["items"].as_array().is_some_and(|items| {
             items.iter().any(|i| i["type"] == "functionCallOutput" && i["name"] == "automation_run")
         });
@@ -402,20 +414,23 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
                         super::activity::memory_entries(item),
                     );
                     if let Some(text) = item["text"].as_str() {
-                        let text = if automation {
-                            text.trim().strip_prefix("<heartbeat>")
-                                .and_then(|s| s.strip_suffix("</heartbeat>"))
-                                .and_then(|s| s.split_once("<message>"))
-                                .and_then(|(_, s)| s.rsplit_once("</message>"))
-                                .map(|(message, _)| message.trim())
-                                .filter(|message| !message.is_empty())
-                                .unwrap_or(text)
-                        } else {
-                            text
-                        };
-                        if !text.is_empty() {
-                            blocks.push(json!(text));
-                            reply_parts.push(text.to_owned());
+                        let mut visible = text.to_owned();
+                        if automation {
+                            if let Some((prefix, kind, message)) = parse_heartbeat(text) {
+                                decision = Some(kind.to_owned());
+                                visible = if prefix.is_empty() {
+                                    message.to_owned()
+                                } else {
+                                    format!("{prefix}\n\n{message}")
+                                };
+                            } else if text.contains("<heartbeat") {
+                                // 避免 Markdown 把损坏的协议块当作 HTML 隐藏。
+                                visible = text.replace('&', "&amp;").replace('<', "&lt;");
+                            }
+                        }
+                        if !visible.is_empty() {
+                            blocks.push(json!(visible));
+                            reply_parts.push(visible);
                         }
                     }
                 }
@@ -481,6 +496,9 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
         });
         if automation {
             turn_obj["automation"] = json!(true);
+            if let Some(kind) = decision {
+                turn_obj["automationDecision"] = json!(kind);
+            }
         }
         if !references.is_empty() {
             turn_obj["memoryReferences"] = json!(references);
@@ -623,37 +641,20 @@ impl AgyReplay {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        for block in &mut self.current_blocks {
-            if block.is_object() && block["status"].as_str() == Some("dispatched") {
-                block["status"] = json!("completed");
-                if block["subAgent"].is_object() {
-                    block["subAgent"]["state"] = json!("completed");
-                }
-            }
-        }
-        let missing_reply = self.current_blocks.is_empty() && self.current_plan.is_none();
+        let missing_reply = !self.current_blocks.last().and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty());
         let mut turn = json!({
             "question": std::mem::take(&mut self.current_question),
             "reply": reply,
             "notice": "",
-            "outcome": "completed",
             "blocks": std::mem::take(&mut self.current_blocks),
         });
         if missing_reply {
             turn["noticeCode"] = json!("missing_reply");
-            turn["outcome"] = Value::Null;
         }
-        if let Some(mut plan) = self.current_plan.take() {
-            if let Some(steps) = plan["steps"].as_array_mut() {
-                for step in steps.iter_mut() {
-                    if step["status"].as_str() == Some("in_progress") {
-                        step["status"] = json!("completed");
-                    }
-                }
-                if !steps.is_empty() {
-                    turn["plan"] = plan;
-                }
-            }
+        // session/load 只提供过程快照，回放结束不能证明步骤或子代理已完成。
+        if let Some(plan) = self.current_plan.take() {
+            turn["plan"] = plan;
         }
         self.turns.push(turn);
         self.current_has_output = false;

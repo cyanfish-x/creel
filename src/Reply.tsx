@@ -1020,6 +1020,7 @@ export const Reply = memo(function Reply({
   const processGroups = hasProcessFold ? timeline(processBlocks) : [];
   const tailGroups = timeline(tailBlocks);
 
+  const quiet = turn.automationDecision === "DONT_NOTIFY";
   const outcomeLabel = status
     ? (s.phases[status as ChatPhaseKey] ?? status)
     : turn.outcome && turn.outcome !== "completed"
@@ -1044,12 +1045,12 @@ export const Reply = memo(function Reply({
   ) : turn.started != null ? (
     s.reply.tookDuration(elapsed((turn.ended ?? Date.now()) - turn.started, s))
   ) : hasProcessFold ? (
-    s.outcomes.completed
+    turn.noticeCode === "missing_reply" ? s.reply.processHistory : s.outcomes.completed
   ) : null;
 
   return (
     <>
-      {turn.automation && <small className="progress">{s.reply.automation}</small>}
+      {turn.automation && !quiet && <small className="progress">{s.reply.automation}</small>}
       <div className="reply">
         {hasProcessFold && (
           <details
@@ -1084,7 +1085,15 @@ export const Reply = memo(function Reply({
             />
           ) : null,
         )}
-        {renderGroups(
+        {quiet ? (
+          <details className="turnProcess">
+            <summary>
+              <span className="turnProcessLabel">{s.reply.quietAutomation}</span>
+              <Icon name="right" />
+            </summary>
+            <div className="turnProcessBody">{copyText}</div>
+          </details>
+        ) : renderGroups(
           tailGroups,
           "t",
           isLive,
@@ -1096,7 +1105,7 @@ export const Reply = memo(function Reply({
         )}
         {references.length > 0 && <MemoryReferences references={references} />}
       </div>
-      {!hasProcessFold && turn.started != null && (
+      {!hasProcessFold && (turn.started != null || outcomeLabel) && (
         <small className={"progress " + (isLive ? "live" : "")}>
           {statusContent}
         </small>
@@ -1115,7 +1124,7 @@ export const Reply = memo(function Reply({
             .join(" · ")}
         </div>
       )}
-      {!isLive && copyText && (
+      {!quiet && !isLive && copyText && (
         <MessageActions
           text={copyText}
           ts={replyTs}

@@ -914,3 +914,18 @@ test("运行态状态文案应用 statusShimmer，完成与失败态移除扫光
   expect(doneHtml).not.toContain("statusShimmer");
   expect(doneHtml).toContain('title="已思考"');
 });
+
+test("scheduled history folds quiet details and preserves malformed text", () => {
+  const render = (reply: string, quiet = false) => renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <Reply agent="codex" turn={{
+        question: "", notice: "", automation: true, reply, blocks: [reply],
+        automationDecision: quiet ? "DONT_NOTIFY" : undefined,
+      }} />
+    </I18nProvider>,
+  );
+  const silent = render("no change", true);
+  expect(silent).toMatch(/<details[^>]*><summary>.*静默执行.*<\/summary>.*no change.*<\/details>/);
+  expect(silent).not.toContain(" open=");
+  expect(render("&lt;heartbeat>broken")).toContain("&lt;heartbeat&gt;broken");
+});

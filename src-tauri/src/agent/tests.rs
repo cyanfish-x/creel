@@ -1829,7 +1829,7 @@ fn parses_subagent_sleep_and_agy_background_activities() {
     assert_eq!(blocks[0]["status"], "completed");
     assert_eq!(blocks[0]["subAgent"]["model"], "gpt-6.3-astra");
 
-    // 7. AgyReplay 结束时将 dispatched 收口为 completed
+    // 7. AgyReplay 保留最后一次派发状态
     let mut replay = history::AgyReplay::new();
     replay.push(&json!({
         "sessionUpdate": "user_message_chunk",
@@ -1844,8 +1844,9 @@ fn parses_subagent_sleep_and_agy_background_activities() {
         "rawInput": {"Role": "Helper", "Prompt": "Hi"}
     }));
     let loaded = replay.finish(&json!({}));
-    assert_eq!(loaded["turns"][0]["blocks"][0]["status"], "completed");
-    assert_eq!(loaded["turns"][0]["blocks"][0]["subAgent"]["state"], "completed");
+    assert_eq!(loaded["turns"][0]["blocks"][0]["status"], "dispatched");
+    assert_eq!(loaded["turns"][0]["blocks"][0]["subAgent"]["state"], "dispatched");
+    assert_eq!(loaded["turns"][0]["noticeCode"], "missing_reply");
 }
 
 #[tokio::test]
@@ -2092,7 +2093,7 @@ fn parses_codex_and_agy_step_plans_and_replays_latest_snapshot() {
         json!({
             "steps": [
                 {"title": "第一步", "status": "completed", "anchorId": "call_work_1"},
-                {"title": "第二步", "status": "completed"}
+                {"title": "第二步", "status": "in_progress"}
             ]
         })
     );
@@ -2300,7 +2301,7 @@ async fn steer_targets_active_turn_and_rejection_keeps_stream_alive() {
 
 #[test]
 fn history_distinguishes_scheduled_messages_and_missing_replies() {
-    let msg = json!({"type":"agentMessage","text":"<heartbeat><message>hello</message></heartbeat>"});
+    let msg = json!({"type":"agentMessage","text":"<heartbeat><decision>NOTIFY</decision><message>hello</message></heartbeat>"});
     let data = history::parse_codex_thread(&json!({"thread":{"turns":[
         {"items":[{"type":"functionCallOutput","name":"automation_run"},msg]},
         {"items":[msg]}, {"items":[]}, {"items":[],"status":"failed","error":{"message":"oops"}}
@@ -2316,5 +2317,40 @@ fn history_distinguishes_scheduled_messages_and_missing_replies() {
     replay.push(&json!({"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"test"}}));
     let history = replay.finish(&json!({}));
     assert_eq!(history["turns"][0]["noticeCode"], "missing_reply");
-    assert!(history["turns"][0]["outcome"].is_null());
+    assert!(history["turns"][0].get("outcome").is_none());
+}
+
+#[test]
+fn heartbeat_preserves_prefix_decision_and_invalid_input() {
+    let marker = json!({"type":"functionCallOutput","name":"automation_run"});
+    let data = history::parse_codex_thread(&json!({"thread":{"turns":[
+        {"items":[marker,{"type":"agentMessage","text":"Update\n<heartbeat><decision>NOTIFY</decision><message>hello</message></heartbeat>"}]},
+        {"items":[marker,{"type":"agentMessage","text":"<heartbeat><decision>DONT_NOTIFY</decision><message>quiet</message></heartbeat>"}]},
+        {"items":[marker,{"type":"agentMessage","text":"<heartbeat>broken"}]}
+    ]}}));
+    let turns = &data["turns"];
+    assert_eq!(turns[0]["reply"], "Update\n\nhello");
+    assert_eq!(turns[0]["automationDecision"], "NOTIFY");
+    assert_eq!(turns[1]["automationDecision"], "DONT_NOTIFY");
+    assert_eq!(turns[1]["reply"], "quiet");
+    assert_eq!(turns[2]["reply"], "&lt;heartbeat>broken");
+}
+
+#[test]
+fn replay_process_without_final_text_preserves_snapshot() {
+    for update in [
+        json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thinking"}}),
+        json!({"sessionUpdate":"tool_call","toolCallId":"p","name":"update_steps",
+            "rawInput":{"steps":[{"title":"work","status":"in_progress"}]}}),
+    ] {
+        let mut replay = history::AgyReplay::new();
+        replay.push(&update);
+        let loaded = replay.finish(&json!({}));
+        let turn = &loaded["turns"][0];
+        assert_eq!(turn["noticeCode"], "missing_reply");
+        assert!(turn.get("outcome").is_none());
+        if update["name"] == "update_steps" {
+            assert_eq!(turn["plan"]["steps"][0]["status"], "in_progress");
+        }
+    }
 }

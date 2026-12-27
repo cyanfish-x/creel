@@ -142,6 +142,7 @@ export type MemoryReference = { location: string; note: string };
 
 export type Turn = {
   automation?: boolean;
+  automationDecision?: "NOTIFY" | "DONT_NOTIFY";
   memoryReferences?: MemoryReference[];
   steerTurnId?: string;
   guidance?: string[];

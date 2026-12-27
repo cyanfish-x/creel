@@ -122,3 +122,5 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 
 - Codex 桌面端定时任务经 `thread/read` 返回同轮的 `functionCallOutput(name=automation_run)` 和 `agentMessage`。仅有该任务标记时提取 heartbeat 的 message，普通轮次保留原文。实测 8 次通知均有正文。
 - Antigravity CLI 的 `session/load` 在一次缺回复的会话中只回放了用户、助手、用户三条消息。原生库另有系统通知，协议未返回，无法确定该轮停止原因。仅提示历史缺少回复。若 ACP 后续提供明确终态，优先展示协议原因。
+- 2026-12-27 复核本机 heartbeat 指令，NOTIFY 允许前置正文，DONT_NOTIFY 的状态说明只在展开后展示。缺少有效决策或消息的协议片段保留为可见文本。
+- ACP 回放以最后记录的步骤与子代理状态为准。结束回放本身不提供成功证据，末尾缺少助手正文时提示未记录最终回复。若将来协议提供终态或消息阶段，优先按协议判定。

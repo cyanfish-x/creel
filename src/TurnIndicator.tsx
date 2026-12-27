@@ -181,8 +181,8 @@ export function TurnIndicator({
       const preview = {
         title:
           turnTitleText(turn, strings.chat.imageChat) ||
-          (turn.automation ? strings.reply.automation : strings.turnIndicator.emptyQuestion),
-        summary: turnSummaryText(turn, 180, agent, isLiveTurn),
+          (turn.automationDecision === "DONT_NOTIFY" ? strings.reply.quietAutomation : turn.automation ? strings.reply.automation : strings.turnIndicator.emptyQuestion),
+        summary: turn.automationDecision === "DONT_NOTIFY" ? "" : turnSummaryText(turn, 180, agent, isLiveTurn),
         time: formatTurnTime(turn.started, locale, turn.time),
       };
       if (!isLiveTurn) cache.set(turn, { key: baseKey, preview });
