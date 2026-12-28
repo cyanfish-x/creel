@@ -155,8 +155,6 @@ export type CliInstallEvent = Omit<CliUpdateEvent, "messageCode"> & {
 
 export const MAX_UPDATE_LOG_LINES = 500;
 
-export const CLI_AGENTS: Agent[] = getAgentIds();
-
 export function initialCliEnvMap(): CliEnvMap {
   const out: CliEnvMap = {};
   for (const id of getAgentIds()) {

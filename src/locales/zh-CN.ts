@@ -365,6 +365,7 @@ export const zhCN: Strings = {
     install_failed: "安装失败，请重试或复制命令手动安装",
   },
   permissionModes: {
+    guarded: { name: "受控模式", description: "由 ZCode 判断哪些操作需要审批" },
     "read-only": {
       name: "只读",
       description: "仅允许读取，执行命令或修改前询问",

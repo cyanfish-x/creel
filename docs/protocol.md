@@ -140,4 +140,12 @@ Windows，Desktop 4.2.1.11467，CLI 0.18.4，Node 22.22.0。以下是独立进�
 - `session/subscribe` 传 sessionId 和 deliveryKind=desktop-continuous，再以 sessionId、content 调用 `session/send`。accepted 只代表受理。监听 `session/event` 的 type，model.streaming 的 payload.kind 区分 reasoning_delta 和 text_delta。等到 turn.completed，再用 session/read 核对 messages 中助手的 text 分段。推理命中测试码或达到固定事件数都不能提前断开，否则可能只留下中断记录。
 - 在新进程中用原 workspace、sessionId 调用 `session/resume`，重新订阅，第二轮不提供测试码。两轮均收到 turn.completed，最终正文均命中。未发消息的空会话重启恢复曾报 project.session-lineage-invalid。默认 zai-api / GLM-5.4 对应本机 Z.ai Coding Plan 配置，未重新登录，未核实账单或其他登录方式。
 
-升级后先复测启动、反向请求和跨进程续聊。权限审批、取消、工具事件、桌面退出后的认证与同会话双写仍需独立验证。真实发送会产生用量和原生历史。
+### Creel 适配器验证
+
+内置 ID 采用 `zcode-desktop`，保留自定义 ACP 的 `zcode` 名称。设置中定位 `ZCode.exe`，运行时使用 PATH 中的 Node.js。通过 `session/messages` 的 forward 方向可冷读文本历史，无需激活会话。
+
+实测传入 plan 后回读仍为 build。适配器在发送前显式调用 `session/setMode` 并要求 `settings.permission.mode` 为 guarded。模型按 providerId 和 modelId 联合标识，GLM-5.4 的 `session/setModel` 还需传 options.reasoningLevel。可选项来自空会话的 settings.model.available。切换后回读确认。
+
+运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml live_zcode_roundtrip -- --ignored` 会使用本机默认模型，消耗额度并创建原生测试会话。已验证自动定位、模型查询、流式正文、完成事件及重启进程后的列表和正文。隔离 Tauri 窗口验证了助手选择与切回，未连接真实账号。
+
+升级后先复测启动、反向请求和跨进程续聊。权限审批、取消、工具事件、桌面退出后的认证与同会话双写仍需独立验证。

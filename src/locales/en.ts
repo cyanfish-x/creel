@@ -111,6 +111,7 @@ export type CliUpdateMessageCode =
   | "update_failed";
 
 export type PermissionModeKey =
+  | "guarded"
   | "read-only"
   | "on-request"
   | "auto"
@@ -503,6 +504,7 @@ export const en = {
       "Installation failed. Retry or copy the command to install manually.",
   } satisfies Record<CliInstallMessageCode, string>,
   permissionModes: {
+    guarded: { name: "Guarded", description: "ZCode asks before operations that require approval" },
     "read-only": {
       name: "Read-only",
       description: "Read-only access; asks before running commands or editing files",

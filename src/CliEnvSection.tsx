@@ -4,7 +4,6 @@ import { getRegisteredAgents } from "./agents";
 import type { Agent } from "./chat";
 import { CustomAgentsSection } from "./CustomAgentsSection";
 import {
-  CLI_AGENTS,
   agentDisplayName,
   compareCliVersions,
   formatAuthSummary,
@@ -165,7 +164,7 @@ export function CliEnvSection({
     };
   }, []);
 
-  const anyTaskRunning = CLI_AGENTS.some(
+  const anyTaskRunning = getRegisteredAgents().map((d) => d.id).some(
     (a) =>
       cliUpdate[a]?.phase === "running" || cliInstall[a]?.phase === "running",
   );
@@ -313,7 +312,7 @@ export function CliEnvSection({
             <div key={a} className="agent-row" data-cli-agent={a}>
               <div className="agent-row-main">
                 <div className="agent-avatar">
-                  <Icon name={a} />
+                  <Icon name={d.icon} />
                 </div>
 
                 <div className="agent-row-body">
@@ -444,7 +443,7 @@ export function CliEnvSection({
                             : strings.cli.signIn}
                         </button>
                       ) : needsPath ? (
-                        env.status === "not_found" && onStartCliInstall ? (
+                        env.status === "not_found" && d.capabilities.selfInstall && onStartCliInstall ? (
                           <button
                             type="button"
                             className="cli-btn cli-btn-sm cli-btn-primary"

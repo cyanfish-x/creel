@@ -24,6 +24,13 @@ try {
     localStorage.setItem("creel.workspace.v1", JSON.stringify({folders:[folder]}));
   }, second);
   await page.reload();
+  const choices = page.locator(".agentChoices");
+  await choices.waitFor();
+  const zcode = choices.getByRole("button", { name: "ZCode", exact: true });
+  if (!(await zcode.isVisible())) await choices.locator(".agentOverflow > button").click();
+  await zcode.click();
+  await choices.locator('button[aria-pressed="true"]').filter({ hasText: "ZCode" }).waitFor();
+  await choices.getByRole("button", { name: "Codex", exact: true }).click();
   const editor = page.locator(".composerEditor [role=textbox]");
   await editor.click();
   await page.keyboard.insertText("未发送的草稿");

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Agent } from "./chat";
+import { getRegisteredAgents } from "./agents";
 import {
-  CLI_AGENTS,
   agentDisplayName,
   formatInstallMessage,
   formatLoginMessage,
@@ -83,8 +83,9 @@ export function OnboardingDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const lastFocusProbeRef = useRef(0);
   const [copiedKey, setCopiedKey] = useState("");
-  const anyUpdating = CLI_AGENTS.some(
-    (a) =>
+  const agents = getRegisteredAgents().filter((d) => !d.custom && cliEnv[d.id]);
+  const anyUpdating = agents.some(
+    ({ id: a }) =>
       cliUpdate[a]?.phase === "running" || cliInstall[a]?.phase === "running",
   );
   const [updateNow, setUpdateNow] = useState(() => Date.now());
@@ -94,7 +95,7 @@ export function OnboardingDialog({
     const timer = window.setInterval(() => setUpdateNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [anyUpdating]);
-  const allReady = CLI_AGENTS.every((a) => cliEnv[a]?.status === "ready");
+  const allReady = agents.every(({ id }) => cliEnv[id]?.status === "ready");
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -184,7 +185,7 @@ export function OnboardingDialog({
               </button>
             </div>
             <div className="onboarding-content">
-              {CLI_AGENTS.map((a) => {
+              {agents.map(({ id: a, icon, capabilities }) => {
                 const env = cliEnv[a];
                 const name = agentDisplayName(a);
                 const summary = onboardingAgentSummary(env, strings);
@@ -226,7 +227,7 @@ export function OnboardingDialog({
                     <div className="onboarding-row">
                       <div className="onboarding-row-lead">
                         <span className="onboarding-row-icon">
-                          <Icon name={a} />
+                          <Icon name={icon} />
                         </span>
                         <div className="onboarding-row-text">
                           <strong>{name}</strong>
@@ -288,7 +289,7 @@ export function OnboardingDialog({
                                   {strings.common.cancel}
                                 </button>
                               </>
-                            ) : env.status === "not_found" && onStartCliInstall ? (
+                            ) : env.status === "not_found" && capabilities.selfInstall && onStartCliInstall ? (
                               <button
                                 type="button"
                                 className="onboarding-btn onboarding-btn-primary"

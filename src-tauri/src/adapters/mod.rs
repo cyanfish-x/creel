@@ -1,6 +1,7 @@
 mod acp;
 mod agy;
 mod codex;
+mod zcode;
 
 use crate::{
     agent::{
@@ -314,7 +315,7 @@ pub struct AdapterRegistry {
 impl AdapterRegistry {
     pub fn builtin() -> Self {
         Self {
-            builtin: vec![Arc::new(codex::CodexAdapter), Arc::new(agy::AgyAdapter)],
+            builtin: vec![Arc::new(codex::CodexAdapter), Arc::new(agy::AgyAdapter), Arc::new(zcode::ZCode)],
             custom: RwLock::new(Vec::new()),
         }
     }
@@ -391,13 +392,13 @@ mod tests {
     #[test]
     fn registry_exposes_codex_and_agy_descriptors_with_capabilities() {
         let reg = AdapterRegistry::builtin();
-        assert_eq!(reg.ids(), vec!["codex", "agy"]);
+        assert_eq!(reg.ids(), vec!["codex", "agy", "zcode-desktop"]);
         assert!(reg.contains("codex"));
         assert!(reg.contains("agy"));
         assert!(!reg.contains("unknown"));
 
         let descs = reg.descriptors();
-        assert_eq!(descs.len(), 2);
+        assert_eq!(descs.len(), 3);
 
         let codex = &descs[0];
         assert_eq!(codex.id, "codex");
@@ -477,7 +478,7 @@ mod tests {
             },
         ]);
 
-        assert_eq!(reg.ids(), vec!["codex", "agy", "zcode"]);
+        assert_eq!(reg.ids(), vec!["codex", "agy", "zcode-desktop", "zcode"]);
         let zcode = reg.get("zcode").unwrap();
         let desc = zcode.descriptor();
         assert!(desc.custom);
@@ -491,6 +492,6 @@ mod tests {
         assert!(!reg.contains("disabled-agent"));
 
         reg.sync_custom_agents(&[]);
-        assert_eq!(reg.ids(), vec!["codex", "agy"]);
+        assert_eq!(reg.ids(), vec!["codex", "agy", "zcode-desktop"]);
     }
 }

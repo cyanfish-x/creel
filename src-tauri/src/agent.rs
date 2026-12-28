@@ -327,6 +327,7 @@ mod history_cache;
 pub(crate) mod models;
 mod skills;
 pub mod usage;
+pub(crate) mod zcode;
 
 pub use history_cache::HistoryCache;
 pub use models::ModelCache;

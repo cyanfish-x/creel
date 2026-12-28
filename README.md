@@ -5,7 +5,7 @@
 <h1 align="center">Creel</h1>
 
 <p align="center">
-  <strong>一个窗口，同时使用 Codex 和 Antigravity。</strong><br>
+  <strong>一个窗口，同时使用 Codex、Antigravity 和 ZCode。</strong><br>
   为 Windows 打造的轻量桌面客户端，直接沿用你已登录的本机 CLI。
 </p>
 
@@ -44,7 +44,11 @@
 | 项目 | 要求 |
 | --- | --- |
 | 操作系统 | Windows x64、WebView2（Windows 10/11 通常已预装） |
-| 本机助手 | 安装并登录 `codex.exe` 或 `agy.exe`（可在 `PATH` 中自动探测，也可在设置中手动指定路径） |
+| 本机助手 | 安装并登录 Codex CLI、Antigravity CLI 或 ZCode Desktop 中的任意一个 |
+
+使用 ZCode 时，请先在桌面端配置可用模型，并确保系统能从 PATH 找到 Node.js（已测试 22.22.0）。如果自动检测失败，可在设置中选择安装目录内的 `ZCode.exe`。环境检测只确认内置 CLI 可以启动，账号和套餐由 ZCode 管理。
+
+在新对话的助手菜单中选择 ZCode，可切换模型和推理档位，使用受控模式（guarded）对话，或从侧栏打开原生历史继续聊天。当前支持文本对话，暂不支持图片、技能菜单、全文搜索和用量面板。避免同时在两个客户端向同一会话发送消息。
 
 ## 核心功能
 

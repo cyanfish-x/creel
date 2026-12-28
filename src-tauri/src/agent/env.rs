@@ -298,6 +298,21 @@ pub async fn probe_agent_with_timeouts(
 
     let can_update = can_self_update(agent) || (agent == "codex" && codex_npm_root(&resolved.path).is_some());
     let path_str = resolved.path.display().to_string();
+    if agent == "zcode-desktop" {
+        let check = async {
+            let node = super::zcode::node()?;
+            let (cli, _) = super::zcode::assets(&resolved.path)?;
+            let (ok, out, _) = run_capture_with_timeout(&node, &[cli.to_str().ok_or("Invalid CLI path")?, "--version"], version_timeout, proxy_url).await?;
+            if !ok { return Err("ZCode CLI version check failed".to_owned()); }
+            Ok::<_,String>(out.trim().to_owned())
+        }.await;
+        return CliEnvStatus {
+            agent: agent.into(), source: resolved.source, path: Some(path_str), checked_at,
+            status: if check.is_ok() { "ready" } else { "error" }.into(),
+            version: check.as_ref().ok().cloned(), detail: check.err(), detail_code: None,
+            auth_method: None, auth_summary: None, can_update: false,
+        };
+    }
     let (ver_ok, ver_out, ver_err) =
         match run_capture_with_timeout(&resolved.path, &["--version"], version_timeout, proxy_url)
             .await
