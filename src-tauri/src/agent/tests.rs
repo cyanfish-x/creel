@@ -2410,3 +2410,44 @@ fn codex_rejects_stale_or_unconfirmed_permissions() {
     assert!(confirmed_policy(&auto, Some("on-request")).is_err());
     assert_eq!(confirmed_policy(&auto, Some("auto")).unwrap()["sandboxPolicy"], auto["sandbox"]);
 }
+
+#[tokio::test]
+async fn codex_permission_mismatch_blocks_turn_before_dispatch() {
+    for (field, wrong) in [
+        ("sandbox", json!({"type":"dangerFullAccess"})),
+        ("approvalPolicy", json!("never")),
+        ("approvalsReviewer", json!("auto_review")),
+    ] {
+        for original in [None, Some("existing".to_owned())] {
+            let mut native = original.clone();
+            let mut result = json!({
+                "thread": {"id": "unexpected"},
+                "sandbox": {"type": "readOnly"},
+                "approvalPolicy": "on-request",
+                "approvalsReviewer": "user",
+            });
+            result[field] = wrong.clone();
+            let input = format!("{}\n{}\n", json!({"id":1,"result":{}}), json!({"id":2,"result":result}));
+            let mut output = Vec::new();
+            let (_stop, rx) = oneshot::channel();
+            let (_approval, arx) = mpsc::channel(1);
+            let error = exchange(
+                "codex",
+                Path::new("demo"),
+                &mut native,
+                ("hello", &json!({"mode":"read-only"})),
+                rx,
+                arx,
+                |event| panic!("unexpected event for {field}: {event}"),
+                (&mut output, input.as_bytes()),
+            ).await.unwrap_err();
+            assert!(error.starts_with("[CREEL_ERR:PERMISSION_MISMATCH]"), "{field}: {error}");
+            assert_eq!(native, original);
+            let session = if original.is_some() { "thread/resume" } else { "thread/start" };
+            let methods: Vec<_> = String::from_utf8(output).unwrap().lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["method"].clone())
+                .collect();
+            assert_eq!(methods, ["initialize", "initialized", session], "{field}");
+        }
+    }
+}
