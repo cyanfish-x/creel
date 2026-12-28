@@ -53,12 +53,21 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
     } else {
         json!({})
     };
+    let image = [super::super::PreparedImage {
+        path: "demo.png".into(),
+        mime: "image/png".into(),
+        base64: None,
+    }];
     let req = RunRequest {
         cwd: dir.path(),
         native: &mut native,
         manual_path: None,
         app_data_dir: None,
-        images: &[],
+        images: if scenario.starts_with("image-") {
+            &image
+        } else {
+            &[]
+        },
         prompt: ("test", &choice),
         stop,
         approvals,
@@ -67,7 +76,7 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
         emit: Box::new(|e| {
             if let Some(id) = e["approval"]["id"].as_str() {
                 let option = match scenario {
-                    "build" | "yolo" => "deny",
+                    "build" | "yolo" | "image-ok" => "deny",
                     _ => scenario,
                 };
                 approve.try_send((id.into(), option.into())).unwrap()
@@ -95,12 +104,15 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
             if matches!(method, "session/create" | "session/setMode") {
                 assert_eq!(m["params"]["mode"], expected);
             }
+            if method == "session/send" && scenario == "image-ok" {
+                assert_eq!(m["params"]["attachments"][0]["localPath"], "demo.png");
+            }
             trace.push_str(method);
             trace.push('\n');
             let ok = |result: Value| json!({"id":m["id"],"result":result});
             let replies = match method {
                 "session/create" | "session/resume" => vec![ok(
-                    json!({"session":{"sessionId":"s"},"settings":{"model":{"available":[{"ref":{"providerId":"p","modelId":"m"}}]}}}),
+                    json!({"session":{"sessionId":"s"},"settings":{"model":{"current":{"providerId":"p","modelId":"m"},"available":[{"ref":{"providerId":"p","modelId":"m"},"properties":{"inputFormat":if scenario=="image-missing"{json!({})}else{json!({"supportsImage":scenario=="image-ok"})}}}]}}}),
                 )],
                 "session/setMode" => vec![ok(
                     json!({"settings":{"permission":{"mode":if scenario=="unsafe"{"build"}else{expected}}}}),
@@ -207,4 +219,16 @@ fn history_preserves_structure() {
     assert_eq!(t["outcome"], "failed");
     assert_eq!(t["notice"], "oops");
     assert_eq!(t["ended"], 30);
+}
+
+#[tokio::test]
+async fn image_input_requires_explicit_model_support() {
+    for scenario in ["image-no", "image-missing"] {
+        let (result, trace, _, _) = exchange(scenario).await;
+        assert!(result.is_err());
+        assert!(!trace.contains("session/send"));
+    }
+    let (result, trace, _, _) = exchange("image-ok").await;
+    assert_eq!(result.unwrap(), RunOutcome::Completed);
+    assert!(trace.contains("session/send"));
 }
