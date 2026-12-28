@@ -178,6 +178,7 @@ pub struct ScanProgress {
 
 #[derive(Default)]
 struct StoreInner {
+    zcode: Vec<CachedFileEntry>,
     files: HashMap<String, CachedFileEntry>,
     updated_at: i64,
     progress: ScanProgress,
@@ -214,12 +215,25 @@ impl TokenStatsStore {
             roots,
             inner: Arc::new(StdMutex::new(StoreInner {
                 files: disk.files,
+                zcode: Vec::new(),
                 updated_at: disk.updated_at,
                 progress: ScanProgress::default(),
             })),
             write_lock: Arc::new(StdMutex::new(())),
             scanning: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn set_zcode(&self, sessions: Vec<(String, Vec<TokenEvent>)>) {
+        self.inner.lock().unwrap().zcode = sessions
+            .into_iter()
+            .map(|(session_id, events)| CachedFileEntry {
+                source: "zcode_desktop".into(),
+                session_id,
+                events,
+                ..Default::default()
+            })
+            .collect();
     }
 
     pub fn is_scanning(&self) -> bool {
@@ -418,6 +432,7 @@ impl TokenStatsStore {
         let inner = self.inner.lock().unwrap();
         aggregate_files(
             &inner.files,
+            &inner.zcode,
             period,
             source_filter,
             utc_offset_mins,
@@ -1261,6 +1276,7 @@ fn normalize_period(period: &str) -> &'static str {
 
 fn normalize_source_filter(filter: &str) -> &'static str {
     match filter {
+        "zcode_desktop" => "zcode_desktop",
         "codex" => "codex",
         "agy" => "agy",
         "agy_cli" => "agy_cli",
@@ -1366,6 +1382,7 @@ fn normalize_project_key(raw: &str) -> (String, String) {
 #[allow(clippy::too_many_arguments)]
 fn aggregate_files(
     files: &HashMap<String, CachedFileEntry>,
+    zcode: &[CachedFileEntry],
     raw_period: &str,
     raw_source_filter: &str,
     utc_offset_mins: i32,
@@ -1401,7 +1418,7 @@ fn aggregate_files(
     let mut hour_buckets: Vec<BucketAcc> = (0..24).map(|_| BucketAcc::default()).collect();
     let mut day_buckets: HashMap<i64, BucketAcc> = HashMap::new();
 
-    for entry in files.values() {
+    for entry in files.values().chain(zcode) {
         if !source_matches(&entry.source, source_filter) {
             continue;
         }

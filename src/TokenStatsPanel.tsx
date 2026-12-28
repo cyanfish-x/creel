@@ -179,6 +179,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
 
   const sourceLabel = useCallback(
     (id: string): string => {
+      if (id === "zcode_desktop") return "ZCode";
       if (id === "codex") return ts.sources.codex;
       if (id === "agy_cli") return ts.sources.agyCli;
       if (id === "agy_app") return ts.sources.agyApp;
@@ -256,6 +257,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
 
   const sourceOptions: { value: StatsSourceFilter; label: string }[] = [
     { value: "all", label: ts.sources.all },
+    { value: "zcode_desktop", label: "ZCode" },
     { value: "codex", label: ts.sources.codex },
     { value: "agy", label: ts.sources.agyAll },
     { value: "agy_cli", label: ts.sources.agyCli },

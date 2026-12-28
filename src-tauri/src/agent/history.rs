@@ -238,6 +238,14 @@ pub fn search_agy_cache(
     cache: &HashMap<String, String>,
     query: &str,
 ) -> Vec<Value> {
+    search_cached_text(summaries, query, |id| cache.get(id).map(String::as_str))
+}
+
+pub(super) fn search_cached_text<'a>(
+    summaries: &[Value],
+    query: &str,
+    lookup: impl Fn(&str) -> Option<&'a str>,
+) -> Vec<Value> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -250,8 +258,7 @@ pub fn search_agy_cache(
         let title_hit = s["title"]
             .as_str()
             .is_some_and(|t| t.to_lowercase().contains(&q));
-        let snippet = cache
-            .get(id)
+        let snippet = lookup(id)
             .and_then(|body| snippet_around(body, query, 36));
         if title_hit || snippet.is_some() {
             let mut item = s.clone();

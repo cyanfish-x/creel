@@ -2,8 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { formatTokens } from "./usage";
 
 export type StatsPeriod = "today" | "7d" | "30d" | "all";
-export type StatsSourceFilter = "all" | "codex" | "agy" | "agy_cli" | "agy_app";
-export type StatsSourceId = "codex" | "agy_cli" | "agy_app";
+export type StatsSourceFilter = "all" | "codex" | "agy" | "agy_cli" | "agy_app" | "zcode_desktop";
+export type StatsSourceId = "codex" | "agy_cli" | "agy_app" | "zcode_desktop";
 
 export type TokenStatsProgress = {
   scanned: number;

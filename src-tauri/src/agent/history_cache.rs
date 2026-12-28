@@ -60,6 +60,7 @@ struct CacheState {
 
 #[derive(Clone, Default)]
 pub struct HistoryCache {
+    pub(crate) zcode_index: Arc<AsyncMutex<Option<HashMap<String, super::zcode::IndexedSession>>>>,
     path: Option<PathBuf>,
     state: Arc<StdMutex<CacheState>>,
     write_lock: Arc<StdMutex<()>>,
@@ -71,6 +72,7 @@ impl HistoryCache {
         let disk = load_disk_cache(&file);
         Self {
             path: Some(file),
+            zcode_index: Default::default(),
             state: Arc::new(StdMutex::new(CacheState {
                 lists: disk.lists,
                 agy_texts: disk.agy_texts,
@@ -78,6 +80,10 @@ impl HistoryCache {
             })),
             write_lock: Arc::new(StdMutex::new(())),
         }
+    }
+
+    pub(crate) fn zcode_index_path(&self) -> Option<PathBuf> {
+        self.path.as_ref().map(|p| p.with_file_name("zcode-index-v1.json"))
     }
 
     pub fn cached_list(&self, agent: &str) -> Option<Vec<Value>> {

@@ -286,6 +286,8 @@ fn spawn_usage_refresh(
 
 #[tauri::command]
 async fn get_token_stats(
+    state: State<'_, Shared>,
+    local_config: State<'_, config::LocalConfigStore>,
     app: tauri::AppHandle,
     token_stats: State<'_, token_stats::TokenStatsStore>,
     history_cache: State<'_, agent::HistoryCache>,
@@ -315,6 +317,23 @@ async fn get_token_stats(
         });
     }
     let store = token_stats.inner().clone();
+    if verify_root().is_none() && matches!(source_filter.as_str(), "all" | "zcode_desktop") {
+        let cwd = state.lock().unwrap().folders[0].clone();
+        let manual = local_config.cli_path("zcode-desktop");
+        let rows = match history_cache.cached_list("zcode-desktop") {
+            Some(rows) if !refresh.unwrap_or(false) => rows,
+            cached => match fetch_and_store_list(&state, &history_cache, &local_config, "zcode-desktop", &cwd).await {
+                Ok(rows) => rows,
+                Err(e) if source_filter == "zcode_desktop" => return Err(e),
+                Err(_) => cached.unwrap_or_default(),
+            },
+        };
+        match agent::zcode::index(history_cache.inner(), &cwd, manual.as_deref(), &rows).await {
+            Ok(items) => store.set_zcode(items.iter().map(|(id,s)|(id.clone(),s.events.clone())).collect()),
+            Err(e) if source_filter == "zcode_desktop" => return Err(e),
+            Err(_) => store.set_zcode(Vec::new()),
+        }
+    }
     let agy_cwds = collect_stats_cwds(history_cache.inner());
     tokio::task::spawn_blocking(move || {
         store.query(&period, &source_filter, utc_offset_mins, &agy_cwds)

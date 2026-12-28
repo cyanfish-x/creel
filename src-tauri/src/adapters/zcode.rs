@@ -98,7 +98,7 @@ impl AgentAdapter for ZCode {
                 slash_commands: false,
                 native_search: false,
                 quota_usage: false,
-                token_stats: false,
+                token_stats: true,
                 self_install: false,
                 self_update: false,
                 supports_profiles: true,
@@ -180,6 +180,31 @@ impl AgentAdapter for ZCode {
         path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(zcode::load(cwd, id, path))
+    }
+    fn on_cache_cleared(&self, cache: &HistoryCache) {
+        let cache = cache.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut guard = cache.zcode_index.lock().await;
+            *guard = None;
+            if let Some(path) = cache.zcode_index_path() {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+        });
+    }
+    fn on_session_invalidated(&self, cache: &HistoryCache, native_id: &str) {
+        let index = cache.zcode_index.clone();
+        let id = native_id.to_owned();
+        tauri::async_runtime::spawn(async move {
+            if let Some(items) = index.lock().await.as_mut() {
+                items.remove(&id);
+            }
+        });
+    }
+    fn search_with_cache<'a>(
+        &'a self,
+        ctx: SearchContext<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
+        Box::pin(zcode::search(ctx))
     }
     fn run_session<'a>(&'a self, req: RunRequest<'a>) -> BoxFuture<'a, Result<RunOutcome, String>> {
         Box::pin(zcode::run(req))

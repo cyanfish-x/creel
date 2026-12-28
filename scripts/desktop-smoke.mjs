@@ -77,6 +77,11 @@ try {
 
   await page.locator(".sidebar-foot button").first().click();
   const settings = page.locator(".settings-dialog");
+  await settings.getByText("Token 统计", {exact:true}).first().click();
+  const source = settings.locator('button[aria-label="数据来源筛选"]');
+  await source.click();
+  await page.getByRole("option").filter({hasText:"ZCode"}).click();
+  await source.getByText("ZCode", {exact:true}).waitFor();
   await settings.getByText("权限", {exact:true}).first().click();
   const permission = settings.locator('button[aria-label="ZCode 默认权限"][aria-haspopup]');
   await permission.getByText("自主模式", {exact:true}).waitFor();
