@@ -1,6 +1,208 @@
 use super::*;
 use std::fs;
 
+#[tokio::test]
+async fn stash_roundtrip_files_diff_and_conflict() {
+    let (tmp, repo) = init().await;
+    let path = tmp.path().join("tracked");
+    fs::write(&path, "base\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+    let clean_version = repo.status().await.unwrap().version;
+    fs::write(&path, "staged\n").unwrap();
+    run(&repo, "stage").await;
+    fs::write(&path, "work\n").unwrap();
+    fs::write(tmp.path().join("new"), "extra\n").unwrap();
+    run(&repo, "stash").await;
+    let s = repo.status().await.unwrap();
+    assert!(s.files.is_empty());
+    assert_ne!(s.version, clean_version);
+    assert!(s.stashes[0].untracked.is_some());
+
+    // 查看储藏文件列表与差异（含未跟踪文件）
+    let mut files_req = req(&repo, "stashFiles").await;
+    files_req.hash = s.stashes[0].hash.clone();
+    let files = repo.execute(&files_req).await.unwrap();
+    let arr = files.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert!(arr
+        .iter()
+        .any(|f| f["path"] == "tracked" && f["untracked"] == false));
+    assert!(arr
+        .iter()
+        .any(|f| f["path"] == "new" && f["untracked"] == true));
+
+    let mut diff_req = req(&repo, "stashDiff").await;
+    diff_req.hash = s.stashes[0].hash.clone();
+    diff_req.path = "tracked".into();
+    let tracked_diff = repo.execute(&diff_req).await.unwrap();
+    assert!(tracked_diff.as_str().unwrap().contains("+work"));
+
+    diff_req.path = "new".into();
+    diff_req.mode = "untracked".into();
+    let untracked_diff = repo.execute(&diff_req).await.unwrap();
+    assert!(untracked_diff.as_str().unwrap().contains("+extra"));
+
+    // hash 不匹配应拒绝
+    let mut r = req(&repo, "stashApply").await;
+    r.index = Some(0);
+    assert!(repo.execute(&r).await.is_err());
+
+    // 应用后保留记录与暂存态
+    r.hash = s.stashes[0].hash.clone();
+    repo.execute(&r).await.unwrap();
+    assert_eq!(repo.git(&["show", ":tracked"]).await.unwrap(), "staged\n");
+    assert_eq!(fs::read_to_string(path.clone()).unwrap(), "work\n");
+    assert!(tmp.path().join("new").exists());
+    assert_eq!(repo.status().await.unwrap().stashes.len(), 1);
+
+    // 删除后分别验证：索引冲突安全拒绝保留储藏；工作区冲突映射为 GIT_CONFLICT
+    r.op = "stashDrop".into();
+    r.version = repo.status().await.unwrap().version;
+    repo.execute(&r).await.unwrap();
+    assert!(repo.status().await.unwrap().stashes.is_empty());
+
+    // 1. 索引冲突（储藏中含冲突的已暂存修改）
+    run(&repo, "stash").await;
+    fs::write(&path, "different\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+    r.op = "stashPop".into();
+    let s = repo.status().await.unwrap();
+    r.version = s.version;
+    r.hash = s.stashes[0].hash.clone();
+    let index_err = repo.execute(&r).await.unwrap_err();
+    assert!(
+        index_err.contains("index") || index_err.contains("GIT_CONFLICT"),
+        "unexpected index error: {index_err}"
+    );
+    assert_eq!(repo.status().await.unwrap().stashes[0].hash, r.hash);
+
+    // 2. 工作区冲突（未暂存修改与当前 HEAD 冲突）-> 映射为 GIT_CONFLICT 且保留储藏
+    r.op = "stashDrop".into();
+    r.version = repo.status().await.unwrap().version;
+    repo.execute(&r).await.unwrap();
+    fs::write(&path, "wt-change\n").unwrap();
+    run(&repo, "stash").await;
+    fs::write(&path, "head-change\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+    r.op = "stashPop".into();
+    let s = repo.status().await.unwrap();
+    r.version = s.version;
+    r.hash = s.stashes[0].hash.clone();
+    let wt_err = repo.execute(&r).await.unwrap_err();
+    assert!(
+        wt_err.contains("GIT_CONFLICT"),
+        "unexpected worktree conflict error: {wt_err}"
+    );
+    let after = repo.status().await.unwrap();
+    assert_eq!(after.stashes[0].hash, r.hash);
+    assert!(after.files.iter().any(|f| f.conflict));
+}
+
+#[tokio::test]
+async fn stash_edge_cases_and_non_zero_index() {
+    // 1. 无提交仓库（unborn repo）不能储藏
+    let (empty_tmp, empty_repo) = init().await;
+    fs::write(empty_tmp.path().join("draft.txt"), "hi\n").unwrap();
+    assert!(empty_repo
+        .execute(&req(&empty_repo, "stash").await)
+        .await
+        .is_err());
+
+    // 2. 初始化提交后，测试仅含未跟踪文件的储藏 + 仅含已跟踪修改的储藏（无 untracked 父提交）
+    let (tmp, repo) = init().await;
+    let tracked = tmp.path().join("a.txt");
+    fs::write(&tracked, "v1\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+    let head_oid = repo.status().await.unwrap().oid;
+
+    // 储藏 1（仅已跟踪修改，用普通 git stash 创建以覆盖无第 3 父提交的 2-parent 储藏）
+    fs::write(&tracked, "v2\n").unwrap();
+    repo.git(&["stash", "push"]).await.unwrap();
+    let s1 = repo.status().await.unwrap();
+    assert_eq!(s1.stashes.len(), 1);
+    assert!(s1.stashes[0].untracked.is_none());
+
+    // 也验证由 Creel stash (-u) 创建但无未跟踪文件时，stashFiles 仍只返回已跟踪文件
+    fs::write(&tracked, "v3\n").unwrap();
+    run(&repo, "stash").await;
+    let s1_u = repo.status().await.unwrap();
+    let mut only_tracked_req = req(&repo, "stashFiles").await;
+    only_tracked_req.hash = s1_u.stashes[0].hash.clone();
+    let only_tracked = repo.execute(&only_tracked_req).await.unwrap();
+    assert_eq!(only_tracked.as_array().unwrap().len(), 1);
+    assert_eq!(only_tracked[0]["path"], "a.txt");
+    assert_eq!(only_tracked[0]["untracked"], false);
+    repo.git(&["stash", "drop", "stash@{0}"]).await.unwrap();
+
+    // 非储藏提交哈希必须被 stashFiles / stashDiff 拒绝
+    let mut bad_files = req(&repo, "stashFiles").await;
+    bad_files.hash = head_oid.clone();
+    assert!(repo
+        .execute(&bad_files)
+        .await
+        .unwrap_err()
+        .contains("GIT_STALE"));
+    let mut bad_diff = req(&repo, "stashDiff").await;
+    bad_diff.hash = head_oid;
+    bad_diff.path = "a.txt".into();
+    assert!(repo
+        .execute(&bad_diff)
+        .await
+        .unwrap_err()
+        .contains("GIT_STALE"));
+
+    // 无 untracked 父提交时请求 mode=untracked 必须拒绝；未知 mode 也必须拒绝
+    let mut no_u = req(&repo, "stashDiff").await;
+    no_u.hash = s1.stashes[0].hash.clone();
+    no_u.path = "a.txt".into();
+    no_u.mode = "untracked".into();
+    assert!(repo.execute(&no_u).await.unwrap_err().contains("GIT_STALE"));
+    no_u.mode = "unknown".into();
+    assert!(repo.execute(&no_u).await.unwrap_err().contains("GIT_STALE"));
+
+    // 储藏 2（仅未跟踪文件 -> 成为 stash@{0}，原储藏变为 stash@{1}）
+    fs::write(tmp.path().join("only_new.txt"), "new\n").unwrap();
+    run(&repo, "stash").await;
+    let s2 = repo.status().await.unwrap();
+    assert_eq!(s2.stashes.len(), 2);
+    assert!(s2.files.is_empty());
+    let top_hash = s2.stashes[0].hash.clone();
+    let older_hash = s2.stashes[1].hash.clone();
+
+    // 索引与哈希不匹配必须拒绝
+    let mut mismatch = req(&repo, "stashDrop").await;
+    mismatch.index = Some(0);
+    mismatch.hash = older_hash.clone();
+    assert!(repo
+        .execute(&mismatch)
+        .await
+        .unwrap_err()
+        .contains("GIT_STALE"));
+
+    // 弹出 stash@{1} 不应影响 stash@{0}
+    let mut pop_older = req(&repo, "stashPop").await;
+    pop_older.index = Some(1);
+    pop_older.hash = older_hash;
+    repo.execute(&pop_older).await.unwrap();
+    assert_eq!(fs::read_to_string(&tracked).unwrap(), "v2\n");
+    let after_pop = repo.status().await.unwrap();
+    assert_eq!(after_pop.stashes.len(), 1);
+    assert_eq!(after_pop.stashes[0].hash, top_hash);
+
+    // 外部删除储藏会让先前获取的 version 失效
+    let stale_req = req(&repo, "stash").await;
+    repo.git(&["stash", "drop", "stash@{0}"]).await.unwrap();
+    assert!(repo
+        .execute(&stale_req)
+        .await
+        .unwrap_err()
+        .contains("GIT_STALE"));
+}
+
 async fn init() -> (tempfile::TempDir, Repo) {
     let tmp = tempfile::tempdir().unwrap();
     let repo = Repo::from_dir(tmp.path().to_owned());

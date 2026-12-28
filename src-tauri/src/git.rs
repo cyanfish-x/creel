@@ -1,4 +1,5 @@
 mod conflicts;
+mod stash;
 
 use super::Shared;
 use serde::{Deserialize, Serialize};
@@ -33,7 +34,15 @@ pub struct Request {
     choice: String,
 }
 #[derive(Default, Serialize, Debug)]
+struct Stash {
+    hash: String,
+    title: String,
+    time: String,
+    untracked: Option<String>,
+}
+#[derive(Default, Serialize, Debug)]
 struct Status {
+    stashes: Vec<Stash>,
     root: String,
     branch: String,
     oid: String,
@@ -52,6 +61,21 @@ struct Change {
     work: String,
     conflict: bool,
     submodule: bool,
+}
+
+fn parse_numstat(raw: &str, untracked: Option<bool>) -> Vec<Value> {
+    let mut files = vec![];
+    for row in raw.split_terminator('\0') {
+        let mut cols = row.splitn(3, '\t');
+        if let (Some(add), Some(del), Some(path)) = (cols.next(), cols.next(), cols.next()) {
+            let mut item = json!({"add": add, "del": del, "path": path});
+            if let Some(flag) = untracked {
+                item["untracked"] = json!(flag);
+            }
+            files.push(item);
+        }
+    }
+    files
 }
 
 fn redact_url(url: &str) -> String {
@@ -142,14 +166,18 @@ impl Repo {
         let mut cmd = Command::new("git");
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
+        let mut global_args = vec![
+            "--no-pager",
+            "--no-optional-locks",
+            "-c",
+            "color.ui=false",
+        ];
+        // git stash push --include-untracked 内部调用 clean 时不兼容全局 --literal-pathspecs（Git 2.40 会残留未跟踪文件）
+        if args.first() != Some(&"stash") {
+            global_args.insert(2, "--literal-pathspecs");
+        }
         cmd.current_dir(&self.root)
-            .args([
-                "--no-pager",
-                "--no-optional-locks",
-                "--literal-pathspecs",
-                "-c",
-                "color.ui=false",
-            ])
+            .args(global_args)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_EDITOR", "true")
@@ -295,9 +323,11 @@ impl Repo {
             ])
             .await?;
         let mut s = parse_status(&raw)?;
+        let (list, stashes) = self.stashes().await?;
+        s.stashes = stashes;
         s.operation = self.operation();
-        if !s.operation.is_empty() {
-            let combined = format!("{}\n# op {}", raw, s.operation);
+        if !s.operation.is_empty() || !list.is_empty() {
+            let combined = format!("{}\n# op {}\n# stash {}", raw, s.operation, list);
             s.version = digest(combined.as_bytes());
         }
         s.root = self.root.display().to_string();
@@ -440,14 +470,7 @@ impl Repo {
                 &r.hash,
             ])
             .await?;
-        let mut files = vec![];
-        for row in raw.split_terminator('\0') {
-            let mut cols = row.splitn(3, '\t');
-            if let (Some(add), Some(del), Some(path)) = (cols.next(), cols.next(), cols.next()) {
-                files.push(json!({"add":add,"del":del,"path":path}))
-            }
-        }
-        Ok(json!(files))
+        Ok(json!(parse_numstat(&raw, None)))
     }
 
     async fn change(&self, r: &Request, s: &Status) -> Result<Value> {
@@ -688,6 +711,8 @@ impl Repo {
             "history" => return self.history(r).await,
             "message" if !r.hash.is_empty() => return Ok(json!(self.git(&["show","-s","--format=%B",&r.hash]).await?.trim_end())),
             "files" if !r.hash.is_empty() => return self.files(r).await,
+            "stashFiles" if !r.hash.is_empty() => return self.stash_files(r).await,
+            "stashDiff" if !r.hash.is_empty() && !r.path.is_empty() => return self.stash_diff(r).await,
             "diff" => return self.diff(r).await,
             "conflicts" if !r.path.is_empty() => return self.inspect_conflict(&r.path).await,
             "reveal" if !r.path.is_empty() => return self.reveal_path(&r.path),
@@ -699,6 +724,7 @@ impl Repo {
         }
         match r.op.as_str() {
             "stage" | "unstage" | "previewDiscard" | "discard" => return self.change(r, &s).await,
+            "stash" | "stashPop" | "stashApply" | "stashDrop" => return self.execute_stash(r, &s).await,
             "resolve" => return self.resolve_conflict(r, &s).await,
             "continue" | "abort" => return self.finish_operation(&r.op, &s).await,
             "commit" | "amend" => {
@@ -811,7 +837,7 @@ pub async fn git(
     let repo = Repo::open(dir).await?;
     if matches!(
         request.op.as_str(),
-        "status" | "branches" | "history" | "files" | "diff" | "message" | "previewDiscard" | "conflicts" | "reveal"
+        "status" | "branches" | "history" | "files" | "stashFiles" | "stashDiff" | "diff" | "message" | "previewDiscard" | "conflicts" | "reveal"
     ) {
         return repo.execute(&request).await;
     }
