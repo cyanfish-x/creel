@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import remend from "remend";
 import { displayMessages } from "./codexMessages";
@@ -54,6 +54,12 @@ export type OpenDiffFn = (input: {
 }) => void;
 
 const InPreContext = createContext(false);
+
+function replyUrlTransform(value: string): string {
+  // 允许 Markdown 中的本地 file:// 引用进入 components.a 校验，避免被默认协议白名单清空。
+  if (/^file:\/\//i.test(value.trimStart())) return value;
+  return defaultUrlTransform(value);
+}
 
 function CodeBlock({ text, language, children }: {
   text: string;
@@ -162,6 +168,7 @@ export const TextBlock = memo(function TextBlock({
         if (onOpenFile && href) {
           const ref = resolveInlineFileRef(href, projectPath, {
             strict: false,
+            decode: true,
           });
           if (ref) {
             const fullPath = `${ref.path}${ref.line ? `:${ref.line}` : ""}`;
@@ -280,7 +287,12 @@ export const TextBlock = memo(function TextBlock({
     [projectPath, onOpenFile, s],
   );
   return (
-    <Markdown remarkPlugins={[gfm]} skipHtml components={components}>
+    <Markdown
+      remarkPlugins={[gfm]}
+      skipHtml
+      urlTransform={replyUrlTransform}
+      components={components}
+    >
       {text}
     </Markdown>
   );
