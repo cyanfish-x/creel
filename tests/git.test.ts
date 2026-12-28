@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildTree, counts, fileName, groups, type Change, type Status } from "../src/git";
+import { buildTree, clampPaneHeight, counts, fileName, formatRelativeTime, groups, parseStashTitle, resolvePaneHeights, type Change, type Status } from "../src/git";
 
 function status(overrides: Partial<Status> = {}): Status {
   return {
@@ -88,4 +88,97 @@ test("buildTree 合并单子目录并保持目录优先与名称排序", () => {
       ["file", "main.rs"],
     ]);
   }
+});
+
+test("parseStashTitle 解析 WIP/自定义储藏标题、空消息与回退", () => {
+  expect(parseStashTitle("WIP on dev: abc1234 修改用户管理")).toEqual({
+    branch: "dev",
+    message: "修改用户管理",
+  });
+  expect(parseStashTitle("WIP on feat/a: abc1234 ")).toEqual({
+    branch: "feat/a",
+    message: "",
+  });
+  expect(parseStashTitle("On main: 调整配置")).toEqual({
+    branch: "main",
+    message: "调整配置",
+  });
+  expect(parseStashTitle("On main: ")).toEqual({
+    branch: "main",
+    message: "",
+  });
+  expect(parseStashTitle("WIP on (no branch): 1234567 临时保存")).toEqual({
+    branch: "(no branch)",
+    message: "临时保存",
+  });
+  expect(parseStashTitle("自定义纯文本")).toEqual({
+    branch: "",
+    message: "自定义纯文本",
+  });
+});
+
+test("formatRelativeTime 格式化相对时间并处理过期日期", () => {
+  const now = Date.UTC(2026, 11, 28, 8, 0, 0);
+  expect(formatRelativeTime(String(now / 1000 - 300), "zh-CN", now)).toContain("5");
+  expect(formatRelativeTime(String(now / 1000 - 7200), "en", now)).toContain("2 hours");
+  expect(formatRelativeTime("0", "zh-CN", now)).toBe("");
+  expect(formatRelativeTime(String(now / 1000 - 14 * 86400), "en", now)).toBeTruthy();
+});
+
+test("clampPaneHeight 与 resolvePaneHeights 保护主工作区与双面板边界", () => {
+  expect(clampPaneHeight(400, 500, 40, 38)).toBe(290);
+  expect(clampPaneHeight(50, 500, 40, 38)).toBe(108);
+  // 极矮窗口时允许钳制低于 MIN_PANE_HEIGHT（最低保留标题高度），避免拖拽起点粘滞
+  expect(clampPaneHeight(108, 280, 40, 38)).toBe(70);
+
+  // 两栏同时展开且空间不足时按比例缩放，不挤爆工作区
+  const both = resolvePaneHeights({
+    bodyHeight: 520,
+    topHeight: 40,
+    hasStashes: true,
+    stashesOpen: true,
+    stashHeight: 240,
+    historyOpen: true,
+    historyHeight: 240,
+  });
+  expect(both.stash + both.history).toBe(520 - 40 - 132);
+  expect(both.stash).toBeGreaterThanOrEqual(108);
+  expect(both.history).toBeGreaterThanOrEqual(108);
+
+  // 极矮窗口双栏同时展开（available <= MIN_PANE_HEIGHT * 2）
+  const cramped = resolvePaneHeights({
+    bodyHeight: 360,
+    topHeight: 40,
+    hasStashes: true,
+    stashesOpen: true,
+    stashHeight: 200,
+    historyOpen: true,
+    historyHeight: 200,
+  });
+  expect(cramped.stash).toBe(94);
+  expect(cramped.history).toBe(94);
+
+  // 仅储藏展开时为折叠的提交历史保留标题高度
+  const onlyStash = resolvePaneHeights({
+    bodyHeight: 500,
+    topHeight: 40,
+    hasStashes: true,
+    stashesOpen: true,
+    stashHeight: 500,
+    historyOpen: false,
+    historyHeight: 240,
+  });
+  expect(onlyStash.stash).toBe(500 - 40 - 132 - 38);
+
+  // 仅提交历史展开且无储藏时，不扣除储藏标题高度
+  const onlyHistory = resolvePaneHeights({
+    bodyHeight: 500,
+    topHeight: 40,
+    hasStashes: false,
+    stashesOpen: false,
+    stashHeight: 200,
+    historyOpen: true,
+    historyHeight: 500,
+  });
+  expect(onlyHistory.history).toBe(500 - 40 - 132);
 });

@@ -3,15 +3,15 @@ import {extractErrorCode,formatError} from "./errors";
 import {useStrings} from "./i18n";
 import type {Strings} from "./locales/en";
 import {Icon} from "./Icon";
-import {Patch,GitHistory} from "./GitHistory";
+import {Patch,GitHistory,GitStashes} from "./GitHistory";
 import {ConflictView} from "./GitConflict";
-import {git,groups,counts,fileName,buildTree,joinRepoPath,type Status,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
+import {git,groups,counts,fileName,buildTree,joinRepoPath,parseStashTitle,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
 
 type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
 type CtxMenu={x:number;y:number;path:string};
-type BusyOp="sync"|"fetch"|"push"|"pull"|"commit"|"amend"|"undo"|"check"|"branches"|"commitRead"|"other"|"";
+type BusyOp="sync"|"fetch"|"push"|"pull"|"commit"|"amend"|"undo"|"stash"|"stashPop"|"stashApply"|"stashDrop"|"check"|"branches"|"commitRead"|"other"|"";
 const BUSY_OP_MAP:Partial<Record<Operation,Exclude<BusyOp,"">>>={
  sync:"sync",
  fetch:"fetch",
@@ -20,11 +20,19 @@ const BUSY_OP_MAP:Partial<Record<Operation,Exclude<BusyOp,"">>>={
  commit:"commit",
  amend:"amend",
  undo:"undo",
+ stash:"stash",
+ stashPop:"stashPop",
+ stashApply:"stashApply",
+ stashDrop:"stashDrop",
 };
 const DONE_MESSAGE_KEY:Partial<Record<Operation,keyof Strings["git"]["done"]>>={
  commit:"commit",
  amend:"amend",
  undo:"undo",
+ stash:"stash",
+ stashPop:"stashPop",
+ stashApply:"stashApply",
+ stashDrop:"stashDrop",
  fetch:"fetch",
  pull:"pull",
  push:"push",
@@ -35,6 +43,10 @@ const DONE_MESSAGE_KEY:Partial<Record<Operation,keyof Strings["git"]["done"]>>={
  continue:"continue",
  abort:"abort",
 };
+function readStoredHeight(key:string,fallback:number){
+ const raw=Number(localStorage.getItem(key));
+ return Number.isFinite(raw)&&raw>=MIN_PANE_HEIGHT?Math.round(raw):fallback;
+}
 function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  const s=useStrings();
  const dialog=useRef<HTMLDialogElement>(null);
@@ -114,14 +126,20 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  const [status,setStatus]=useState<Status>();
  const [error,fail]=useState(""),[notice,notify]=useState("");
  const [busyOp,setBusyOp]=useState<BusyOp>("");
- const [history,toggleHistory]=useState(false),[menu,toggleMenu]=useState(false);
+ const [history,toggleHistory]=useState(false),[stashesOpen,toggleStashes]=useState(false),[menu,toggleMenu]=useState(false);
+ const [stashHeight,setStashHeight]=useState(()=>readStoredHeight("gitStashHeight",180));
+ const [historyHeight,setHistoryHeight]=useState(()=>readStoredHeight("gitHistoryHeight",240));
+ const [draggingPane,setDraggingPane]=useState<""|"stash"|"history">("");
+ const [bodyHeight,setBodyHeight]=useState(0);
+ const [topHeight,setTopHeight]=useState(38);
  const [tree,setTree]=useState(()=>localStorage.getItem("gitView")==="tree");
  const [prompt,ask]=useState<Prompt>();
  const [ctxMenu,setCtxMenu]=useState<CtxMenu|null>(null);
  const [msg,edit]=useState(drafts.get(project)??"");
  const [revision,bump]=useState(0);
  const seq=useRef(0),running=useRef(false),reading=useRef(false);
- const panel=useRef<HTMLDivElement>(null);
+ const panel=useRef<HTMLDivElement>(null),bodyRef=useRef<HTMLDivElement>(null),topRef=useRef<HTMLDivElement>(null);
+ const dragOrigin=useRef(0),lastPaneHeight=useRef(0);
  function draft(text:string){edit(text);drafts.set(project,text);onDraftChange?.(project,text)}
  async function refresh(manual=false){
    if(!manual&&(reading.current||running.current||prompt))return;
@@ -145,6 +163,22 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    const id=setTimeout(()=>notify(""),3000);
    return ()=>clearTimeout(id)
  },[notice]);
+ useEffect(()=>{
+   if(!(status?.stashes?.length))toggleStashes(false);
+ },[status?.stashes?.length]);
+ useEffect(()=>{
+   const bodyEl=bodyRef.current;
+   if(!bodyEl||typeof ResizeObserver==="undefined")return;
+   const measure=()=>{
+    setBodyHeight(bodyEl.clientHeight);
+    if(topRef.current)setTopHeight(topRef.current.offsetHeight);
+   };
+   measure();
+   const ro=new ResizeObserver(measure);
+   ro.observe(bodyEl);
+   if(topRef.current)ro.observe(topRef.current);
+   return ()=>ro.disconnect();
+ },[!!status]);
  useEffect(()=>{
    function key(e:KeyboardEvent){
     if(e.key!=="Escape"||prompt)return;
@@ -286,12 +320,63 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
      accept:()=>act("undo",{hash:s.oid},undefined,()=>{if(!msg.trim()&&previous)draft(previous)})});
    })
   }
+  const stashes=s.stashes??[];
+  const paneHeights=resolvePaneHeights({
+   bodyHeight,
+   topHeight,
+   hasStashes:stashes.length>0,
+   stashesOpen,
+   stashHeight,
+   historyOpen:history,
+   historyHeight,
+  });
+  function startPaneResize(pane:"stash"|"history"){
+   setDraggingPane(pane);
+   const start=pane==="stash"?paneHeights.stash:paneHeights.history;
+   dragOrigin.current=start;
+   lastPaneHeight.current=start;
+  }
+  function movePaneResize(pane:"stash"|"history",deltaY:number){
+   const otherOccupied=pane==="stash"
+    ?(history?paneHeights.history:PANE_HEADER_HEIGHT)
+    :(stashes.length?(stashesOpen?paneHeights.stash:PANE_HEADER_HEIGHT):0);
+   const next=clampPaneHeight(dragOrigin.current+deltaY,bodyHeight,topHeight,otherOccupied);
+   lastPaneHeight.current=next;
+   if(pane==="stash")setStashHeight(next);
+   else setHistoryHeight(next);
+  }
+  function endPaneResize(pane:"stash"|"history"){
+   setDraggingPane("");
+   if(pane==="stash")localStorage.setItem("gitStashHeight",String(lastPaneHeight.current));
+   else localStorage.setItem("gitHistoryHeight",String(lastPaneHeight.current));
+  }
+  function stepPaneResize(pane:"stash"|"history",delta:number){
+   const current=pane==="stash"?paneHeights.stash:paneHeights.history;
+   const otherOccupied=pane==="stash"
+    ?(history?paneHeights.history:PANE_HEADER_HEIGHT)
+    :(stashes.length?(stashesOpen?paneHeights.stash:PANE_HEADER_HEIGHT):0);
+   const next=clampPaneHeight(current+delta,bodyHeight,topHeight,otherOccupied);
+   if(pane==="stash"){setStashHeight(next);localStorage.setItem("gitStashHeight",String(next))}
+   else{setHistoryHeight(next);localStorage.setItem("gitHistoryHeight",String(next))}
+  }
+  function confirmDropStash(index:number,entry:Stash){
+   const ref=`stash@{${index}}`;
+   const parsed=parseStashTitle(entry.title);
+   const desc=[parsed.branch,parsed.message].filter(Boolean).join(" · ")||entry.title;
+   ask({
+    title:strings.gitStash.dropTitle(ref),
+    content:<p>{strings.gitStash.dropBody(desc)}</p>,
+    label:strings.gitStash.dropBtn,
+    danger:true,
+    accept:()=>act("stashDrop",{index,hash:entry.hash}),
+   });
+  }
   const toggle=()=>toggleHistory(!history);
   const diff=counts(s);
   const syncing=busyOp==="sync";
   const busyText=busyOp?strings.git.busy[busyOp]:"";
   return <>
-  <div className="gRow gTop">
+  <div className="gRow gTop" ref={topRef}>
    <div className="gSplit">
     <button className="gBranch" title={s.root+" · "+branch} onClick={()=>branchDialog("branches")}><Icon name="git"/><span className="clip">{branch}</span><Icon name="down"/></button>
     <button className={"gSync"+(syncing?" pending":"")} disabled={!!busyOp||!s.branch||!s.oid} title={s.upstream?strings.git.syncChanges(diff)+" · "+s.upstream:s.branch?strings.git.publishAndTrack:strings.git.switchLocalFirst} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>{strings.git.unpublished}</span>)}</button>
@@ -305,7 +390,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     <button onClick={()=>{toggleMenu(false);void refresh(true)}}>{strings.common.refresh}</button>
     <hr/>
     <button disabled={!s.upstream} onClick={()=>act("pull")}>{strings.git.pull}<kbd>Pull</kbd></button>
-    <button disabled={!s.upstream} onClick={()=>act("pull",{mode:"rebase"})}>{strings.git.pullRebase}</button>
+    <button disabled={!s.upstream} onClick={()=>act("pull",{mode:"rebase"})}>{strings.git.pullRebase}<kbd>Rebase</kbd></button>
     <button disabled={!s.branch||!s.oid} onClick={()=>s.upstream?act("push"):branchDialog("publish")}>{s.upstream?strings.git.push:strings.git.publishBranch}<kbd>Push</kbd></button>
     <button onClick={()=>act("fetch")}>{strings.git.fetch}<kbd>Fetch</kbd></button>
     <button disabled={!s.upstream} onClick={()=>act("sync")}>{strings.git.syncChanges("")}<kbd>Sync</kbd></button>
@@ -314,6 +399,9 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     <button disabled={disabled||!s.upstream} onClick={()=>confirmCommit("sync")}>{strings.git.commitAndSync}</button>
     <button disabled={!s.oid||conflicts||!!s.operation} onClick={()=>confirmCommit("amend")}>{strings.git.amendLast}</button>
     <button disabled={!s.oid||conflicts||!!s.operation} onClick={()=>confirmUndo()}>{strings.git.undoLast}</button>
+    <hr/>
+    <button disabled={!s.oid||!s.files.length||conflicts||!!s.operation} onClick={()=>act("stash")}>{strings.git.stash}<kbd>Stash</kbd></button>
+    <button disabled={!stashes.length||conflicts||!!s.operation} onClick={()=>act("stashPop",{index:0,hash:stashes[0].hash})}>{strings.git.stashPop}<kbd>Stash Pop</kbd></button>
     <hr/><button onClick={()=>branchDialog("branches")}>{strings.git.branchesTitle}</button><button onClick={()=>branchDialog("remotes")}>{strings.git.remotesTitle}</button>
     <hr/><button disabled={!work.length} onClick={()=>act("stage")}>{strings.git.stageAll}</button>
     <button disabled={!staged.length} onClick={()=>act("unstage")}>{strings.git.unstageAll}</button>
@@ -338,12 +426,39 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     <ChangeList {...{project,act,discard,tree}} kind="work" files={work} revision={String(revision)} busy={!!busyOp} onContextMenu={openFileMenu}/>
    </div>
   </div>
-  <GitHistory {...{project,toggle,notify}} open={history} status={s}/>
+  <GitStashes
+   project={project}
+   stashes={stashes}
+   open={stashesOpen}
+   toggle={()=>toggleStashes(v=>!v)}
+   height={paneHeights.stash}
+   dragging={draggingPane==="stash"}
+   busy={!!busyOp}
+   disabled={conflicts||!!s.operation}
+   onApply={(index,entry)=>act("stashApply",{index,hash:entry.hash})}
+   onPop={(index,entry)=>act("stashPop",{index,hash:entry.hash})}
+   onDrop={confirmDropStash}
+   onResizeStart={()=>startPaneResize("stash")}
+   onResize={d=>movePaneResize("stash",d)}
+   onResizeEnd={()=>endPaneResize("stash")}
+   onStep={d=>stepPaneResize("stash",d)}
+  />
+  <GitHistory
+   {...{project,toggle,notify}}
+   open={history}
+   status={s}
+   height={paneHeights.history}
+   dragging={draggingPane==="history"}
+   onResizeStart={()=>startPaneResize("history")}
+   onResize={d=>movePaneResize("history",d)}
+   onResizeEnd={()=>endPaneResize("history")}
+   onStep={d=>stepPaneResize("history",d)}
+  />
   </>
  }
  return <div className="gRoot" ref={panel}>
  {error&&<div className="gError" role="alert"><button title={strings.git.closeAlert} onClick={()=>fail("")}>×</button>{error}</div>}
- <div className="gBody" inert={!!busyOp}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
+ <div className={"gBody"+(draggingPane?" gResizing":"")} ref={bodyRef} inert={!!busyOp}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
  {ctxMenu&&status&&<div className="gContextMenu" role="menu" style={{left:ctxMenu.x,top:ctxMenu.y}}>
   <button role="menuitem" onClick={()=>copyFilePath(ctxMenu.path)}><Icon name="copy"/>{strings.git.contextMenu.copyRelativePath}</button>
   <button role="menuitem" onClick={()=>copyFilePath(joinRepoPath(status.root,ctxMenu.path))}><Icon name="copy"/>{strings.git.contextMenu.copyAbsolutePath}</button>
