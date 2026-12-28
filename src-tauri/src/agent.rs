@@ -156,7 +156,13 @@ pub fn resolve_executable(
     name: &str,
     manual_path: Option<&str>,
 ) -> std::result::Result<ResolvedCli, ResolveError> {
-    if crate::verify_root().is_some() {
+    if let Some(root) = crate::verify_root() {
+        if name == "codex" && std_env::var("CREEL_VERIFY_CODEX").as_deref() == Ok("fixture") {
+            let path = root.join("desktop-codex.exe");
+            if path.is_file() {
+                return Ok(ResolvedCli { path, source: CliSource::Manual });
+            }
+        }
         return Err(ResolveError::NotFound {
             message: "后台界面验证未启用真实 CLI".into(),
         });

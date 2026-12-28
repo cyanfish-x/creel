@@ -53,10 +53,18 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 try {
   mkdirSync(work);
+
+  const mockCodex = command.some(arg => resolve(arg) === resolve("scripts/desktop-smoke.mjs"));
+  if (mockCodex) {
+    const fixture = Bun.spawnSync([process.execPath, "build", "--compile", "scripts/desktop-codex.mjs",
+      "--outfile", join(root, "desktop-codex.exe")], { stderr: "inherit" });
+    if (!fixture.success) throw new Error("Cannot compile desktop Codex fixture");
+  }
   app = Bun.spawn([resolve(target, "debug/creel.exe")], {
     cwd: work, windowsHide: true, stdout: "inherit", stderr: "inherit",
     env: {
       ...process.env, CREEL_VERIFY_ROOT: root, CREEL_VERIFY_PORT: String(server.port),
+      CREEL_VERIFY_CODEX: mockCodex ? "fixture" : "",
       HOME: root, CODEX_HOME: join(root, ".codex"),
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port,
