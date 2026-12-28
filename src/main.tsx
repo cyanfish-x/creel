@@ -2470,21 +2470,18 @@ function App({
     }));
     setMenu("");
   }
-  const permissionModes =
-    catalog?.modes && catalog.modes.length > 0
-      ? catalog.modes
-      : getPermissionModes(agent, registeredAgents);
-  function modeForChat(chat: Chat) {
+  function permissionsFor(chat: Chat) {
     const modes = chat.catalog?.modes?.length
       ? chat.catalog.modes
       : getPermissionModes(chat.agent, registeredAgents);
-    return resolveMode(
+    const mode = resolveMode(
       modes,
       chat.catalog?.mode ?? chat.preferredMode,
       settings.defaultPermissions[chat.agent],
     ) ?? modes[0]?.value;
+    return { modes, mode };
   }
-  const effectiveMode = modeForChat(current);
+  const { modes: permissionModes, mode: effectiveMode } = permissionsFor(current);
   const respondPermission = useCallback((approvalId: string, optionId: string) => {
     return invoke<void>("respond_permission", {
       agent,
@@ -2637,7 +2634,7 @@ function App({
   }, [chats]);
 
   async function sendNext(chat: Chat, next: FollowUp, queued: boolean) {
-    const mode = modeForChat(chat);
+    const { mode } = permissionsFor(chat);
     dispatching.current.add(chat.id);
     const { agent, project, id: active, turns } = chat;
     const params = { agent, project: project.id, chat: active };
