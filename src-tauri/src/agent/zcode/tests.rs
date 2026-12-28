@@ -86,7 +86,7 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
             let m: Value = serde_json::from_str(&line).unwrap();
             let method = m["method"]
                 .as_str()
-                .or_else(|| m["result"]["optionId"].as_str())
+                .or_else(|| m["result"]["decision"].as_str())
                 .unwrap();
             let expected = match scenario {
                 "build" | "yolo" => scenario,
@@ -124,7 +124,7 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
                     event("tool.updated", json!({"toolCallId":"c","toolName":"read"})),
                     json!({"method":"interaction/requestPermission","id":77,"params":{"sessionId":"s","turnId":"t","options":[{"kind":"allow_once","optionId":"allow_once"},{"kind":"deny","optionId":"deny"}]}}),
                 ],
-                "allow_once" | "deny" => vec![
+                "allow" | "deny" => vec![
                     event("model.streaming", json!({"kind":"text_delta","delta":"hi"})),
                     event("turn.completed", json!({})),
                 ],
@@ -182,10 +182,10 @@ async fn child_exit_is_an_error() {
 }
 #[tokio::test]
 async fn approval_and_stream_replay() {
-    for s in ["allow_once", "deny"] {
+    for (s, decision) in [("allow_once", "allow"), ("deny", "deny")] {
         let (r, t, events, _) = exchange(s).await;
         assert_eq!(r.unwrap(), RunOutcome::Completed);
-        assert!(t.lines().any(|l| l == s));
+        assert!(t.lines().any(|l| l == decision));
         assert!(events
             .iter()
             .any(|v| v["activity"]["status"] == "completed"));

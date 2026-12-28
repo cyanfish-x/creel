@@ -97,7 +97,7 @@ pub(super) fn parse_request(msg: &Value, approval_id: &str) -> Option<(Value, Pe
                 if matches.next().is_some() || raw.iter().filter(|v|v["optionId"]==id).count()!=1 {return None}
                 ui.push(json!({"id":id,"kind":norm,"tone":tone,"scope":"once","label":label}));
                 allowed.push(AllowedOption{id:id.to_owned(),kind:norm,label:label.into(),outcome,
-                    reply_result:json!({"optionId":id})});
+                    reply_result:json!({"decision":if kind == "allow_once" { "allow" } else { "deny" }})});
             }
             let event=json!({"id":approval_id,"kind":"other","title":p["toolName"].as_str().unwrap_or("ZCode"),
                 "detail":p["input"].to_string(),"options":ui});

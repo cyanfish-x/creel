@@ -93,7 +93,7 @@ impl Client {
         let result = match m["method"].as_str().unwrap_or_default() {
             "session/requestRuntimePreferences" => json!({"nativeSearchEnhancementsEnabled":false}),
             "session/readReplyLanguage" | "interaction/requestOfficialMcpAuthHeaders" => json!({}),
-            "interaction/requestPermission" => json!({"optionId":"deny"}),
+            "interaction/requestPermission" => json!({"decision":"deny"}),
             _ => return self
                 .write(
                     json!({"id":id,"error":{"code":-32601,"message":"Unsupported client request"}}),
@@ -778,8 +778,8 @@ mod tests {
         let (a, p) = super::super::approval::parse_request(&m, "1").unwrap();
         assert_eq!(a["options"].as_array().unwrap().len(), 2);
         assert!(p.build_reply("allow_project").is_none());
-        for id in ["allow_once", "deny"] {
-            assert_eq!(p.build_reply(id).unwrap().0["result"]["optionId"], id)
+        for (id, decision) in [("allow_once", "allow"), ("deny", "deny")] {
+            assert_eq!(p.build_reply(id).unwrap().0["result"], json!({"decision":decision}))
         }
         m["params"]["options"][0]["kind"] = json!("allow_always");
         assert!(super::super::approval::parse_request(&m, "1").is_none());
