@@ -152,6 +152,17 @@ Windows，Desktop 4.2.1.11467，CLI 0.18.4，Node 22.22.0。以下是独立进�
 
 - 模型列表来自空会话，未找到等价的只读模型枚举方法。临时工作区创建后按 sessionId 查询列表返回 0 条，不能据此保证没有初始化成本。沿用现有模型缓存。若提供独立模型查询，优先切换，避免初始化 MCP。
 - 会话列表只有 limit，没有游标。首批请求 512 条，满批时扩大窗口，达到 65536 条仍满批则明确报错。若上游增加游标，改用按页增量读取。
-- 审批以 kind 区分 allow_once 和 deny，回传对应的原始 optionId。不能把 allowOnce 当成固定协议值，也不要暴露项目永久授权。发送已写入但仍未确认时收到停止，应绑定原生 ID 并发送 session/stop。
+- 审批以 kind 区分 allow_once 和 deny，界面保留原始 optionId，interaction/requestPermission 回包只传 decision=allow 或 deny。实测只传 optionId 时允许一次也会报 Permission request failed。不要暴露项目永久授权。发送已写入但仍未确认时收到停止，应绑定原生 ID 并发送 session/stop。
 - 实测工具流包含 tool.updated 和 streamRecovery.updated，增量有时没有完整输入。终态使用 turn.started 的 messageId 作为 afterMessageId，向前读取本轮快照并与冷读历史共用分段转换。若读取失败或跨入下一轮，保留已有增量。
-- 离线回放覆盖审批允许与拒绝、权限及推理档位回读失败、发送确认前停止、断流、跨轮事件、工具和正文纠正。真实模型测试核对正文增量、终态快照和重新加载的原生历史。升级后需复测真实审批与停止、桌面退出后的认证和同会话双写。
+- 离线回放覆盖审批允许与拒绝、权限及推理档位回读失败、发送确认前停止、断流、跨轮事件、工具和正文纠正。真实模型测试核对正文增量、终态快照和重新加载的原生历史。独立 CLI 在临时目录验证了 build 模式下 Write 的单次审批，以及生成中停止后历史记录 model_request_cancelled。桌面退出后的认证和同会话双写仍未验证。
+
+### ZCode 图片、技能、搜索与统计（CLI 0.18.4）
+
+| 能力 | 协议证据与实现边界 |
+| --- | --- |
+| 图片 | 按模型 properties.inputFormat.supportsImage 校验。session/send 的 attachments 使用 kind=image、localPath 和 mimeType。传 type/path 或 content 时也会受理，但实测消息只有文本。正确字段下 GLM-5.4 识别出绿色，session/messages 用户消息含 file。Creel 自己发送的图片沿用本地附件记录。 |
+| Skills | skills/referenceCatalog 传 workspace，取启用且路径为绝对 Markdown 文件的条目。项目 .zcode/skills 下的测试技能可枚举，提示词 /creel-probe 触发工具并返回技能中的测试码。由模型解释斜杠文本，未声明结构化调用。 |
+| 搜索 | 未找到原生正文搜索。一次进程顺序冷读 229 个会话耗时约 19 秒，耗时随历史量变化。按 nativeId 和 updatedAt 复用本地缓存目录中的 zcode-index-v1.json，存储用户问题、助手正文和统计事件，不索引推理与工具输出。 |
+| 统计 | 同一批历史含 14584 条有 tokens 的助手消息，均有时间和模型。按消息 info.tokens 计数，实测 total=19109、input=18888、output=221、cache.read=2432，缓存已在输入内。usage/stats 的 dailyModelUsage 只有按日模型总量，session/usage 缺少逐轮时间，不重复叠加。统计范围受 session/list 可见性限制。未发现套餐余量接口。 |
+
+升级后复测模型输入声明、附件回显、技能调用和 Token 字段口径。若新增原生搜索、增量历史或套餐接口，重新评估索引与用量来源。
