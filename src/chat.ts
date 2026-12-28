@@ -222,6 +222,7 @@ export type Event = {
   error?: string;
   messageId?: string;
   snapshot?: string;
+  transcriptBlocks?: (string | Activity)[];
   memoryReferences?: MemoryReference[];
   delta?: string;
   notice?: string;
@@ -577,6 +578,11 @@ export function receive(
         updatedAt: now,
       };
     }
+  } else if (event.transcriptBlocks) {
+    const approvals = blocks.filter((b) => typeof b !== "string" && b.approval);
+    blocks.splice(0, blocks.length, ...event.transcriptBlocks, ...approvals);
+    messages = {};
+    reply = blocks.filter((b) => typeof b === "string").join("\n\n");
   } else if (event.plan) {
     if (event.plan.steps.length) {
       const prevAnchors = new Map<string, string>();

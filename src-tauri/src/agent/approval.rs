@@ -83,6 +83,26 @@ pub(super) fn parse_request(msg: &Value, approval_id: &str) -> Option<(Value, Pe
     let p = &msg["params"];
 
     match method {
+        "interaction/requestPermission" => {
+            let raw = p["options"].as_array()?;
+            let mut allowed = Vec::new();
+            let mut ui = Vec::new();
+            for (kind, norm, tone, outcome, label) in [
+                ("allow_once","allow_once","allow","allowed","Allow once"),
+                ("deny","reject_once","deny","denied","Deny")
+            ] {
+                let mut matches = raw.iter().filter(|v| v["kind"] == kind);
+                let opt = matches.next()?;
+                let id = opt["optionId"].as_str().filter(|s| !s.is_empty())?;
+                if matches.next().is_some() || raw.iter().filter(|v|v["optionId"]==id).count()!=1 {return None}
+                ui.push(json!({"id":id,"kind":norm,"tone":tone,"scope":"once","label":label}));
+                allowed.push(AllowedOption{id:id.to_owned(),kind:norm,label:label.into(),outcome,
+                    reply_result:json!({"optionId":id})});
+            }
+            let event=json!({"id":approval_id,"kind":"other","title":p["toolName"].as_str().unwrap_or("ZCode"),
+                "detail":p["input"].to_string(),"options":ui});
+            Some((event,PendingApproval{request_id,method:method.into(),options:allowed}))
+        }
         "session/request_permission" => {
             let raw_opts = p["options"].as_array()?;
             let mut ui_opts = Vec::new();

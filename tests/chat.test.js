@@ -10,6 +10,15 @@ import {
   shouldLoadChatHistory,
 } from "../src/chat";
 
+test("终态快照替换重试前的正文并保留审批记录", () => {
+  let chats = receive([chat("z")], "z", 1, { delta: "old", messageId: "m" });
+  chats = receive(chats, "z", 1, { approval: { id: "a", options: [] } });
+  chats = receive(chats, "z", 1, { transcriptBlocks: ["a", { kind: "tool", status: "completed" }, "b"] });
+  const turn = chats[0].turns[1];
+  expect(turn.reply).toBe("a\n\nb");
+  expect(turn.blocks.at(-1).approval.id).toBe("a");
+});
+
 function chat(id) {
   return {
     id,

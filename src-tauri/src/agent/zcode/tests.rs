@@ -1,0 +1,172 @@
+use super::*;
+use std::{fs, sync::Mutex};
+
+#[test]
+fn manual_installation_with_unicode_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("中文安装");
+    fs::create_dir_all(root.join("resources/glm")).unwrap();
+    fs::create_dir_all(root.join("resources/config/provider")).unwrap();
+    let exe = root.join("ZCode.exe");
+    fs::write(&exe, "").unwrap();
+    assert!(super::super::resolve_manual_selection(ID, &exe).is_err());
+    fs::write(
+        root.join("resources/config/provider/zcode-builtin.json"),
+        "{}",
+    )
+    .unwrap();
+    fs::write(root.join("resources/glm/zcode.cjs"), "").unwrap();
+    assert_eq!(
+        super::super::resolve_manual_selection(ID, &exe).unwrap(),
+        exe
+    );
+}
+
+async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Option<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = tokio::io::duplex(8192);
+    let (output, input) = tokio::io::split(a);
+    let client = Client::from_pipes(None, input, output);
+    let mut native = None;
+    let (cancel, stop) = tokio::sync::oneshot::channel();
+    let (approve, approvals) = tokio::sync::mpsc::channel(1);
+    let (_tx, steering) = tokio::sync::mpsc::channel(1);
+    let events = Mutex::new(Vec::new());
+    let choice = if scenario == "effort" {
+        json!({"model":"p/m","effort":"high"})
+    } else {
+        json!({})
+    };
+    let req = RunRequest {
+        cwd: dir.path(),
+        native: &mut native,
+        manual_path: None,
+        app_data_dir: None,
+        images: &[],
+        prompt: ("test", &choice),
+        stop,
+        approvals,
+        steering,
+        on_sent: Box::new(|_| {}),
+        emit: Box::new(|e| {
+            if let Some(id) = e["approval"]["id"].as_str() {
+                approve.try_send((id.into(), scenario.into())).unwrap()
+            }
+            events.lock().unwrap().push(e);
+            Ok(())
+        }),
+    };
+    let mut trace = String::new();
+    let server = async {
+        let (rd, mut wr) = tokio::io::split(b);
+        let mut lines = BufReader::new(rd).lines();
+        let mut cancel = Some(cancel);
+        let event = |ty: &str, payload: Value| json!({"method":"session/event","params":{"type":ty,"sessionId":"s","turnId":"t","payload":payload}});
+        while let Some(line) = lines.next_line().await.unwrap() {
+            let m: Value = serde_json::from_str(&line).unwrap();
+            let method = m["method"]
+                .as_str()
+                .or_else(|| m["result"]["optionId"].as_str())
+                .unwrap();
+            trace.push_str(method);
+            trace.push('\n');
+            let ok = |result: Value| json!({"id":m["id"],"result":result});
+            let replies = match method {
+                "session/create" => vec![ok(
+                    json!({"session":{"sessionId":"s"},"settings":{"model":{"available":[{"ref":{"providerId":"p","modelId":"m"}}]}}}),
+                )],
+                "session/setMode" => vec![ok(
+                    json!({"settings":{"permission":{"mode":if scenario=="unsafe"{"build"}else{"guarded"}}}}),
+                )],
+                "session/setModel" => vec![ok(
+                    json!({"settings":{"model":{"current":m["params"]["model"]},"thoughtLevel":{"current":"low"}}}),
+                )],
+                "session/send" if scenario == "stop" => {
+                    cancel.take().unwrap().send(()).unwrap();
+                    continue;
+                }
+                "session/send" if scenario == "exit" => break,
+                "session/send" => vec![
+                    ok(json!({"accepted":true})),
+                    event("turn.started", json!({"messageId":"q"})),
+                    json!({"method":"session/event","params":{"type":"turn.completed","sessionId":"s","turnId":"other"}}),
+                    event(
+                        "model.streaming",
+                        json!({"kind":"reasoning_delta","delta":"think"}),
+                    ),
+                    event("tool.updated", json!({"toolCallId":"c","toolName":"read"})),
+                    json!({"method":"interaction/requestPermission","id":77,"params":{"sessionId":"s","turnId":"t","options":[{"kind":"allow_once","optionId":"allow_once"},{"kind":"deny","optionId":"deny"}]}}),
+                ],
+                "allow_once" | "deny" => vec![
+                    event("model.streaming", json!({"kind":"text_delta","delta":"hi"})),
+                    event("turn.completed", json!({})),
+                ],
+                "session/messages" => vec![ok(
+                    json!({"messages":[{"info":{"role":"assistant"},"parts":[{"type":"text","text":"corrected"}]}]}),
+                )],
+                _ => vec![ok(json!({}))],
+            };
+            for reply in replies {
+                wr.write_all(format!("{reply}\n").as_bytes()).await.unwrap()
+            }
+        }
+    };
+    let (result, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(run_client(client, req), server)
+    })
+    .await
+    .unwrap();
+    (result, trace, events.into_inner().unwrap(), native)
+}
+#[tokio::test]
+async fn refuses_unsafe_mode_and_wrong_effort() {
+    for s in ["unsafe", "effort"] {
+        let (result, trace, _, _) = exchange(s).await;
+        assert!(result.is_err());
+        assert!(trace.contains(if s == "unsafe" {
+            "session/setMode"
+        } else {
+            "session/setModel"
+        }));
+        assert!(!trace.contains("session/send"));
+    }
+}
+#[tokio::test]
+async fn cancel_before_ack_stops_bound_session() {
+    let (r, t, _, id) = exchange("stop").await;
+    assert_eq!(r.unwrap(), RunOutcome::Stopped);
+    assert_eq!(id.as_deref(), Some("s"));
+    assert!(t.ends_with("session/stop\n"))
+}
+#[tokio::test]
+async fn child_exit_is_an_error() {
+    assert!(exchange("exit").await.0.is_err())
+}
+#[tokio::test]
+async fn approval_and_stream_replay() {
+    for s in ["allow_once", "deny"] {
+        let (r, t, events, _) = exchange(s).await;
+        assert_eq!(r.unwrap(), RunOutcome::Completed);
+        assert!(t.lines().any(|l| l == s));
+        assert!(events
+            .iter()
+            .any(|v| v["activity"]["status"] == "completed"));
+        assert!(events.iter().any(|v| v["activity"]["id"] == "c"));
+        assert!(events.iter().any(|v| v["delta"] == "hi"));
+        assert_eq!(events.last().unwrap()["transcriptBlocks"][0], "corrected");
+    }
+}
+#[test]
+fn history_preserves_structure() {
+    let result = replay(&[
+        json!({"info":{"role":"user","time":{"created":10}},"parts":[{"type":"text","text":"q"}]}),
+        json!({"info":{"role":"assistant"},"parts":[{"type":"reasoning","text":"idea"},{"type":"text","text":"a"},{"type":"tool","callId":"c","state":{"status":"completed","output":"done"}}]}),
+        json!({"info":{"role":"assistant","error":{"message":"oops"},"time":{"completed":30}},"parts":[{"type":"text","text":"b"}]}),
+    ]);
+    let t = &result["turns"][0];
+    assert_eq!(t["reply"], "a\n\nb");
+    assert_eq!(t["blocks"][2]["detail"], "done");
+    assert_eq!(t["outcome"], "failed");
+    assert_eq!(t["notice"], "oops");
+    assert_eq!(t["ended"], 30);
+}
