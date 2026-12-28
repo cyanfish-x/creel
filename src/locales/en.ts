@@ -1044,6 +1044,7 @@ export const en = {
     footerSwitchFailed: "Switch failed; keeping previous model",
     footerModelsFailed: "Failed to load models; using CLI default",
     footerWaitingApproval: "Waiting for permission decision",
+    footerModePending: "Permission changes apply next turn",
     footerDefaultDeny: "Unknown permission requests are denied by default",
     footerDesktopOnly: "Send messages in the desktop app",
     shiftEnterNewline: "Shift + Enter for new line",
@@ -1285,6 +1286,7 @@ export const en = {
       "Connection timed out. Check your CLI sign-in status.",
     CLI_DISCONNECTED: (arg?: string) =>
       `${agentLabel(arg)} disconnected. Check your CLI version and sign-in status.`,
+    PERMISSION_MISMATCH: () => "Could not confirm the selected Codex permissions. This turn was not sent. Check the CLI version and permission settings.",
     SESSION_IN_USE: () =>
       "This session is active in another window or process (read-only here). Start a new chat to continue.",
     SESSION_BUSY: () =>

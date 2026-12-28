@@ -224,7 +224,7 @@ async fn codex_stop_waits_for_started() {
         .unwrap();
     write(
         &mut outgoing,
-        json!({"id":2,"result":{"thread":{"id":"thread-A"}}}),
+        json!({"id":2,"result":{"thread":{"id":"thread-A"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","approvalsReviewer":"user"}}),
     )
     .await
     .unwrap();
@@ -240,6 +240,7 @@ async fn codex_stop_waits_for_started() {
     assert_eq!(request!()["method"], "thread/start");
     let turn = request!();
     assert_eq!(turn["method"], "turn/start");
+    assert_eq!(turn["params"]["sandboxPolicy"]["type"], "readOnly");
     assert_eq!(turn["params"]["model"], "demo-model");
     assert_eq!(turn["params"]["effort"], "low");
     tx.send(()).unwrap();
@@ -864,7 +865,7 @@ async fn interactive_approvals_are_non_blocking_and_resolve_out_of_order() {
         }};
     }
     write(&mut outgoing, json!({"id":1,"result":{}})).await.unwrap();
-    write(&mut outgoing, json!({"id":2,"result":{"thread":{"id":"t1"}}})).await.unwrap();
+    write(&mut outgoing, json!({"id":2,"result":{"thread":{"id":"t1"},"sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request","approvalsReviewer":"user"}})).await.unwrap();
     drain!();
     assert_eq!(read_req!()["method"], "initialize");
     assert_eq!(read_req!()["method"], "initialized");
@@ -1905,7 +1906,7 @@ async fn codex_subagent_stream_routes_without_completing_parent_turn() {
         write(&mut outgoing, json!({"id": 1, "result": {}})).await.unwrap();
         let _initialized = lines.next_line().await.unwrap().unwrap();
         let _start = lines.next_line().await.unwrap().unwrap();
-        write(&mut outgoing, json!({"id": 2, "result": {"thread": {"id": "main-t"}}})).await.unwrap();
+        write(&mut outgoing, json!({"id": 2, "result": {"thread": {"id": "main-t"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","approvalsReviewer":"user"}})).await.unwrap();
         let _turn = lines.next_line().await.unwrap().unwrap();
         write(&mut outgoing, json!({"id": 3, "result": {"turn": {"id": "turn-main"}}})).await.unwrap();
         write(&mut outgoing, json!({"method": "turn/started", "params": {"threadId": "main-t", "turn": {"id": "turn-main"}}})).await.unwrap();
@@ -2316,7 +2317,7 @@ async fn steer_targets_active_turn_and_rejection_keeps_stream_alive() {
     });
     for frame in [
         json!({"id":1,"result":{}}),
-        json!({"id":2,"result":{"thread":{"id":"th"}}}),
+        json!({"id":2,"result":{"thread":{"id":"th"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","approvalsReviewer":"user"}}),
         json!({"method":"turn/started","params":{"turn":{"id":"t"}}}),
         json!({"id":99,"method":"unknown","params":{}}),
     ] {
@@ -2396,4 +2397,16 @@ fn replay_process_without_final_text_preserves_snapshot() {
             assert_eq!(turn["plan"]["steps"][0]["status"], "in_progress");
         }
     }
+}
+
+#[test]
+fn codex_rejects_stale_or_unconfirmed_permissions() {
+    use super::codex_runtime::confirmed_policy;
+    let full = json!({"sandbox":{"type":"dangerFullAccess"},"approvalPolicy":"never","approvalsReviewer":"user"});
+    assert!(confirmed_policy(&full, Some("read-only")).is_err());
+    assert!(confirmed_policy(&json!({}), Some("full")).is_err());
+    assert_eq!(confirmed_policy(&full, Some("full")).unwrap()["approvalPolicy"], "never");
+    let auto = json!({"sandbox":{"type":"workspaceWrite","writableRoots":["demo"]},"approvalPolicy":"on-request","approvalsReviewer":"auto_review"});
+    assert!(confirmed_policy(&auto, Some("on-request")).is_err());
+    assert_eq!(confirmed_policy(&auto, Some("auto")).unwrap()["sandboxPolicy"], auto["sandbox"]);
 }

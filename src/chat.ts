@@ -186,6 +186,7 @@ export type Chat = {
   catalog?: import("./models").Catalog;
   contextUsage?: import("./usage").ContextUsage;
   preferredMode?: string;
+  runningMode?: string;
   loading?: string;
   retryModel?: string;
   problem?: string;

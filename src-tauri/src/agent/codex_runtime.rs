@@ -171,6 +171,28 @@ pub(super) fn session(cwd: &Path, old: &Option<String>, mode: Option<&str>) -> V
     json!({"id":2,"method":method,"params":params})
 }
 
+pub(super) fn confirmed_policy(result: &Value, mode: Option<&str>) -> Result<Value> {
+    let (sandbox, policy, reviewer) = approval::codex_mode_params(mode);
+    let kind = match sandbox {
+        "danger-full-access" => "dangerFullAccess",
+        "workspace-write" => "workspaceWrite",
+        "read-only" => "readOnly",
+        _ => return Err("Unsupported Codex sandbox".into()),
+    };
+    if result["sandbox"]["type"] != kind
+        || result["approvalPolicy"] != policy
+        || result["approvalsReviewer"] != reviewer
+    {
+        return Err("[CREEL_ERR:PERMISSION_MISMATCH] Codex permissions were not confirmed".into());
+    }
+    // Preserve the CLI's resolved roots and network restrictions.
+    Ok(json!({
+        "sandboxPolicy": result["sandbox"],
+        "approvalPolicy": policy,
+        "approvalsReviewer": reviewer,
+    }))
+}
+
 pub(super) fn build_user_input_with_images(
     text: &str,
     choice: &Value,
@@ -384,13 +406,16 @@ pub(super) async fn exchange_with_images(
                         let id = result["thread"]["id"]
                             .as_str()
                             .ok_or("Missing native session ID")?;
+                        let permissions = confirmed_policy(result, choice["mode"].as_str())?;
                         *native = Some(id.to_owned());
                         let part = build_user_input_with_images(text, choice, images);
                         let mut req = json!({
                             "id":3,
                             "method":"turn/start",
-                            "params":{"threadId":id,"input":part}
+                            "params":permissions
                         });
+                        req["params"]["threadId"] = json!(id);
+                        req["params"]["input"] = part;
                         for field in ["model", "effort"] {
                             if let Some(value) = choice[field].as_str() {
                                 req["params"][field] = json!(value);

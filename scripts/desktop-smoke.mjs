@@ -123,8 +123,50 @@ try {
   assert(bounds && bounds.x >= -1 && bounds.x + bounds.width <= (dock?.x ?? 1000) + 1,
     JSON.stringify({bounds, dock}));
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await cdp.send("Emulation.setDeviceMetricsOverride", {width: 1600, height: 920, deviceScaleFactor: 1, mobile: false});
+  // 仅拦截发送，保留真实编辑器、权限菜单和队列调度，避免调用用户模型。
+  await page.addInitScript(() => {
+    window.testTurns = [];
+    window.testInvoke = async (cmd, args, ...rest) => {
+      if (cmd === "send") return void window.testTurns.push(args);
+      return window.__TAURI_INTERNALS__.invoke(cmd, args, ...rest);
+    };
+  });
+  let mocked = false;
+  await page.route("**/*.js", async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const body = source.replaceAll("window.__TAURI_INTERNALS__.invoke(", "window.testInvoke(");
+    mocked ||= body !== source;
+    await route.fulfill({response, body});
+  });
+  await page.reload();
+  await choices.waitFor();
+  assert(mocked, "Missing send interception");
+  const mode = page.locator('button[aria-label="权限模式"]');
+  await mode.getByText("只读", {exact:true}).waitFor();
+  for (const [index, label] of ["完全访问权限", "只读"].entries()) {
+    if (!index) {
+      await editor.click();
+      await page.keyboard.insertText("first");
+      await page.locator("button.send").click();
+      await page.waitForFunction(() => window.testTurns.length === 1);
+    }
+    await editor.click();
+    await page.keyboard.insertText("queued");
+    await page.locator(".followActions button.send").click();
+    await editor.locator(".cm-placeholder").waitFor();
+    await mode.click();
+    await page.getByRole("option").filter({hasText:label}).click();
+    await mode.getByText(label, {exact:true}).waitFor();
+    await page.getByText("权限变更将在下一轮生效").waitFor();
+    await page.evaluate(() => window.testTurns.at(-1).events.onmessage({finished:true}));
+    await page.waitForFunction(n => window.testTurns.length === n, index + 2);
+  }
+  assert.deepEqual(await page.evaluate(() => window.testTurns.map(t => t.choice.mode)),
+    ["read-only", "full", "read-only"]);
   assert.deepEqual(errors, []);
-  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览通过");
+  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览、队列权限切换通过");
 } finally {
   await browser.close();
 }

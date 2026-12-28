@@ -2474,12 +2474,17 @@ function App({
     catalog?.modes && catalog.modes.length > 0
       ? catalog.modes
       : getPermissionModes(agent, registeredAgents);
-  const effectiveMode =
-    resolveMode(
-      permissionModes,
-      catalog?.mode ?? current.preferredMode,
-      settings.defaultPermissions[agent],
-    ) ?? permissionModes[0]?.value;
+  function modeForChat(chat: Chat) {
+    const modes = chat.catalog?.modes?.length
+      ? chat.catalog.modes
+      : getPermissionModes(chat.agent, registeredAgents);
+    return resolveMode(
+      modes,
+      chat.catalog?.mode ?? chat.preferredMode,
+      settings.defaultPermissions[chat.agent],
+    ) ?? modes[0]?.value;
+  }
+  const effectiveMode = modeForChat(current);
   const respondPermission = useCallback((approvalId: string, optionId: string) => {
     return invoke<void>("respond_permission", {
       agent,
@@ -2558,7 +2563,7 @@ function App({
       ? extractSelectedSkills(draft, catalog?.commands) : [];
     const next: FollowUp = {
       text: draft, images: attachments,
-      choice: { model: catalog?.model, effort: catalog?.effort, mode: effectiveMode,
+      choice: { model: catalog?.model, effort: catalog?.effort,
         ...(skills.length && { skills }) },
       interrupt: !!status && immediate,
       pauseAfter: immediate && current.queuePaused,
@@ -2632,6 +2637,7 @@ function App({
   }, [chats]);
 
   async function sendNext(chat: Chat, next: FollowUp, queued: boolean) {
+    const mode = modeForChat(chat);
     dispatching.current.add(chat.id);
     const { agent, project, id: active, turns } = chat;
     const params = { agent, project: project.id, chat: active };
@@ -2650,6 +2656,7 @@ function App({
     patch(active, (c) => ({
       ...c,
       status: "connecting",
+      runningMode: mode,
       steerError: undefined,
       lastPromptAt: startedAt,
       updatedAt: Math.max(c.updatedAt ?? 0, startedAt),
@@ -2714,7 +2721,7 @@ function App({
       await invoke("send", {
         ...params,
         source: resolveChatSource(chat),
-        choice: next.choice,
+        choice: { ...next.choice, mode },
         text: draft,
         ...(sentImages.length
           ? {
@@ -4495,6 +4502,7 @@ function App({
                   ? strings.main.footerWaitingApproval
                   : strings.main.footerDefaultDeny
               : strings.main.footerDesktopOnly}
+            {status && current.runningMode !== effectiveMode && <span role="status">{strings.main.footerModePending}</span>}
             <span className="push">{strings.main.shiftEnterNewline}</span>
           </footer>
         </div>

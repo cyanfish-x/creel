@@ -896,6 +896,7 @@ export const zhCN: Strings = {
     footerSwitchFailed: "切换失败，保留原模型",
     footerModelsFailed: "模型读取失败，将使用 CLI 默认值",
     footerWaitingApproval: "等待处理权限请求",
+    footerModePending: "权限变更将在下一轮生效",
     footerDefaultDeny: "未知权限请求默认拒绝",
     footerDesktopOnly: "请在 Creel 桌面端发送消息",
     shiftEnterNewline: "Shift + Enter 换行",
@@ -1133,6 +1134,7 @@ export const zhCN: Strings = {
     CLI_TIMEOUT: () => "连接超时，请检查 CLI 登录状态",
     CLI_DISCONNECTED: (arg?: string) =>
       `${agentLabel(arg)} 已断开，请检查 CLI 版本和登录状态`,
+    PERMISSION_MISMATCH: () => "无法确认 Codex 已应用所选权限，本轮未发送。请检查 CLI 版本和权限配置。",
     SESSION_IN_USE: () =>
       "该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续",
     SESSION_BUSY: () => "该会话正在运行中，请等待本轮结束后再加载历史记录",
