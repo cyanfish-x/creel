@@ -129,3 +129,15 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 
 - Codex 0.180.0 的 `thread/fork.lastTurnId` 包含目标轮。用与历史展示相同的解析逻辑过滤空轮，再定位原生 ID，轮数不一致时拒绝。隔离 WebView2 中用两轮测试记录点击第一轮分叉，重新加载仅保留第一轮。
 - Agy 1.6.4 在 ACP 初始化中声明 `sessionCapabilities.fork`。隔离空会话已实测跨进程 `session/new` → `session/fork` → `session/load`。仅在末轮开放，未验证带消息的历史截断。升级后若新增截止参数，先验证后续轮确实被排除再开放历史入口。
+
+## ZCode Desktop 内置 CLI 探针（2026-12-28）
+
+Windows，Desktop 4.2.1.11467，CLI 0.18.4，Node 22.22.0。以下是独立进程实测，尚未在 Creel 窗口中验证。桌面应用未主动退出。
+
+- 以安装目录为根，子进程设置 `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` 指向 `resources/config/provider/zcode-builtin.json`，运行 `node resources/glm/zcode.cjs app-server --stdio --surface desktop`。缺配置时版本查询成功但服务启动失败。每行一个 JSON 对象，使用 id、method、params，直接调用 `runtime/capabilities`，`initialize` 返回 -32601。
+- `session/list` 默认返回 50 条，limit 500 返回 217 条，216 个 sessionId 匹配桌面任务索引快照的 264 个 task_id 中的记录。不能推断所有桌面任务均可恢复。未激活的会话直接 `session/read` 返回 -32004。
+- 临时目录的 workspacePath、workspaceKey 都取绝对目录路径，`session/create` 传 workspace 和 mode=plan。从 session.sessionId 取 ID。必须并行处理服务反向请求，`session/requestRuntimePreferences` 需要布尔字段 nativeSearchEnhancementsEnabled（探针取 false），不答约 15 秒超时。见到官方 MCP 鉴权和回复语言请求，未提供认证头，未验证 MCP。
+- `session/subscribe` 传 sessionId 和 deliveryKind=desktop-continuous，再以 sessionId、content 调用 `session/send`。accepted 只代表受理。监听 `session/event` 的 type，model.streaming 的 payload.kind 区分 reasoning_delta 和 text_delta。等到 turn.completed，再用 session/read 核对 messages 中助手的 text 分段。推理命中测试码或达到固定事件数都不能提前断开，否则可能只留下中断记录。
+- 在新进程中用原 workspace、sessionId 调用 `session/resume`，重新订阅，第二轮不提供测试码。两轮均收到 turn.completed，最终正文均命中。未发消息的空会话重启恢复曾报 project.session-lineage-invalid。默认 zai-api / GLM-5.4 对应本机 Z.ai Coding Plan 配置，未重新登录，未核实账单或其他登录方式。
+
+升级后先复测启动、反向请求和跨进程续聊。权限审批、取消、工具事件、桌面退出后的认证与同会话双写仍需独立验证。真实发送会产生用量和原生历史。
