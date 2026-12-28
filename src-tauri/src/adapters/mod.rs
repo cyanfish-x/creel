@@ -119,6 +119,10 @@ pub struct SearchContext<'a> {
 /// 分层 Agent 适配器契约（L1 核心 / L2 历史与模型 / L3 生态增强）。
 /// 默认实现遵循标准 ACP 协议 + Creel 扩展，具体适配器只需覆写自身差异。
 pub trait AgentAdapter: Send + Sync {
+    fn version_command(&self, path: &Path) -> Result<(PathBuf, Vec<String>), String> {
+        Ok((path.to_path_buf(), vec!["--version".into()]))
+    }
+
     fn id(&self) -> &str;
     fn descriptor(&self) -> AgentDescriptor;
 

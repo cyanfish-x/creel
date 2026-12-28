@@ -4,35 +4,59 @@ use crate::agent::{zcode, CliSource};
 pub struct ZCode;
 const ID: &str = "zcode-desktop";
 
-fn install_dir() -> Option<PathBuf> {
+fn install_dirs() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let key =
-            r"Microsoft\Windows\CurrentVersion\Uninstall\268ce9e6-a30b-5890-ad18-d4b3ebba5377";
-        for hive in [
-            r"HKCU\Software",
-            r"HKLM\Software",
-            r"HKLM\Software\WOW6432Node",
-        ] {
-            let Ok(out) = std::process::Command::new("reg.exe")
-                .creation_flags(0x08000000)
-                .args(["query", &format!("{hive}\\{key}"), "/v", "InstallLocation"])
-                .output()
-            else {
-                continue;
-            };
-            if let Some((_, v)) = String::from_utf8_lossy(&out.stdout).split_once("REG_SZ") {
-                let dir = PathBuf::from(v.trim());
-                if dir.join("ZCode.exe").is_file() {
-                    return Some(dir);
+        use winreg::{enums::*, RegKey};
+        let mut dirs = Vec::new();
+        for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+                let Ok(root) = RegKey::predef(hive).open_subkey_with_flags(
+                    r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+                    KEY_READ | view,
+                ) else {
+                    continue;
+                };
+                for name in root.enum_keys().flatten() {
+                    let Ok(key) = root.open_subkey(&name) else {
+                        continue;
+                    };
+                    let Ok(display) = key.get_value::<String, _>("DisplayName") else {
+                        continue;
+                    };
+                    if !display
+                        .split_whitespace()
+                        .next()
+                        .is_some_and(|v| v.eq_ignore_ascii_case("ZCode"))
+                    {
+                        continue;
+                    }
+                    if let Ok(location) = key.get_value::<String, _>("InstallLocation") {
+                        dirs.push(PathBuf::from(location));
+                    }
                 }
             }
         }
+        dirs
     }
-    None
+    #[cfg(not(windows))]
+    Vec::new()
 }
 impl AgentAdapter for ZCode {
+    fn version_command(&self, path: &Path) -> Result<(PathBuf, Vec<String>), String> {
+        let (cli, _) = zcode::assets(path)?;
+        Ok((
+            zcode::node()?,
+            vec![
+                cli.to_str().ok_or("Invalid CLI path")?.into(),
+                "--version".into(),
+            ],
+        ))
+    }
+    fn auth_probe_args(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     fn id(&self) -> &str {
         ID
     }
@@ -125,7 +149,7 @@ impl AgentAdapter for ZCode {
             .into_iter()
             .chain(std::env::var_os("ProgramFiles").map(|x| Path::new(&x).join("ZCode")))
             .chain(path.into_iter().flat_map(std::env::split_paths))
-            .chain(install_dir());
+            .chain(std::iter::once_with(install_dirs).flatten());
         dirs.filter(|d| d.is_absolute())
             .find_map(|d| self.resolve_manual_selection(&d.join("ZCode.exe")).ok())
             .map(|path| ResolvedCli {

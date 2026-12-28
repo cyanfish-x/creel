@@ -183,6 +183,18 @@ pub fn resolve_executable(
     res
 }
 
+// Windows 的 PATH 回退及桌面安装目录探测可能访问注册表，避免占用异步工作线程。
+pub(crate) async fn locate_cli(
+    name: &str,
+    manual_path: Option<&str>,
+) -> std::result::Result<ResolvedCli, ResolveError> {
+    let name = name.to_owned();
+    let path = manual_path.map(str::to_owned);
+    tokio::task::spawn_blocking(move || resolve_executable(&name, path.as_deref()))
+        .await
+        .map_err(|e| ResolveError::NotFound { message: e.to_string() })?
+}
+
 pub(super) fn executable(name: &str, manual_path: Option<&str>) -> Result<PathBuf> {
     resolve_executable(name, manual_path)
         .map(|r| r.path)

@@ -72,7 +72,7 @@ export type ApprovalOutcomeKey = "allowed" | "denied" | "cancelled" | "expired";
 
 export type ApprovalTitleKey = "command" | "file_change" | "operation";
 
-export type AuthMethodKey = "chatgpt" | "api_key" | "google_oauth" | "unknown";
+export type AuthMethodKey = "unverified" | "chatgpt" | "api_key" | "google_oauth" | "unknown";
 
 export type CliStatusKey =
   | "checking"
@@ -423,6 +423,7 @@ export const en = {
     submitFailed: (err: string) => `Failed to submit approval: ${err}`,
   },
   authMethods: {
+    unverified: "Runtime detected · Sign-in not verified",
     chatgpt: "Signed in (ChatGPT)",
     api_key: "Signed in (API Key)",
     google_oauth: "Signed in (Google OAuth)",

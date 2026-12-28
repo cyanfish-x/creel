@@ -259,7 +259,7 @@ pub async fn probe_agent_with_timeouts(
             },
         };
     }
-    let resolved = match resolve_executable(agent, manual_path) {
+    let resolved = match super::locate_cli(agent, manual_path).await {
         Ok(r) => r,
         Err(ResolveError::InvalidPath { path, message }) => {
             let detail_code = detail_code_from_error_message(&message).map(str::to_owned);
@@ -298,45 +298,33 @@ pub async fn probe_agent_with_timeouts(
 
     let can_update = can_self_update(agent) || (agent == "codex" && codex_npm_root(&resolved.path).is_some());
     let path_str = resolved.path.display().to_string();
-    if agent == "zcode-desktop" {
-        let check = async {
-            let node = super::zcode::node()?;
-            let (cli, _) = super::zcode::assets(&resolved.path)?;
-            let (ok, out, _) = run_capture_with_timeout(&node, &[cli.to_str().ok_or("Invalid CLI path")?, "--version"], version_timeout, proxy_url).await?;
-            if !ok { return Err("ZCode CLI version check failed".to_owned()); }
-            Ok::<_,String>(out.trim().to_owned())
-        }.await;
-        return CliEnvStatus {
-            agent: agent.into(), source: resolved.source, path: Some(path_str), checked_at,
-            status: if check.is_ok() { "ready" } else { "error" }.into(),
-            version: check.as_ref().ok().cloned(), detail: check.err(), detail_code: None,
-            auth_method: None, auth_summary: None, can_update: false,
-        };
-    }
-    let (ver_ok, ver_out, ver_err) =
-        match run_capture_with_timeout(&resolved.path, &["--version"], version_timeout, proxy_url)
-            .await
-        {
-            Ok(res) => res,
-            Err(err) => {
-                return CliEnvStatus {
-                    agent: agent.to_owned(),
-                    status: "error".into(),
-                    source: resolved.source,
-                    path: Some(path_str),
-                    version: None,
-                    auth_method: None,
-                    auth_summary: None,
-                    detail_code: Some("version_check_failed".into()),
-                    detail: Some(compact_text(
-                        &redact_sensitive(&format!("Version check failed: {err}")),
-                        160,
-                    )),
-                    can_update,
-                    checked_at,
-                };
-            }
-        };
+    let version_check = async {
+        let adapter = crate::adapters::registry().get(agent).ok_or("Unknown agent")?;
+        let (command, args) = adapter.version_command(&resolved.path)?;
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        run_capture_with_timeout(&command, &args, version_timeout, proxy_url).await
+    };
+    let (ver_ok, ver_out, ver_err) = match version_check.await {
+        Ok(res) => res,
+        Err(err) => {
+            return CliEnvStatus {
+                agent: agent.to_owned(),
+                status: "error".into(),
+                source: resolved.source,
+                path: Some(path_str),
+                version: None,
+                auth_method: None,
+                auth_summary: None,
+                detail_code: Some("version_check_failed".into()),
+                detail: Some(compact_text(
+                    &redact_sensitive(&format!("Version check failed: {err}")),
+                    160,
+                )),
+                can_update,
+                checked_at,
+            };
+        }
+    };
 
     if !ver_ok {
         let reason = ver_err
@@ -366,6 +354,13 @@ pub async fn probe_agent_with_timeouts(
         .map(|a| a.auth_probe_args())
         .unwrap_or(&["login", "--status"]);
 
+    if auth_args.is_empty() {
+        return CliEnvStatus {
+            agent: agent.into(), source: resolved.source, path: Some(path_str), checked_at,
+            status: "ready".into(), version, detail: None, detail_code: None,
+            auth_method: Some("unverified".into()), auth_summary: None, can_update,
+        };
+    }
     let (auth_ok, auth_out, auth_err) =
         match run_capture_with_timeout(&resolved.path, auth_args, auth_timeout, proxy_url).await {
             Ok(res) => res,

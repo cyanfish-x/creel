@@ -291,6 +291,7 @@ export const zhCN: Strings = {
     submitFailed: (err: string) => `提交审批失败：${err}`,
   },
   authMethods: {
+    unverified: "已检测到运行时，登录状态未验证",
     chatgpt: "已登录（ChatGPT）",
     api_key: "已登录（API Key）",
     google_oauth: "已登录（Google OAuth）",
