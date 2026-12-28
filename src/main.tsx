@@ -694,6 +694,12 @@ function App({
   const [fileSearchLoading, setFileSearchLoading] = useState(false);
   const [fileSearchError, setFileSearchError] = useState("");
   const searchSeq = useRef(0);
+  const [indexRevision, setIndexRevision] = useState(0);
+  useEffect(() => {
+    if (!native) return;
+    const unlisten = listen("history-index-updated", () => setIndexRevision(n => n + 1));
+    return () => { void unlisten.then(stop => stop()); };
+  }, [native]);
   const fileSearchSeq = useRef(0);
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -1714,7 +1720,7 @@ function App({
         });
     }, 250);
     return () => clearTimeout(timer);
-  }, [search, searchOpen, searchScope, native]);
+  }, [search, searchOpen, searchScope, native, indexRevision]);
   useEffect(() => {
     if (!searchOpen || searchScope !== "files" || !native || noProj) {
       fileSearchSeq.current++;

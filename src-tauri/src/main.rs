@@ -218,9 +218,12 @@ pub(crate) async fn fetch_and_store_list(
     let adapter = adapters::registry()
         .get(agent)
         .ok_or_else(|| "Unknown agent".to_owned())?;
+    let generation = history_cache.list_generation(agent);
     let manual_path = local_config.cli_path(agent);
     let mut items = adapter.list_sessions(cwd, manual_path.as_deref()).await?;
-    history_cache.store_list(agent, items.clone());
+    if !history_cache.store_if_current(agent, generation, items.clone()) {
+        return Err("会话列表已失效".into());
+    }
     let mut store = state.lock().unwrap();
     hydrate_summaries(&mut store, agent, &mut items);
     Ok(items)
@@ -286,8 +289,6 @@ fn spawn_usage_refresh(
 
 #[tauri::command]
 async fn get_token_stats(
-    state: State<'_, Shared>,
-    local_config: State<'_, config::LocalConfigStore>,
     app: tauri::AppHandle,
     token_stats: State<'_, token_stats::TokenStatsStore>,
     history_cache: State<'_, agent::HistoryCache>,
@@ -317,26 +318,19 @@ async fn get_token_stats(
         });
     }
     let store = token_stats.inner().clone();
-    if verify_root().is_none() && matches!(source_filter.as_str(), "all" | "zcode_desktop") {
-        let cwd = state.lock().unwrap().folders[0].clone();
-        let manual = local_config.cli_path("zcode-desktop");
-        let rows = match history_cache.cached_list("zcode-desktop") {
-            Some(rows) if !refresh.unwrap_or(false) => rows,
-            cached => match fetch_and_store_list(&state, &history_cache, &local_config, "zcode-desktop", &cwd).await {
-                Ok(rows) => rows,
-                Err(e) if source_filter == "zcode_desktop" => return Err(e),
-                Err(_) => cached.unwrap_or_default(),
-            },
-        };
-        match agent::zcode::index(history_cache.inner(), &cwd, manual.as_deref(), &rows).await {
-            Ok(items) => store.set_zcode(items.iter().map(|(id,s)|(id.clone(),s.events.clone())).collect()),
-            Err(e) if source_filter == "zcode_desktop" => return Err(e),
-            Err(_) => store.set_zcode(Vec::new()),
+    let mut batches = Vec::new();
+    for adapter in adapters::registry().all() {
+        if source_filter != "all" && source_filter != adapter.descriptor().default_source {
+            continue;
         }
+        if refresh.unwrap_or(false) {
+            adapter.refresh_index(&app, true);
+        }
+        batches.extend(adapter.token_batches(history_cache.inner()));
     }
     let agy_cwds = collect_stats_cwds(history_cache.inner());
     tokio::task::spawn_blocking(move || {
-        store.query(&period, &source_filter, utc_offset_mins, &agy_cwds)
+        store.query(&period, &source_filter, utc_offset_mins, &agy_cwds, token_stats::now_ms(), &batches)
     })
     .await
     .map_err(|e| format!("聚合 Token 统计失败：{e}"))
@@ -416,6 +410,7 @@ async fn get_usage(
 
 #[tauri::command]
 async fn list_sessions(
+    app: tauri::AppHandle,
     state: State<'_, Shared>,
     history_cache: State<'_, agent::HistoryCache>,
     local_config: State<'_, config::LocalConfigStore>,
@@ -452,6 +447,9 @@ async fn list_sessions(
         &cwd,
     )
     .await?;
+    if let Some(adapter) = adapters::registry().get(&agent) {
+        adapter.refresh_index(&app, false);
+    }
     Ok(json!(items))
 }
 
@@ -1223,6 +1221,7 @@ async fn send(
     let mut store = state.lock().unwrap();
     if let Some(nid) = id.as_deref() {
         history_cache.invalidate_session(&agent, nid);
+        adapter.refresh_index(&app, true);
         if caps.supports_profiles {
             if let Some(resolved_dir) = app_data_dir
                 .clone()
@@ -1404,6 +1403,9 @@ fn main() {
                         fetch_and_store_list(state.inner(), &hcache, &lcfg, &list_agent, &list_cwd)
                             .await
                     {
+                        if let Some(adapter) = adapters::registry().get(&list_agent) {
+                            adapter.refresh_index(&handle, false);
+                        }
                         let _ = handle.emit(
                             "sessions-updated",
                             json!({"agent": list_agent, "items": items}),

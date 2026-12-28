@@ -162,7 +162,7 @@ Windows，Desktop 4.2.1.11467，CLI 0.18.4，Node 22.22.0。以下是独立进�
 | --- | --- |
 | 图片 | 按模型 properties.inputFormat.supportsImage 校验。session/send 的 attachments 使用 kind=image、localPath 和 mimeType。传 type/path 或 content 时也会受理，但实测消息只有文本。正确字段下 GLM-5.4 识别出绿色，session/messages 用户消息含 file。Creel 自己发送的图片沿用本地附件记录。 |
 | Skills | skills/referenceCatalog 传 workspace，取启用且路径为绝对 Markdown 文件的条目。项目 .zcode/skills 下的测试技能可枚举，提示词 /creel-probe 触发工具并返回技能中的测试码。由模型解释斜杠文本，未声明结构化调用。 |
-| 搜索 | 未找到原生正文搜索。一次进程顺序冷读 229 个会话耗时约 19 秒，耗时随历史量变化。按 nativeId 和 updatedAt 复用本地缓存目录中的 zcode-index-v1.json，存储用户问题、助手正文和统计事件，不索引推理与工具输出。 |
+| 搜索 | 未找到原生正文搜索。一次进程顺序冷读 229 个会话耗时约 19 秒，耗时随历史量变化。按 nativeId 和 updatedAt 复用本地缓存目录中的 zcode-index-v1.json，存储用户问题、助手正文和统计事件，不索引推理与工具输出。列表更新和对话结束后后台刷新，搜索和统计只读最近发布的快照。单条读取失败时保留上次结果并在下一次刷新重试，列表确认删除后才移除。清理缓存使在途刷新失效，未完成的单会话失效记录随索引保存，重启后重读。 |
 | 统计 | 同一批历史含 14584 条有 tokens 的助手消息，均有时间和模型。按消息 info.tokens 计数，实测 total=19109、input=18888、output=221、cache.read=2432，缓存已在输入内。usage/stats 的 dailyModelUsage 只有按日模型总量，session/usage 缺少逐轮时间，不重复叠加。统计范围受 session/list 可见性限制。未发现套餐余量接口。 |
 
 升级后复测模型输入声明、附件回显、技能调用和 Token 字段口径。若新增原生搜索、增量历史或套餐接口，重新评估索引与用量来源。

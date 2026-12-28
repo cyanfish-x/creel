@@ -53,6 +53,11 @@ pub struct TokenEvent {
     pub reasoning: u64,
 }
 
+pub(crate) struct TokenBatch {
+    pub source: &'static str,
+    pub events: std::sync::Arc<Vec<TokenEvent>>,
+}
+
 impl TokenEvent {
     pub fn total_tokens(&self) -> u64 {
         self.input
@@ -178,7 +183,6 @@ pub struct ScanProgress {
 
 #[derive(Default)]
 struct StoreInner {
-    zcode: Vec<CachedFileEntry>,
     files: HashMap<String, CachedFileEntry>,
     updated_at: i64,
     progress: ScanProgress,
@@ -215,25 +219,12 @@ impl TokenStatsStore {
             roots,
             inner: Arc::new(StdMutex::new(StoreInner {
                 files: disk.files,
-                zcode: Vec::new(),
                 updated_at: disk.updated_at,
                 progress: ScanProgress::default(),
             })),
             write_lock: Arc::new(StdMutex::new(())),
             scanning: Arc::new(AtomicBool::new(false)),
         }
-    }
-
-    pub fn set_zcode(&self, sessions: Vec<(String, Vec<TokenEvent>)>) {
-        self.inner.lock().unwrap().zcode = sessions
-            .into_iter()
-            .map(|(session_id, events)| CachedFileEntry {
-                source: "zcode_desktop".into(),
-                session_id,
-                events,
-                ..Default::default()
-            })
-            .collect();
     }
 
     pub fn is_scanning(&self) -> bool {
@@ -409,30 +400,26 @@ impl TokenStatsStore {
         save_disk_cache(path, &snapshot);
     }
 
+    #[cfg(test)]
+    fn query_at(&self, period: &str, source_filter: &str, offset: i32, cwds: &HashMap<String,String>, now: i64) -> Value {
+        self.query(period, source_filter, offset, cwds, now, &[])
+    }
+
     pub fn query(
         &self,
         period: &str,
         source_filter: &str,
         utc_offset_mins: i32,
         agy_cwds: &HashMap<String, String>,
-    ) -> Value {
-        self.query_at(period, source_filter, utc_offset_mins, agy_cwds, now_ms())
-    }
-
-    pub fn query_at(
-        &self,
-        period: &str,
-        source_filter: &str,
-        utc_offset_mins: i32,
-        agy_cwds: &HashMap<String, String>,
         reference_now_ms: i64,
+        batches: &[TokenBatch],
     ) -> Value {
         // 直接借用 inner.files 中的事件切片聚合，避免全量深拷贝 Vec<TokenEvent> 与内部 String
         let scanning = self.is_scanning();
         let inner = self.inner.lock().unwrap();
         aggregate_files(
             &inner.files,
-            &inner.zcode,
+            batches,
             period,
             source_filter,
             utc_offset_mins,
@@ -1382,7 +1369,7 @@ fn normalize_project_key(raw: &str) -> (String, String) {
 #[allow(clippy::too_many_arguments)]
 fn aggregate_files(
     files: &HashMap<String, CachedFileEntry>,
-    zcode: &[CachedFileEntry],
+    batches: &[TokenBatch],
     raw_period: &str,
     raw_source_filter: &str,
     utc_offset_mins: i32,
@@ -1418,21 +1405,20 @@ fn aggregate_files(
     let mut hour_buckets: Vec<BucketAcc> = (0..24).map(|_| BucketAcc::default()).collect();
     let mut day_buckets: HashMap<i64, BucketAcc> = HashMap::new();
 
-    for entry in files.values().chain(zcode) {
-        if !source_matches(&entry.source, source_filter) {
+    let local = files.values().map(|entry| {
+        let cwd = if entry.cwd.is_empty() && !entry.session_id.is_empty() {
+            agy_cwds.get(&entry.session_id).map(String::as_str).unwrap_or("")
+        } else {
+            entry.cwd.as_str()
+        };
+        (entry.source.as_str(), cwd, entry.events.as_slice())
+    });
+    let external = batches.iter().map(|batch| (batch.source, "", batch.events.as_slice()));
+    for (source, fallback_cwd, events) in local.chain(external) {
+        if !source_matches(source, source_filter) {
             continue;
         }
-        let fallback_cwd = if !entry.cwd.is_empty() {
-            entry.cwd.as_str()
-        } else if !entry.session_id.is_empty() {
-            agy_cwds
-                .get(&entry.session_id)
-                .map(String::as_str)
-                .unwrap_or("")
-        } else {
-            ""
-        };
-        for ev in &entry.events {
+        for ev in events {
             if ev.ts < MIN_VALID_TS_MS || ev.ts > max_reasonable_ts {
                 continue;
             }
@@ -1456,7 +1442,7 @@ fn aggregate_files(
             }
 
             summary.add(ev, cost);
-            by_source.entry(entry.source.clone()).or_default().add(ev, cost);
+            by_source.entry(source.to_owned()).or_default().add(ev, cost);
 
             let model_key = if ev.model.is_empty() {
                 "unknown".to_owned()

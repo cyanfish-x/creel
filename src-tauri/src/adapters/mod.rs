@@ -306,6 +306,12 @@ pub trait AgentAdapter: Send + Sync {
         Box::pin(async { Err("Usage is not supported by this agent".into()) })
     }
 
+    fn refresh_index(&self, _app: &tauri::AppHandle, _reload_list: bool) {}
+
+    fn token_batches(&self, _cache: &HistoryCache) -> Vec<crate::token_stats::TokenBatch> {
+        Vec::new()
+    }
+
     fn on_cache_cleared(&self, _history_cache: &HistoryCache) {}
 
     fn on_session_invalidated(&self, _history_cache: &HistoryCache, _native_id: &str) {}

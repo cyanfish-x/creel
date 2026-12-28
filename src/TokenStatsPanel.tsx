@@ -133,6 +133,15 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
     let cancelled = false;
     const unlisteners: (() => void)[] = [];
 
+    void listen("history-index-updated", () => {
+      if (cancelled) return;
+      const cur = filterRef.current;
+      void loadSnapshot(cur.period, cur.sourceFilter, false);
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisteners.push(fn);
+    });
+
     void listen<TokenStatsUpdatedEvent>("token-stats-updated", (event) => {
       if (cancelled) return;
       const payload = event.payload;

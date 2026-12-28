@@ -181,30 +181,25 @@ impl AgentAdapter for ZCode {
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(zcode::load(cwd, id, path))
     }
+    fn refresh_index(&self, app: &tauri::AppHandle, reload_list: bool) {
+        zcode::index::schedule(app, reload_list);
+    }
+    fn token_batches(&self, cache: &HistoryCache) -> Vec<crate::token_stats::TokenBatch> {
+        cache.zcode_index.batches()
+    }
     fn on_cache_cleared(&self, cache: &HistoryCache) {
-        let cache = cache.clone();
-        tauri::async_runtime::spawn(async move {
-            let mut guard = cache.zcode_index.lock().await;
-            *guard = None;
-            if let Some(path) = cache.zcode_index_path() {
-                let _ = tokio::fs::remove_file(path).await;
-            }
-        });
+        cache.zcode_index.clear(cache.zcode_index_path());
     }
     fn on_session_invalidated(&self, cache: &HistoryCache, native_id: &str) {
-        let index = cache.zcode_index.clone();
-        let id = native_id.to_owned();
-        tauri::async_runtime::spawn(async move {
-            if let Some(items) = index.lock().await.as_mut() {
-                items.remove(&id);
-            }
-        });
+        cache
+            .zcode_index
+            .invalidate(native_id, cache.zcode_index_path().as_deref());
     }
     fn search_with_cache<'a>(
         &'a self,
         ctx: SearchContext<'a>,
     ) -> BoxFuture<'a, Result<Vec<Value>, String>> {
-        Box::pin(zcode::search(ctx))
+        Box::pin(async move { Ok(zcode::index::search(ctx)) })
     }
     fn run_session<'a>(&'a self, req: RunRequest<'a>) -> BoxFuture<'a, Result<RunOutcome, String>> {
         Box::pin(zcode::run(req))

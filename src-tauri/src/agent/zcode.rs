@@ -1,3 +1,4 @@
+pub(crate) mod index;
 #[cfg(test)]
 #[path = "zcode/tests.rs"]
 mod protocol_tests;
@@ -159,146 +160,6 @@ pub(crate) async fn list(cwd: &Path, path: Option<&str>) -> Result<Vec<Value>> {
         })
         .collect())
 }
-fn searchable_text(messages: &[Value]) -> String {
-    replay(messages)["turns"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|t| [t["question"].as_str(), t["reply"].as_str()])
-        .flatten()
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub(crate) struct IndexedSession {
-    updated: Value,
-    body: String,
-    pub events: Vec<crate::token_stats::TokenEvent>,
-}
-
-fn token_event(message: &Value, cwd: &str) -> Option<crate::token_stats::TokenEvent> {
-    let info = &message["info"];
-    if info["role"] != "assistant" {
-        return None;
-    }
-    let t = &info["tokens"];
-    let read = t["cache"]["read"].as_u64().unwrap_or_default();
-    let write = t["cache"]["write"].as_u64().unwrap_or_default();
-    let output = t["output"].as_u64()?;
-    let input = t["input"].as_u64()?;
-    let total = t["total"].as_u64().unwrap_or(input.saturating_add(output));
-    Some(crate::token_stats::TokenEvent {
-        ts: info["time"]["created"].as_i64()?,
-        model: info["model"]["modelId"].as_str()?.into(),
-        cwd: cwd.into(),
-        input: total
-            .saturating_sub(output)
-            .saturating_sub(read)
-            .saturating_sub(write),
-        cache_read: read,
-        cache_write: write,
-        output,
-        reasoning: t["reasoning"].as_u64().unwrap_or_default(),
-    })
-}
-
-pub(crate) async fn index<'a>(
-    cache: &'a super::HistoryCache,
-    cwd: &Path,
-    manual: Option<&str>,
-    rows: &[Value],
-) -> Result<tokio::sync::MappedMutexGuard<'a, std::collections::HashMap<String, IndexedSession>>> {
-    let mut guard = cache.zcode_index.lock().await;
-    let path = cache.zcode_index_path();
-    if guard.is_none() {
-        if let Some(file) = path.as_ref() {
-            if let Ok(raw) = tokio::fs::read(file).await {
-                *guard = serde_json::from_slice(&raw).ok();
-            }
-        }
-    }
-    let items = guard.get_or_insert_with(Default::default);
-    let before = items.len();
-    let ids: std::collections::HashSet<_> =
-        rows.iter().filter_map(|r| r["nativeId"].as_str()).collect();
-    items.retain(|id, _| ids.contains(id.as_str()));
-    let mut dirty = before != items.len();
-    let mut client = None;
-    for row in rows {
-        let Some(id) = row["nativeId"].as_str() else {
-            continue;
-        };
-        let stamp = &row["updatedAt"];
-        if !stamp.is_null() && items.get(id).is_some_and(|s| s.updated == *stamp) {
-            continue;
-        }
-        dirty = true;
-        items.remove(id);
-        if client.is_none() {
-            client = Some(Client::open(cwd, manual).await?);
-        }
-        let Some(c) = client.as_mut() else { continue };
-        let Ok(data) = c
-            .call(
-                "session/messages",
-                json!({"sessionId":id,"direction":"forward"}),
-            )
-            .await
-        else {
-            continue;
-        };
-        if let Some(messages) = data["messages"].as_array() {
-            let project = row["cwd"].as_str().unwrap_or_default();
-            items.insert(
-                id.into(),
-                IndexedSession {
-                    updated: stamp.clone(),
-                    body: searchable_text(messages),
-                    events: messages
-                        .iter()
-                        .filter_map(|m| token_event(m, project))
-                        .collect(),
-                },
-            );
-        }
-    }
-    if dirty {
-        if let Some(file) = path {
-            if let Some(parent) = file.parent() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
-            let tmp = file.with_extension("json.tmp");
-            if let Ok(bytes) = serde_json::to_vec(&items) {
-                if tokio::fs::write(&tmp, bytes).await.is_ok() {
-                    let _ = tokio::fs::rename(tmp, file).await;
-                }
-            }
-        }
-    }
-    Ok(tokio::sync::MutexGuard::map(guard, |s| {
-        s.get_or_insert_with(Default::default)
-    }))
-}
-
-pub(crate) async fn search(ctx: crate::adapters::SearchContext<'_>) -> Result<Vec<Value>> {
-    if crate::verify_root().is_some() {
-        return Ok(vec![]);
-    }
-    let rows = match ctx.history_cache.cached_list(ID) {
-        Some(rows) => rows,
-        None => {
-            crate::fetch_and_store_list(ctx.state, ctx.history_cache, ctx.local_config, ID, ctx.cwd)
-                .await?
-        }
-    };
-    let manual = ctx.local_config.cli_path(ID);
-    let items = index(ctx.history_cache, ctx.cwd, manual.as_deref(), &rows).await?;
-    Ok(super::history::search_cached_text(&rows, ctx.query, |id| {
-        items.get(id).map(|s| s.body.as_str())
-    }))
-}
-
 pub(crate) async fn load(cwd: &Path, id: &str, path: Option<&str>) -> Result<Value> {
     let mut c = Client::open(cwd, path).await?;
     let d = c
@@ -659,25 +520,6 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn index_reopens_without_cli_and_prunes_deleted_sessions() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = super::super::HistoryCache::with_dir(dir.path().into());
-        let row = json!({"nativeId":"a","updatedAt":1});
-        std::fs::write(cache.zcode_index_path().unwrap(), br#"{"a":{"updated":1,"body":"hello","events":[]},"deleted":{"updated":2,"body":"","events":[]}}"#).unwrap();
-        let items = index(&cache, dir.path(), Some("missing"), &[row])
-            .await
-            .unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items["a"].body, "hello");
-        drop(items);
-        let reopened = super::super::HistoryCache::with_dir(dir.path().into());
-        assert!(index(&reopened, dir.path(), Some("missing"), &[])
-            .await
-            .unwrap()
-            .is_empty());
-    }
-
-    #[tokio::test]
     #[ignore = "使用本机 ZCode 默认模型，消耗账户额度并创建原生会话"]
     async fn live_zcode_roundtrip() {
         let folder = tempfile::tempdir().unwrap();
@@ -732,12 +574,6 @@ mod tests {
             .any(|s| s["nativeId"] == id));
     }
     #[test]
-    fn usage_does_not_count_cached_input_twice() {
-        let event = token_event(&json!({"info":{"role":"assistant","time":{"created":123},"model":{"modelId":"glm"},"tokens":{"total":19109,"input":18888,"output":221,"cache":{"read":2432}}}}),"project").unwrap();
-        assert_eq!(event.input, 16456);
-        assert_eq!(event.total_tokens(), 19109);
-    }
-    #[test]
     fn attachments_and_enabled_skills() {
         let path = std::env::temp_dir().join("SKILL.md");
         let items = skill_commands(
@@ -758,28 +594,16 @@ mod tests {
         assert_eq!(p["attachments"][0]["localPath"], "a.png");
     }
     #[test]
-    fn replay_merges_text_without_reasoning() {
-        assert_eq!(
-            searchable_text(&[
-                json!({"info":{"role":"user"},"parts":[{"type":"text","text":"hi"}]}),
-                json!({"info":{"role":"assistant"},"parts":[{"type":"reasoning","text":"hidden"},{"type":"text","text":"ok"}]}),
-            ]),
-            "hi\nok"
-        );
-        let r = replay(&[
-            json!({"info":{"role":"user"},"parts":[{"type":"text","text":"hi"}]}),
-            json!({"info":{"role":"assistant"},"parts":[{"type":"reasoning","text":"hidden"},{"type":"text","text":"ok"}]}),
-        ]);
-        assert_eq!(r["turns"][0]["reply"], "ok");
-    }
-    #[test]
     fn permissions_preserve_runtime_ids() {
         let mut m = json!({"id":42,"method":"interaction/requestPermission","params":{"options":[{"kind":"allow_once","optionId":"allow_once"},{"kind":"allow_always","optionId":"allow_project"},{"kind":"deny","optionId":"deny"}]}});
         let (a, p) = super::super::approval::parse_request(&m, "1").unwrap();
         assert_eq!(a["options"].as_array().unwrap().len(), 2);
         assert!(p.build_reply("allow_project").is_none());
         for (id, decision) in [("allow_once", "allow"), ("deny", "deny")] {
-            assert_eq!(p.build_reply(id).unwrap().0["result"], json!({"decision":decision}))
+            assert_eq!(
+                p.build_reply(id).unwrap().0["result"],
+                json!({"decision":decision})
+            )
         }
         m["params"]["options"][0]["kind"] = json!("allow_always");
         assert!(super::super::approval::parse_request(&m, "1").is_none());

@@ -51,6 +51,7 @@ struct CachedSearch {
 
 #[derive(Default)]
 struct CacheState {
+    list_generations: HashMap<String, u64>,
     lists: HashMap<String, Vec<Value>>,
     agy_texts: HashMap<String, CachedAgyText>,
     replays: VecDeque<CachedReplay>,
@@ -60,7 +61,7 @@ struct CacheState {
 
 #[derive(Clone, Default)]
 pub struct HistoryCache {
-    pub(crate) zcode_index: Arc<AsyncMutex<Option<HashMap<String, super::zcode::IndexedSession>>>>,
+    pub(crate) zcode_index: Arc<super::zcode::index::Index>,
     path: Option<PathBuf>,
     state: Arc<StdMutex<CacheState>>,
     write_lock: Arc<StdMutex<()>>,
@@ -90,15 +91,28 @@ impl HistoryCache {
         self.state.lock().unwrap().lists.get(agent).cloned()
     }
 
+    pub fn list_generation(&self, agent: &str) -> u64 {
+        self.state.lock().unwrap().list_generations.get(agent).copied().unwrap_or_default()
+    }
+
+    #[cfg(test)]
     pub fn store_list(&self, agent: &str, items: Vec<Value>) {
+        self.store_if_current(agent, self.list_generation(agent), items);
+    }
+
+    pub fn store_if_current(&self, agent: &str, generation: u64, items: Vec<Value>) -> bool {
         let save_target = {
             let mut state = self.state.lock().unwrap();
+            if state.list_generations.get(agent).copied().unwrap_or_default() != generation {
+                return false;
+            }
             state.lists.insert(agent.to_owned(), items);
             self.path.clone()
         };
         if let Some(path) = save_target {
             self.schedule_save(path);
         }
+        true
     }
 
     pub fn list_lock(&self, agent: &str) -> Arc<AsyncMutex<()>> {
@@ -225,6 +239,7 @@ impl HistoryCache {
     pub fn clear_agent(&self, agent: &str) {
         let save_target = {
             let mut state = self.state.lock().unwrap();
+            *state.list_generations.entry(agent.to_owned()).or_default() += 1;
             let changed = state.lists.remove(agent).is_some();
             state.replays.retain(|r| r.agent != agent);
             if changed {
