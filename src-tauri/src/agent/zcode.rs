@@ -229,7 +229,42 @@ pub(crate) async fn query_catalog(cwd: &Path, path: Option<&str>) -> Result<Valu
             json!({"workspace":workspace(cwd),"mode":DEFAULT_MODE}),
         )
         .await?;
-    catalog(&d)
+    let mut result = catalog(&d)?;
+    if let Ok(data) = c
+        .call(
+            "skills/referenceCatalog",
+            json!({"workspace":workspace(cwd)}),
+        )
+        .await
+    {
+        result["commands"] = json!(skill_commands(&data));
+    }
+    Ok(result)
+}
+
+fn skill_commands(data: &Value) -> Vec<Value> {
+    data["skills"].as_array().into_iter().flatten()
+        .filter(|s| s["enabled"] == true)
+        .filter_map(|s| {
+            let name = s["name"].as_str()?.trim();
+            let path = s["path"].as_str()?;
+            if name.is_empty() || !super::models::is_markdown_skill_path(path) { return None; }
+            Some(json!({"name":name,"path":path,"description":s["description"].as_str().unwrap_or_default(),
+                "scope":s["scope"],"kind":"skill","source":"protocol"}))
+        }).collect()
+}
+
+fn send_params(id: &str, text: &str, images: &[super::PreparedImage]) -> Value {
+    let mut params = json!({"sessionId":id,"content":text});
+    if !images.is_empty() {
+        params["attachments"] = Value::Array(
+            images
+                .iter()
+                .map(|img| json!({"kind":"image","localPath":img.path,"mimeType":img.mime}))
+                .collect(),
+        );
+    }
+    params
 }
 
 async fn select_model(c: &mut Client, id: &str, s: &Value, choice: &Value) -> Result<()> {
@@ -265,9 +300,6 @@ fn workspace(cwd: &Path) -> Value {
     json!({"workspacePath":cwd,"workspaceKey":cwd})
 }
 pub(crate) async fn run(req: RunRequest<'_>) -> Result<RunOutcome> {
-    if !req.images.is_empty() {
-        return Err("ZCode 暂不支持图片".into());
-    }
     let client = Client::open(req.cwd, req.manual_path).await?;
     run_client(client, req).await
 }
@@ -298,6 +330,20 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
         if req.native.as_ref().is_some_and(|old| old != &id) {
             return Err("ZCode 会话不匹配".to_string());
         }
+        if !req.images.is_empty() {
+            let selected = req.prompt.1["model"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| model_key(&s["settings"]["model"]["current"]));
+            let available = &s["settings"]["model"]["available"];
+            if !available.as_array().into_iter().flatten().any(|m| {
+                selected.is_some()
+                    && model_key(&m["ref"]) == selected
+                    && m["properties"]["inputFormat"]["supportsImage"] == true
+            }) {
+                return Err("ZCode 当前模型不支持图片输入".into());
+            }
+        }
         select_model(&mut c, &id, &s, req.prompt.1).await?;
         let mode = c
             .call("session/setMode", json!({"sessionId":id,"mode":requested}))
@@ -322,7 +368,7 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
     let send_id = c.seq;
     let send = json!({
         "id": send_id, "method": "session/send",
-        "params": {"sessionId": id, "content": req.prompt.0}
+        "params": send_params(&id, req.prompt.0, req.images)
     });
     timeout(Duration::from_secs(10), c.write(send))
         .await
@@ -525,6 +571,26 @@ mod tests {
             .unwrap()
             .iter()
             .any(|s| s["nativeId"] == id));
+    }
+    #[test]
+    fn attachments_and_enabled_skills() {
+        let path = std::env::temp_dir().join("SKILL.md");
+        let items = skill_commands(
+            &json!({"skills":[{"enabled":true,"name":"demo","path":path},{"enabled":false,"name":"off","path":path}]}),
+        );
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["name"], "demo");
+        assert!(send_params("a", "text", &[]).get("attachments").is_none());
+        let p = send_params(
+            "a",
+            "",
+            &[super::super::PreparedImage {
+                path: "a.png".into(),
+                mime: "image/png".into(),
+                base64: None,
+            }],
+        );
+        assert_eq!(p["attachments"][0]["localPath"], "a.png");
     }
     #[test]
     fn replay_merges_text_without_reasoning() {

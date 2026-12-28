@@ -33,8 +33,28 @@ try {
   await choices.locator('button[aria-pressed="true"]').filter({ hasText: "ZCode" }).waitFor();
   const zcodeMode = page.locator('button[aria-label="权限模式"]');
   await zcodeMode.getByText("自主模式", {exact:true}).waitFor();
-  await choices.getByRole("button", { name: "Codex", exact: true }).click();
   const editor = page.locator(".composerEditor [role=textbox]");
+  async function checkImage() {
+    // 仅向编辑器派发事件，图片由浏览器生成，不接触系统剪贴板。
+    await editor.evaluate(async el => {
+      const canvas = document.createElement("canvas");
+      const png = await new Promise(resolve => canvas.toBlob(resolve));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([png], "smoke.png", {type: "image/png"}));
+      el.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles:true, cancelable:true}));
+    });
+    const thumb = page.locator(".attThumbBtn");
+    await thumb.click();
+    await page.locator(".imgLightbox img").evaluate(img => img.decode());
+    await page.keyboard.press("Escape");
+    await page.locator(".imgLightbox").waitFor({state:"hidden"});
+    await thumb.hover();
+    await page.locator(".attRemove").click();
+    await thumb.waitFor({state:"detached"});
+  }
+  await checkImage();
+  await choices.getByRole("button", { name: "Codex", exact: true }).click();
+
   await editor.click();
   await page.keyboard.insertText("未发送的草稿");
   for (let i = 0; i < 2; i++) await page.locator("button.new").click();
@@ -53,22 +73,7 @@ try {
   await projects.getByText("workspace").waitFor();
   assert.equal(await editor.innerText(), "未发送的草稿");
 
-  // 仅向编辑器派发事件，图片由浏览器生成，不接触系统剪贴板。
-  await editor.evaluate(async el => {
-    const canvas = document.createElement("canvas");
-    const png = await new Promise(resolve => canvas.toBlob(resolve));
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([png], "smoke.png", {type: "image/png"}));
-    el.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles:true, cancelable:true}));
-  });
-  const thumb = page.locator(".attThumbBtn");
-  await thumb.click();
-  await page.locator(".imgLightbox img").evaluate(img => img.decode());
-  await page.keyboard.press("Escape");
-  await page.locator(".imgLightbox").waitFor({state:"hidden"});
-  await thumb.hover();
-  await page.locator(".attRemove").click();
-  await thumb.waitFor({state:"detached"});
+  await checkImage();
 
   await page.locator(".sidebar-foot button").first().click();
   const settings = page.locator(".settings-dialog");
