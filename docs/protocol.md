@@ -144,7 +144,7 @@ Windows，Desktop 4.2.1.11467，CLI 0.18.4，Node 22.22.0。以下是独立进�
 
 内置 ID 采用 `zcode-desktop`，保留自定义 ACP 的 `zcode` 名称。设置中定位 `ZCode.exe`，运行时使用 PATH 中的 Node.js。通过 `session/messages` 的 forward 方向可冷读文本历史，无需激活会话。
 
-实测传入 plan 后回读仍为 build。适配器在发送前显式调用 `session/setMode` 并要求 `settings.permission.mode` 为 guarded。模型按 providerId 和 modelId 联合标识，GLM-5.4 的 `session/setModel` 还需传 options.reasoningLevel。可选项来自空会话的 settings.model.available。切换后回读确认。
+实测传入 plan 后回读仍为 build。适配器在发送前显式调用 `session/setMode` 并校验 `settings.permission.mode` 与选择一致，否则中止发送。按内置 CLI 的模式定义，变更前确认、自主模式、完全访问分别对应 build、guarded、yolo，缺省沿用 guarded。模型按 providerId 和 modelId 联合标识，GLM-5.4 的 `session/setModel` 还需传 options.reasoningLevel。可选项来自空会话的 settings.model.available。切换后回读确认。
 
 运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml live_zcode_roundtrip -- --ignored` 会使用本机默认模型，消耗额度并创建原生测试会话。已验证自动定位、模型查询、流式正文、完成事件及重启进程后的列表和正文。隔离 Tauri 窗口验证了助手选择与切回，未连接真实账号。
 

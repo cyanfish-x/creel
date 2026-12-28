@@ -179,6 +179,19 @@ fn model_key(r: &Value) -> Option<String> {
     ))
 }
 
+pub(crate) const DEFAULT_MODE: &str = "guarded";
+const MODES: [&str; 3] = ["build", DEFAULT_MODE, "yolo"];
+
+pub(crate) fn permission_modes() -> Vec<crate::adapters::PermissionModeDescriptor> {
+    MODES
+        .into_iter()
+        .map(|value| crate::adapters::PermissionModeDescriptor {
+            value: value.into(),
+            tone: (value == "yolo").then(|| "danger".into()),
+        })
+        .collect()
+}
+
 fn catalog(d: &Value) -> Result<Value> {
     let m = &d["settings"]["model"];
     let current = model_key(&m["current"]).ok_or("ZCode 未设置默认模型")?;
@@ -203,7 +216,7 @@ fn catalog(d: &Value) -> Result<Value> {
         return Err("ZCode 没有可用模型".into());
     }
     Ok(
-        json!({"models":models,"model":current,"levels":d["settings"]["thoughtLevel"]["available"],"effort":d["settings"]["thoughtLevel"]["current"],"mode":"guarded","modes":[{"value":"guarded","name":"Guarded"}]}),
+        json!({"models":models,"model":current,"levels":d["settings"]["thoughtLevel"]["available"],"effort":d["settings"]["thoughtLevel"]["current"],"mode":DEFAULT_MODE,"modes":permission_modes()}),
     )
 }
 
@@ -213,7 +226,7 @@ pub(crate) async fn query_catalog(cwd: &Path, path: Option<&str>) -> Result<Valu
     let d = c
         .call(
             "session/create",
-            json!({"workspace":workspace(cwd),"mode":"guarded"}),
+            json!({"workspace":workspace(cwd),"mode":DEFAULT_MODE}),
         )
         .await?;
     catalog(&d)
@@ -259,6 +272,11 @@ pub(crate) async fn run(req: RunRequest<'_>) -> Result<RunOutcome> {
     run_client(client, req).await
 }
 async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome> {
+    let requested = match req.prompt.1.get("mode") {
+        None | Some(Value::Null) => DEFAULT_MODE,
+        Some(Value::String(mode)) if MODES.contains(&mode.as_str()) => mode.as_str(),
+        _ => return Err("ZCode 不支持该权限模式".into()),
+    };
     let init = async {
         let s = if let Some(id) = req.native.as_ref() {
             c.call(
@@ -269,7 +287,7 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
         } else {
             c.call(
                 "session/create",
-                json!({"workspace":workspace(req.cwd),"mode":"guarded"}),
+                json!({"workspace":workspace(req.cwd),"mode":requested}),
             )
             .await?
         };
@@ -282,10 +300,10 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
         }
         select_model(&mut c, &id, &s, req.prompt.1).await?;
         let mode = c
-            .call("session/setMode", json!({"sessionId":id,"mode":"guarded"}))
+            .call("session/setMode", json!({"sessionId":id,"mode":requested}))
             .await?;
-        if mode["settings"]["permission"]["mode"] != "guarded" {
-            return Err("ZCode 未启用 guarded 模式".to_string());
+        if mode["settings"]["permission"]["mode"] != requested {
+            return Err(format!("ZCode 未启用 {requested} 模式"));
         }
         c.call(
             "session/subscribe",

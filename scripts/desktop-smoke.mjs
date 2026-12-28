@@ -69,6 +69,14 @@ try {
 
   await page.locator(".sidebar-foot button").first().click();
   const settings = page.locator(".settings-dialog");
+  await settings.getByText("权限", {exact:true}).first().click();
+  const permission = settings.locator('button[aria-label="ZCode 默认权限"][aria-haspopup]');
+  await permission.getByText("自主模式", {exact:true}).waitFor();
+  for (const name of ["变更前确认", "完全访问", "自主模式"]) {
+    await permission.click();
+    await page.getByRole("option").filter({hasText:name}).click();
+    await permission.getByText(name, {exact:true}).waitFor();
+  }
   await settings.getByText("存储管理", {exact:true}).first().click();
   await page.locator(".storage-refresh").click();
   const dir = join(CREEL_VERIFY_DIR, "attachments");

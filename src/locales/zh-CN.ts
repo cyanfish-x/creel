@@ -366,7 +366,9 @@ export const zhCN: Strings = {
     install_failed: "安装失败，请重试或复制命令手动安装",
   },
   permissionModes: {
-    guarded: { name: "受控模式", description: "由 ZCode 判断哪些操作需要审批" },
+    build: { name: "变更前确认", description: "改文件前先问我。" },
+    guarded: { name: "自主模式", description: "在有风险时询问" },
+    yolo: { name: "完全访问", description: "减少确认次数。" },
     "read-only": {
       name: "只读",
       description: "仅允许读取，执行命令或修改前询问",
@@ -505,8 +507,7 @@ export const zhCN: Strings = {
   },
   permissionsUi: {
     sectionTitle: "默认权限",
-    codexDefault: "Codex 默认权限",
-    agyDefault: "Antigravity 默认权限",
+    defaultLabel: (name: string) => `${name} 默认权限`,
   },
   storageUi: {
     overviewTitle: "占用概览",

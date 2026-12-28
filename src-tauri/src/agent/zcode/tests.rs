@@ -27,13 +27,15 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
     let (a, b) = tokio::io::duplex(8192);
     let (output, input) = tokio::io::split(a);
     let client = Client::from_pipes(None, input, output);
-    let mut native = None;
+    let mut native = (scenario == "yolo").then(|| "s".to_owned());
     let (cancel, stop) = tokio::sync::oneshot::channel();
     let (approve, approvals) = tokio::sync::mpsc::channel(1);
     let (_tx, steering) = tokio::sync::mpsc::channel(1);
     let events = Mutex::new(Vec::new());
     let choice = if scenario == "effort" {
         json!({"model":"p/m","effort":"high"})
+    } else if matches!(scenario, "build" | "yolo" | "invalid") {
+        json!({"mode":scenario})
     } else {
         json!({})
     };
@@ -50,7 +52,11 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
         on_sent: Box::new(|_| {}),
         emit: Box::new(|e| {
             if let Some(id) = e["approval"]["id"].as_str() {
-                approve.try_send((id.into(), scenario.into())).unwrap()
+                let option = match scenario {
+                    "build" | "yolo" => "deny",
+                    _ => scenario,
+                };
+                approve.try_send((id.into(), option.into())).unwrap()
             }
             events.lock().unwrap().push(e);
             Ok(())
@@ -68,15 +74,22 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
                 .as_str()
                 .or_else(|| m["result"]["optionId"].as_str())
                 .unwrap();
+            let expected = match scenario {
+                "build" | "yolo" => scenario,
+                _ => "guarded",
+            };
+            if matches!(method, "session/create" | "session/setMode") {
+                assert_eq!(m["params"]["mode"], expected);
+            }
             trace.push_str(method);
             trace.push('\n');
             let ok = |result: Value| json!({"id":m["id"],"result":result});
             let replies = match method {
-                "session/create" => vec![ok(
+                "session/create" | "session/resume" => vec![ok(
                     json!({"session":{"sessionId":"s"},"settings":{"model":{"available":[{"ref":{"providerId":"p","modelId":"m"}}]}}}),
                 )],
                 "session/setMode" => vec![ok(
-                    json!({"settings":{"permission":{"mode":if scenario=="unsafe"{"build"}else{"guarded"}}}}),
+                    json!({"settings":{"permission":{"mode":if scenario=="unsafe"{"build"}else{expected}}}}),
                 )],
                 "session/setModel" => vec![ok(
                     json!({"settings":{"model":{"current":m["params"]["model"]},"thoughtLevel":{"current":"low"}}}),
@@ -118,6 +131,17 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
     .unwrap();
     (result, trace, events.into_inner().unwrap(), native)
 }
+#[tokio::test]
+async fn applies_requested_mode_before_send() {
+    for scenario in ["build", "yolo"] {
+        let (result, trace, _, _) = exchange(scenario).await;
+        assert!(result.is_ok(), "{trace}");
+        assert!(trace.contains("session/setMode\nsession/subscribe\nsession/send"));
+    }
+    let (result, trace, _, _) = exchange("invalid").await;
+    assert!(result.is_err() && trace.is_empty());
+}
+
 #[tokio::test]
 async fn refuses_unsafe_mode_and_wrong_effort() {
     for s in ["unsafe", "effort"] {

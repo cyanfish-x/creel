@@ -66,11 +66,8 @@ impl AgentAdapter for ZCode {
             name: "ZCode".into(),
             icon: "zcode".into(),
             custom: false,
-            default_permission_mode: "guarded".into(),
-            permission_modes: vec![PermissionModeDescriptor {
-                value: "guarded".into(),
-                tone: None,
-            }],
+            default_permission_mode: zcode::DEFAULT_MODE.into(),
+            permission_modes: zcode::permission_modes(),
             default_source: "zcode_desktop".into(),
             profiles: vec![ProfileDescriptor {
                 id: "zcode_desktop".into(),

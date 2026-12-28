@@ -111,7 +111,9 @@ export type CliUpdateMessageCode =
   | "update_failed";
 
 export type PermissionModeKey =
+  | "build"
   | "guarded"
+  | "yolo"
   | "read-only"
   | "on-request"
   | "auto"
@@ -505,7 +507,9 @@ export const en = {
       "Installation failed. Retry or copy the command to install manually.",
   } satisfies Record<CliInstallMessageCode, string>,
   permissionModes: {
-    guarded: { name: "Guarded", description: "ZCode asks before operations that require approval" },
+    build: { name: "Ask before changes", description: "Ask before each file change" },
+    guarded: { name: "Autonomous mode", description: "Ask when there’s risk" },
+    yolo: { name: "Full access", description: "Edit and run commands with fewer confirmations" },
     "read-only": {
       name: "Read-only",
       description: "Read-only access; asks before running commands or editing files",
@@ -647,8 +651,7 @@ export const en = {
   },
   permissionsUi: {
     sectionTitle: "Default Permissions",
-    codexDefault: "Codex default permission",
-    agyDefault: "Antigravity default permission",
+    defaultLabel: (name: string) => `${name} default permission`,
   },
   storageUi: {
     overviewTitle: "Storage Overview",

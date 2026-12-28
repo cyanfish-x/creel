@@ -644,12 +644,7 @@ export function SettingsDialog({
                       strings.permissionModes[
                         currentMode?.value as PermissionModeKey
                       ];
-                    const rowLabel =
-                      desc.id === "codex"
-                        ? strings.permissionsUi.codexDefault
-                        : desc.id === "agy"
-                          ? strings.permissionsUi.agyDefault
-                          : `${desc.name} Default`;
+                    const rowLabel = strings.permissionsUi.defaultLabel(desc.name);
                     return (
                       <div key={desc.id} className="settings-row">
                         <div className="settings-row-info">
