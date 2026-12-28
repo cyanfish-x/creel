@@ -567,7 +567,6 @@ function App({
   const [storageNotice, setStorageNotice] = useState("");
   const [storageError, setStorageError] = useState("");
   const [chats, setChats] = useState<Chat[]>(() => {
-    const baseSettings = loadSettings();
     const defaultAgent: Agent = "codex";
     const seedProjectList: Project[] = [initial];
     const seenIds = new Set<number>([initial.id]);
@@ -582,7 +581,7 @@ function App({
       seedProjectList.push({ ...noProject, isNoProject: true });
     }
     return seedProjectList.map((p) => {
-      const c = blank(p, defaultAgent, baseSettings.defaultPermissions[defaultAgent]);
+      const c = blank(p, defaultAgent, settings.defaultPermissions[defaultAgent]);
       const savedDraft = savedDraftsRef.current.newChats[projectKey(p)];
       return savedDraft ? { ...c, draft: savedDraft } : c;
     });
@@ -1459,9 +1458,6 @@ function App({
   useEffect(() => {
     if (!native) return;
     let alive = true;
-    void loadRegisteredAgents().then((list) => {
-      if (alive) setRegisteredAgents(list);
-    });
     void refreshCliEnv();
     void refreshProxyConfig();
     for (const a of getAgentIds()) {
@@ -4923,6 +4919,8 @@ import logo from "./logo.svg";
 const root = createRoot(document.getElementById("root")!);
 async function start() {
   const native = isTauri();
+  // 设置会按已注册助手过滤权限和模型，首次渲染前必须拿到完整描述符。
+  if (native) await loadRegisteredAgents();
   const path = native ? await invoke<string>("initial_folder") : getStrings(resolveLocale(loadSettings().locale)).main.browserPreview;
   const noProject = native
     ? await invoke<Project>("no_project_folder").catch(() => null)

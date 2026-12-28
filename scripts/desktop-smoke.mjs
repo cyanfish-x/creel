@@ -30,6 +30,8 @@ try {
   if (!(await zcode.isVisible())) await choices.locator(".agentOverflow > button").click();
   await zcode.click();
   await choices.locator('button[aria-pressed="true"]').filter({ hasText: "ZCode" }).waitFor();
+  const zcodeMode = page.locator('button[aria-label="权限模式"]');
+  await zcodeMode.getByText("自主模式", {exact:true}).waitFor();
   await choices.getByRole("button", { name: "Codex", exact: true }).click();
   const editor = page.locator(".composerEditor [role=textbox]");
   await editor.click();
@@ -72,8 +74,9 @@ try {
   await settings.getByText("权限", {exact:true}).first().click();
   const permission = settings.locator('button[aria-label="ZCode 默认权限"][aria-haspopup]');
   await permission.getByText("自主模式", {exact:true}).waitFor();
-  for (const name of ["变更前确认", "完全访问", "自主模式"]) {
+  for (const name of ["完全访问", "自主模式", "变更前确认"]) {
     await permission.click();
+    assert.deepEqual(await page.locator(".ui-select-option.risky strong").allTextContents(), ["完全访问"]);
     await page.getByRole("option").filter({hasText:name}).click();
     await permission.getByText(name, {exact:true}).waitFor();
   }
@@ -94,6 +97,8 @@ try {
   await page.reload();
   await editor.getByText("未发送的草稿", {exact:true}).waitFor();
   await page.locator(".sidebar-foot button").first().click();
+  await settings.getByText("权限", {exact:true}).first().click();
+  await permission.getByText("变更前确认", {exact:true}).waitFor();
   await settings.getByText("外观", {exact:true}).first().click();
   assert.equal(await page.locator('.themeModes button[aria-pressed="true"]').innerText(), next);
   await page.locator(".settings-close").click();

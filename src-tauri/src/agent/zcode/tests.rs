@@ -2,6 +2,20 @@ use super::*;
 use std::{fs, sync::Mutex};
 
 #[test]
+fn only_full_access_is_marked_dangerous() {
+    let modes = permission_modes();
+    assert_eq!(modes.len(), 3);
+    for mode in modes {
+        let expected = match mode.value.as_str() {
+            "build" | "guarded" => None,
+            "yolo" => Some("danger"),
+            other => panic!("unexpected mode: {other}"),
+        };
+        assert_eq!(mode.tone.as_deref(), expected, "{}", mode.value);
+    }
+}
+
+#[test]
 fn manual_installation_with_unicode_path() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("中文安装");
