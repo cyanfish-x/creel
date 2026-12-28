@@ -1,6 +1,21 @@
 import { expect, test } from "bun:test";
 import { buildTree, clampPaneHeight, counts, fileName, formatRelativeTime, groups, parseStashTitle, resolvePaneHeights, type Change, type Status } from "../src/git";
 
+import { fetchIfDue, manualFetch } from "../src/gitFetch";
+
+test("auto fetch shares pending work per repo and throttles failures", async () => {
+  let calls = 0;
+  const run = async () => { calls++; };
+  await Promise.all([fetchIfDue("a", run), fetchIfDue("a", run), manualFetch("a", run)]);
+  expect(calls).toBe(1);
+  expect(await fetchIfDue("a", run)).toBe(false);
+  expect(await fetchIfDue("b", async () => { throw Error("offline"); })).toBe(false);
+  expect(await fetchIfDue("b", run)).toBe(false);
+  expect(calls).toBe(1);
+  await manualFetch("b", run);
+  expect(calls).toBe(2);
+});
+
 function status(overrides: Partial<Status> = {}): Status {
   return {
     root: "/repo",

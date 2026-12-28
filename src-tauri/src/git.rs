@@ -161,6 +161,9 @@ impl Repo {
         Self { root: dir, git_dir }
     }
     async fn run(&self, args: &[&str], input: &[u8]) -> Result<String> {
+        self.run_git(args, input, false).await
+    }
+    async fn run_git(&self, args: &[&str], input: &[u8], background: bool) -> Result<String> {
         let diff = args.contains(&"--patch");
         let max = if diff { 512 * 1024 } else { LIMIT };
         let mut cmd = Command::new("git");
@@ -175,6 +178,13 @@ impl Repo {
         // git stash push --include-untracked 内部调用 clean 时不兼容全局 --literal-pathspecs（Git 2.40 会残留未跟踪文件）
         if args.first() != Some(&"stash") {
             global_args.insert(2, "--literal-pathspecs");
+        }
+        if background {
+            global_args.extend(["-c", "credential.interactive=false", "-c", "core.askPass="]);
+            cmd.env("GCM_INTERACTIVE", "never")
+                .env("GIT_ASKPASS", "")
+                .env("SSH_ASKPASS_REQUIRE", "never")
+                .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
         }
         cmd.current_dir(&self.root)
             .args(global_args)
@@ -835,6 +845,14 @@ pub async fn git(
         .ok_or("Project not found")?
         .clone();
     let repo = Repo::open(dir).await?;
+    if request.op == "autoFetch" {
+        repo.run_git(
+            &["fetch", "--all", "--no-write-fetch-head", "--no-recurse-submodules", "--no-prune", "--quiet"],
+            &[],
+            true,
+        ).await?;
+        return Ok(Value::Null);
+    }
     if matches!(
         request.op.as_str(),
         "status" | "branches" | "history" | "files" | "stashFiles" | "stashDiff" | "diff" | "message" | "previewDiscard" | "conflicts" | "reveal"

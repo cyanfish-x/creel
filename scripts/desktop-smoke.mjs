@@ -103,7 +103,19 @@ try {
   assert.equal(await editor.innerText(), "未发送的草稿");
   const cwd = join(CREEL_VERIFY_DIR, "workspace");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
-  execFileSync("git", ["init", "-q"], { cwd, env, windowsHide: true });
+  const runGit = (dir, ...args) => execFileSync("git", [
+    "-c", "user.name=Creel", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", ...args,
+  ], { cwd:dir, env, windowsHide:true, encoding:"utf8" }).trim();
+  const remote = join(CREEL_VERIFY_DIR, "remote");
+  mkdirSync(remote);
+  runGit(remote, "init", "-q", "-b", "main");
+  runGit(remote, "commit", "--allow-empty", "-qm", "initial");
+  runGit(cwd, "init", "-q", "-b", "main");
+  runGit(cwd, "remote", "add", "origin", remote);
+  runGit(cwd, "fetch", "-q", "origin");
+  runGit(cwd, "checkout", "-qB", "main", "--track", "origin/main");
+  const before = runGit(cwd, "rev-parse", "HEAD");
+  runGit(remote, "commit", "--allow-empty", "-qm", "incoming");
   writeFileSync(join(cwd, "sample.txt"), "creel-preview-check");
   await page.reload();
   await editor.getByText("未发送的草稿", {exact:true}).waitFor();
@@ -116,6 +128,9 @@ try {
   assert.equal(await editor.innerText(), "未发送的草稿");
   await page.locator(".overviewTrigger").click();
   await page.locator(".overviewNavItem").first().click();
+  await page.locator(".gSync").getByText("1↓", {exact:true}).waitFor();
+  assert.equal(runGit(cwd, "rev-parse", "HEAD"), before);
+  assert.equal(readFileSync(join(cwd, "sample.txt"), "utf8"), "creel-preview-check");
   await page.locator(".gRoot").getByText("sample.txt", {exact:true}).first().waitFor();
   await page.locator(".overviewTrigger").click();
   await page.locator(".overviewNavItem").nth(1).click();

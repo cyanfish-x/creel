@@ -7,6 +7,7 @@ import {Patch,GitHistory,GitStashes} from "./GitHistory";
 import {ConflictView} from "./GitConflict";
 import {git,groups,counts,fileName,buildTree,joinRepoPath,parseStashTitle,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
+import {fetchIfDue, manualFetch} from "./gitFetch";
 
 type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
@@ -147,16 +148,22 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    if(manual){fail("");notify("")}
    try{
     const data=await git<Status>(project,"status");
-    if(id===seq.current){setStatus(data);onStatus?.(data);bump(n=>n+1)}
+    if(id===seq.current){setStatus(data);onStatus?.(data);bump(n=>n+1);return data}
    }catch(e){if(id===seq.current){setStatus(undefined);onStatus?.(null);fail(formatError(e,strings.errors))}}
    finally{if(id===seq.current)reading.current=false}
  }
  useEffect(()=>{
-   void refresh();
-   const focus=()=>{if(!document.hidden)void refresh()};
+   let disposed=false;
+   async function check(){
+     const data=await refresh();
+     if(disposed||!data?.upstream||document.hidden||!panel.current?.offsetWidth)return;
+     if(await fetchIfDue(data.root,()=>git<void>(project,"autoFetch"))&&!disposed)await refresh();
+   }
+   void check();
+   const focus=()=>{if(!document.hidden&&panel.current?.offsetWidth)void check()};
    window.addEventListener("focus",focus);
    const timer=setInterval(()=>{if(document.hasFocus()&&panel.current?.offsetWidth)focus()},6000);
-   return ()=>{window.removeEventListener("focus",focus);clearInterval(timer)}
+   return ()=>{disposed=true;window.removeEventListener("focus",focus);clearInterval(timer)}
  },[activity,prompt,syncKey]);
  useEffect(()=>{
    if(!notice)return;
@@ -220,7 +227,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  async function perform(op:Exclude<BusyOp,"">,action:()=>Promise<void>){
    if(running.current)return;
    running.current=true;setBusyOp(op);fail("");notify("");toggleMenu(false);setCtxMenu(null);ask(undefined);
-   try{await action()}catch(e){
+   try{if(op==="fetch"&&status)await manualFetch(status.root,action);else await action()}catch(e){
      if(extractErrorCode(e).code!=="GIT_CONFLICT"){
        fail(formatError(e,strings.errors)||strings.git.opFailed)
      }
