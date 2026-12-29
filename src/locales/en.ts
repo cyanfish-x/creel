@@ -866,7 +866,9 @@ export const en = {
   },
   markdown: {
     copyCode: "Copy code",
+    copyFormula: "Copy formula",
     clickToPreview: (path: string) => `${path} (click to preview)`,
+    mathRenderFailed: "Unable to render formula, showing source",
     mermaidDiagram: "Diagram",
     mermaidSource: "Source",
     mermaidZoom: "Zoom diagram",

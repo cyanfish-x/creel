@@ -1,0 +1,88 @@
+/* 数学公式样式：适配深浅主题、长公式横向滚动并防止全局 svg 规则破坏 KaTeX 根号/定界符 */
+
+.mathInline {
+  display: inline;
+  max-width: 100%;
+}
+
+.mathInline .katex {
+  font-size: 1.08em;
+}
+
+.mathInlineRaw {
+  font: 0.91em/1.65 var(--font-mono);
+  color: inherit;
+}
+
+.mathInlineFallback {
+  font: 0.91em/1.65 var(--font-mono);
+  color: var(--muted);
+  background: var(--soft);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.mathBlock {
+  position: relative;
+  margin: 0.85em 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--soft) 55%, transparent);
+}
+
+.mathBlockCanvas {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+  text-align: center;
+}
+
+.mathBlockCanvas .katex-display {
+  margin: 0.15em 0;
+}
+
+.mathBlockCanvas .katex-display > .katex {
+  white-space: nowrap;
+}
+
+.mathBlockActions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.mathBlock:hover .mathBlockActions,
+.mathBlock:focus-within .mathBlockActions {
+  opacity: 1;
+}
+
+.mathBlockActions .replyActions {
+  opacity: 1;
+  margin: 0;
+}
+
+.mathBlockRaw {
+  margin: 0;
+  padding: 4px 28px 4px 4px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 0.9em/1.6 var(--font-mono);
+  color: var(--ink);
+  background: transparent;
+}
+
+.mathBlockFallback .mathBlockRaw {
+  color: var(--muted);
+}
+
+/* 覆盖 style.css 全局 svg 18px 与 git.css .gitDock svg 16px，避免压扁 KaTeX 根号与宽重音 */
+.reply .katex svg,
+.fvMdBody .katex svg,
+.gitDock .katex svg {
+  width: 100%;
+  height: inherit;
+  vertical-align: baseline;
+}

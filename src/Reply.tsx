@@ -7,10 +7,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import gfm from "remark-gfm";
+import remarkMath from "remark-math";
 import remend from "remend";
 import { displayMessages } from "./codexMessages";
 import {
@@ -33,6 +35,8 @@ import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
 import { isMermaidLanguage } from "./mermaid";
 import { MermaidBlock } from "./MermaidBlock";
+import { isInlineMathClass, isMathLanguage, preprocessMath } from "./math";
+import { MathBlock, MathInline } from "./MathView";
 import { MessageActions } from "./MessageActions";
 import type {
   ActivityKindKey,
@@ -56,6 +60,11 @@ export type OpenDiffFn = (input: {
 }) => void;
 
 const InPreContext = createContext(false);
+
+const REPLY_REMARK_PLUGINS: ComponentProps<typeof Markdown>["remarkPlugins"] = [
+  gfm,
+  [remarkMath, { singleDollarTextMath: false }],
+];
 
 function replyUrlTransform(value: string): string {
   // 允许 Markdown 中的本地 file:// 引用进入 components.a 校验，避免被默认协议白名单清空。
@@ -118,16 +127,27 @@ function renderMentions(
 function InlineCode({
   children,
   className,
+  live,
   projectPath,
   onOpenFile,
 }: {
   children?: ReactNode;
   className?: string;
+  live?: boolean;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
 }) {
   const inPre = useContext(InPreContext);
   const s = useStrings();
+  if (!inPre && isInlineMathClass(className)) {
+    const raw =
+      typeof children === "string"
+        ? children
+        : Array.isArray(children)
+          ? children.join("")
+          : String(children ?? "");
+    return <MathInline code={raw} live={live} />;
+  }
   if (
     !inPre &&
     !className &&
@@ -160,7 +180,15 @@ type HastNode = {
   children?: HastNode[];
 };
 
-function ReplyPre({ children, node }: { children?: ReactNode; node?: HastNode }) {
+function ReplyPre({
+  children,
+  node,
+  live,
+}: {
+  children?: ReactNode;
+  node?: HastNode;
+  live?: boolean;
+}) {
   const code = node?.children?.[0];
   const classes = code?.type === "element" ? code.properties?.className : undefined;
   const language = Array.isArray(classes)
@@ -175,6 +203,9 @@ function ReplyPre({ children, node }: { children?: ReactNode; node?: HastNode })
   if (isMermaidLanguage(language) && rawText.trim()) {
     return <MermaidBlock code={rawText} />;
   }
+  if (isMathLanguage(language) && rawText.trim()) {
+    return <MathBlock code={rawText} live={live} />;
+  }
   return (
     <CodeBlock language={language} text={rawText}>
       {children}
@@ -184,14 +215,17 @@ function ReplyPre({ children, node }: { children?: ReactNode; node?: HastNode })
 
 export const TextBlock = memo(function TextBlock({
   text,
+  live = false,
   projectPath,
   onOpenFile,
 }: {
   text: string;
+  live?: boolean;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
 }) {
   const s = useStrings();
+  const processedText = useMemo(() => preprocessMath(text), [text]);
   const components = useMemo<Components>(
     () => ({
       img: ({ alt }) => <span>{alt}</span>,
@@ -217,10 +251,15 @@ export const TextBlock = memo(function TextBlock({
         }
         return <span>{children}</span>;
       },
-      pre: ReplyPre,
+      pre: ({ children, node }) => (
+        <ReplyPre node={node as HastNode | undefined} live={live}>
+          {children}
+        </ReplyPre>
+      ),
       code: ({ className, children }) => (
         <InlineCode
           className={className}
+          live={live}
           projectPath={projectPath}
           onOpenFile={onOpenFile}
         >
@@ -303,39 +342,69 @@ export const TextBlock = memo(function TextBlock({
         </div>
       ),
     }),
-    [projectPath, onOpenFile, s],
+    [live, projectPath, onOpenFile, s],
   );
   return (
     <Markdown
-      remarkPlugins={[gfm]}
+      remarkPlugins={REPLY_REMARK_PLUGINS}
       skipHtml
       urlTransform={replyUrlTransform}
       components={components}
     >
-      {text}
+      {processedText}
     </Markdown>
   );
 });
+
+function hasOddPrecedingBackslashes(text: string, index: number): boolean {
+  let count = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i--) count++;
+  return count % 2 === 1;
+}
 
 // 流式阶段缓存已闭合段落。结束后整篇解析，恢复跨段引用。
 export function pieces(text: string) {
   const parts: string[] = [];
   let start = 0,
-    fence = "";
-  for (const m of text.matchAll(/^ {0,3}(`{3,}|~{3,})[^\n]*|\n\n+/gm)) {
+    fence = "",
+    mathFence: "" | "$$" | "\\[" = "";
+  for (const m of text.matchAll(
+    /^ {0,3}(`{3,}|~{3,})[^\n]*|^ {0,3}(\$\$)[^\n]*|\\\[|\\\]|\n\n+/gm,
+  )) {
     if (m[1]) {
-      if (!fence) {
+      if (!fence && !mathFence) {
         if (m.index > start && text.slice(m.index - 2, m.index) === "\n\n") {
           parts.push(text.slice(start, m.index));
           start = m.index;
         }
         fence = m[1];
       } else if (
+        fence &&
         m[1].startsWith(fence) &&
         !m[0].trim().slice(m[1].length).trim()
       )
         fence = "";
-    } else if (!fence && m.index - start >= 500) {
+    } else if (m[2]) {
+      if (!fence && mathFence !== "\\[") {
+        const afterOpen = m[0].slice(m[0].indexOf("$$") + 2);
+        const closesOnSameLine = /(?<!\\)\$\$/.test(afterOpen);
+        if (!closesOnSameLine) {
+          mathFence = mathFence === "$$" ? "" : "$$";
+        }
+      }
+    } else if (m[0] === "\\[") {
+      if (!fence && !mathFence && !hasOddPrecedingBackslashes(text, m.index)) {
+        mathFence = "\\[";
+      }
+    } else if (m[0] === "\\]") {
+      if (
+        !fence &&
+        mathFence === "\\[" &&
+        !hasOddPrecedingBackslashes(text, m.index)
+      ) {
+        mathFence = "";
+      }
+    } else if (!fence && !mathFence && m.index - start >= 500) {
       const end = m.index + m[0].length;
       if (/^\S/.test(text.slice(end, end + 1))) {
         parts.push(text.slice(start, end));
@@ -344,7 +413,7 @@ export function pieces(text: string) {
     }
   }
   let tail = text.slice(start);
-  if (!fence) {
+  if (!fence && !mathFence) {
     tail = tail.replace(
       /(^|\n)\|[^\n]*(?:\n\|[ :|-]*)?\n?$/,
       (line, _sep, offset) => {
@@ -357,7 +426,7 @@ export function pieces(text: string) {
     );
     tail = remend(
       tail.replace(/(?:^|\n)(?:#{1,6}|`{1,3})$|(?:^|\s)\*{1,2}$/g, ""),
-      { linkMode: "text-only" },
+      { linkMode: "text-only", katex: false },
     );
   }
   parts.push(tail);
@@ -843,6 +912,7 @@ function GrowingBlock({
   return (
     <TextBlock
       text={text}
+      live
       projectPath={projectPath}
       onOpenFile={onOpenFile}
     />

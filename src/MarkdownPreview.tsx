@@ -1,11 +1,24 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
+import remarkMath from "remark-math";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { useStrings } from "./i18n";
 import { isMermaidLanguage } from "./mermaid";
 import { MermaidBlock } from "./MermaidBlock";
+import { isInlineMathClass, isMathLanguage, preprocessMath } from "./math";
+import { MathBlock, MathInline } from "./MathView";
 import {
   isImageFile,
   isSvgFile,
@@ -13,11 +26,19 @@ import {
   resolveRelativePath,
 } from "./fs";
 
+const PreviewInPreContext = createContext(false);
+
+const PREVIEW_REMARK_PLUGINS: ComponentProps<typeof Markdown>["remarkPlugins"] = [
+  gfm,
+  [remarkMath, { singleDollarTextMath: false }],
+];
+
 const SANITIZE_SCHEMA = {
   ...defaultSchema,
   attributes: {
     ...defaultSchema.attributes,
     "*": [...(defaultSchema.attributes?.["*"] ?? []), "align"],
+    code: [["className", /^language-./, "math-inline", "math-display"]],
     img: [
       ...(defaultSchema.attributes?.img ?? []),
       "src",
@@ -217,6 +238,26 @@ type PreviewHastNode = {
   children?: PreviewHastNode[];
 };
 
+function PreviewCode({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: ReactNode;
+}) {
+  const inPre = useContext(PreviewInPreContext);
+  if (!inPre && isInlineMathClass(className)) {
+    const raw =
+      typeof children === "string"
+        ? children
+        : Array.isArray(children)
+          ? children.join("")
+          : String(children ?? "");
+    return <MathInline code={raw} />;
+  }
+  return <code className={className}>{children}</code>;
+}
+
 function PreviewPre({
   children,
   node,
@@ -242,7 +283,14 @@ function PreviewPre({
   if (isMermaidLanguage(language) && rawText.trim()) {
     return <MermaidBlock code={rawText} />;
   }
-  return <pre>{children}</pre>;
+  if (isMathLanguage(language) && rawText.trim()) {
+    return <MathBlock code={rawText} />;
+  }
+  return (
+    <PreviewInPreContext.Provider value={true}>
+      <pre>{children}</pre>
+    </PreviewInPreContext.Provider>
+  );
 }
 
 export const MarkdownPreview = memo(function MarkdownPreview({
@@ -260,6 +308,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
     () => splitFrontmatter(content),
     [content],
   );
+  const processedBody = useMemo(() => preprocessMath(body), [body]);
 
   const components = useMemo<Components>(
     () => ({
@@ -317,6 +366,9 @@ export const MarkdownPreview = memo(function MarkdownPreview({
         return <span title={title || href}>{children}</span>;
       },
       pre: PreviewPre,
+      code: ({ className, children }) => (
+        <PreviewCode className={className}>{children}</PreviewCode>
+      ),
       table: ({ children }) => (
         <div className="table">
           <table>{children}</table>
@@ -340,11 +392,11 @@ export const MarkdownPreview = memo(function MarkdownPreview({
           </dl>
         )}
         <Markdown
-          remarkPlugins={[gfm]}
+          remarkPlugins={PREVIEW_REMARK_PLUGINS}
           rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]}
           components={components}
         >
-          {body}
+          {processedBody}
         </Markdown>
       </article>
     </div>

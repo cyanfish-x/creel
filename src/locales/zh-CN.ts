@@ -716,7 +716,9 @@ export const zhCN: Strings = {
   },
   markdown: {
     copyCode: "复制代码",
+    copyFormula: "复制公式",
     clickToPreview: (path: string) => `${path}（点击预览）`,
+    mathRenderFailed: "公式语法有误或无法渲染，已显示源码",
     mermaidDiagram: "图表",
     mermaidSource: "源码",
     mermaidZoom: "放大图表",
