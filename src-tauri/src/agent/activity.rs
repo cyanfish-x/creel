@@ -422,6 +422,24 @@ fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
     Some(json!({"activity": a}))
 }
 
+fn format_ask_questions(input: &Value) -> Option<String> {
+    let questions = input["questions"].as_array()?;
+    let mut blocks = Vec::new();
+    for (idx, q) in questions.iter().enumerate() {
+        let Some(text) = q["question"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mut lines = vec![format!("{}. {text}", idx + 1)];
+        for opt in q["options"].as_array().into_iter().flatten() {
+            if let Some(opt_text) = opt.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                lines.push(format!("  - {opt_text}"));
+            }
+        }
+        blocks.push(lines.join("\n"));
+    }
+    (!blocks.is_empty()).then(|| blocks.join("\n\n"))
+}
+
 fn parse_acp_tool_call(u: &Value) -> Value {
     let files = diff::extract_acp_files(u);
     let kind_str = u["kind"].as_str().unwrap_or_default();
@@ -474,10 +492,19 @@ fn parse_acp_tool_call(u: &Value) -> Value {
             .filter_map(|c| c["content"]["text"].as_str().or(c["newText"].as_str()))
             .collect::<Vec<_>>()
             .join("\n");
-        if raw.is_empty() && !u["rawOutput"].is_null() {
+        let output = if raw.is_empty() && !u["rawOutput"].is_null() {
             u["rawOutput"].to_string()
         } else {
             raw
+        };
+        if tool_name == "ask_question" {
+            match (format_ask_questions(input), output.is_empty()) {
+                (Some(questions), true) => questions,
+                (Some(questions), false) => format!("{questions}\n\n{output}"),
+                (None, _) => output,
+            }
+        } else {
+            output
         }
     };
 

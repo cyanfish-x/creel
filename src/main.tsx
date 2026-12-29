@@ -119,12 +119,13 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import {
+  applyHistoryError,
+  applyLoadedHistory,
   defaultSourceForAgent,
   eventQueue,
   isChatReading,
   taskNotice,
   chatHistory,
-  restoredTurns,
   chatTitle,
   isDesktopSource,
   mergeRemoteSessions,
@@ -316,6 +317,7 @@ function blank(
     turns: [],
     draft: "",
     status: "",
+    historyState: "ready",
     preferredMode,
   };
 }
@@ -1895,7 +1897,7 @@ function App({
     nativeId: string,
     source?: SessionSource,
   ) {
-    patch(id, (c) => ({ ...c, loadingHistory: true, historyError: "" }));
+    patch(id, (c) => ({ ...c, historyState: "loading", historyError: "" }));
     invoke<LoadedSession>("load_session", {
       project: projectId,
       agent: targetAgent,
@@ -1905,23 +1907,15 @@ function App({
     })
       .then((data) => {
         patch(id, (c) => {
-          // 防止历史回放竞态覆盖正在进行的实时轮次（如活跃后台命令被 ACP 误回放为 failed）。
-          if (c.status) {
-            return {
-              ...c,
-              loadingHistory: false,
-              historyError: "",
-            };
-          }
-          const nextModel = data.model ?? c.historyModel;
-          const nextEffort = data.effort ?? c.historyEffort;
-          let nextCatalog = c.catalog;
-          if (nextCatalog && nextModel) {
-            const prevMode = nextCatalog.mode ?? c.preferredMode;
+          const next = applyLoadedHistory(c, data);
+          if (next.turns === c.turns) return next;
+          let nextCatalog = next.catalog;
+          if (nextCatalog && next.historyModel) {
+            const prevMode = nextCatalog.mode ?? next.preferredMode;
             const { catalog: synced } = trySelectModel(
               nextCatalog,
-              nextModel,
-              nextEffort ?? "",
+              next.historyModel,
+              next.historyEffort ?? "",
               prevMode,
             );
             if (synced) nextCatalog = {
@@ -1930,35 +1924,16 @@ function App({
               stale: nextCatalog.stale,
             };
           }
-          return {
-            ...c,
-            turns: restoredTurns(data.turns),
-            ...(data.contextUsage ? { contextUsage: data.contextUsage } : {}),
-            ...(nextModel ? { historyModel: nextModel } : {}),
-            ...(nextEffort ? { historyEffort: nextEffort } : {}),
-            ...(nextCatalog ? { catalog: nextCatalog } : {}),
-            loaded: true,
-            loadingHistory: false,
-            historyError: "",
-          };
+          return nextCatalog !== next.catalog
+            ? { ...next, catalog: nextCatalog }
+            : next;
         });
       })
       .catch((err) => {
         const msg = String(err);
-        if (extractErrorCode(msg).code === "SESSION_BUSY") {
-          patch(id, (c) => ({
-            ...c,
-            loadingHistory: false,
-            historyError: "",
-          }));
-          return;
-        }
-        patch(id, (c) => ({
-          ...c,
-          loadingHistory: false,
-          historyError: msg,
-        }));
-        if (shouldRefreshEnvOnError(msg)) void refreshCliEnv(targetAgent);
+        const busy = extractErrorCode(msg).code === "SESSION_BUSY";
+        patch(id, (c) => applyHistoryError(c, msg, busy));
+        if (!busy && shouldRefreshEnvOnError(msg)) void refreshCliEnv(targetAgent);
       });
   }
   const [forking, setForking] = useState(false);
@@ -2008,16 +1983,22 @@ function App({
         turns: [],
       }),
     );
+    const existing = chats.find((c) => c.id === id);
+    const willLoad = native && (!existing || shouldLoadChatHistory(existing, native));
     setChats((prev) =>
       mergeRemoteSessions(prev, [s]).map((c) =>
         c.id === id
-          ? { ...c, unread: false, loadingHistory: native, historyError: "" }
+          ? {
+              ...c,
+              unread: false,
+              ...(willLoad ? { historyState: "loading" as const, historyError: "" } : {}),
+            }
           : c,
       ),
     );
     setActive(id);
     input.current?.focus();
-    if (native) {
+    if (willLoad) {
       loadHistory(
         id,
         s.project,
@@ -2522,7 +2503,7 @@ function App({
   const canRedirect = canSteer || capabilities?.cancel;
   const hasInput = !!(draft.trim() || attachments.length);
   const canSend = native && !installingDesktop && cliUpdate[agent]?.phase !== "running" && !loading && !attUploading && hasInput &&
-    status !== "stopping" && !current.steering;
+    status !== "stopping" && !current.steering && current.historyState !== "loading";
   const steerTurnId = turns.at(-1)?.steerTurnId;
   const steerHint = canSteer && (attachments.length ? strings.main.steerTextOnly :
     !steerTurnId ? strings.main.waitTurn : "");
@@ -2643,6 +2624,8 @@ function App({
     patch(active, (c) => ({
       ...c,
       status: "connecting",
+      historyState: "ready",
+      historyError: "",
       runningMode: mode,
       steerError: undefined,
       lastPromptAt: startedAt,
@@ -3833,7 +3816,7 @@ function App({
           }}
         >
           <div className="wrap">
-            {!turns.length && current.loadingHistory && (
+            {!turns.length && current.historyState === "loading" && (
               <div className="empty">
                 <p>{strings.main.loadingHistory}</p>
               </div>
@@ -3844,7 +3827,7 @@ function App({
               </div>
             )}
             {!turns.length &&
-              !current.loadingHistory &&
+              current.historyState !== "loading" &&
               !current.historyError && (
                 <div className="empty">
                   <img src={logo} width="44" alt="" />
@@ -4023,7 +4006,7 @@ function App({
                 ))}
                 <div className="answerBlock">
                   <Reply
-                    onFork={native && current.nativeId && !current.status && !current.loadingHistory && !forking &&
+                    onFork={native && current.nativeId && !current.status && current.historyState === "ready" && !forking &&
                       (agent === "codex" || (agent === "agy" && i === turns.length - 1))
                       ? () => forkSession(i + 1) : undefined}
                     agent={agent}

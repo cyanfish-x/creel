@@ -32,9 +32,11 @@ export function resolveChatSource(
   return c.source ?? defaultSourceForAgent(c.agent);
 }
 
+export type HistoryState = "ready" | "unloaded" | "loading";
+
 export function shouldLoadChatHistory(
   target:
-    | Pick<Chat, "nativeId" | "status" | "loaded" | "loadingHistory">
+    | Pick<Chat, "nativeId" | "status" | "historyState" | "turns">
     | undefined,
   native: boolean,
 ): boolean {
@@ -42,9 +44,61 @@ export function shouldLoadChatHistory(
     native &&
       target?.nativeId &&
       !target.status &&
-      !target.loaded &&
-      !target.loadingHistory,
+      target.historyState === "unloaded" &&
+      target.turns.length === 0,
   );
+}
+
+/**
+ * 冷读历史返回后的唯一写入入口：
+ * 若会话正在运行、已进入 ready 或已存在本地轮次，绝不覆盖 turns，仅补齐缺失元数据。
+ */
+export function applyLoadedHistory(chat: Chat, data: LoadedSession): Chat {
+  if (chat.status || chat.historyState === "ready" || chat.turns.length > 0) {
+    const nextHistoryState: HistoryState =
+      chat.historyState === "loading" ? "ready" : chat.historyState;
+    const nextModel = chat.historyModel ?? data.model;
+    const nextEffort = chat.historyEffort ?? data.effort;
+    const nextContext = chat.contextUsage ?? data.contextUsage;
+    return {
+      ...chat,
+      historyState: nextHistoryState,
+      historyError: "",
+      ...(nextContext ? { contextUsage: nextContext } : {}),
+      ...(nextModel ? { historyModel: nextModel } : {}),
+      ...(nextEffort ? { historyEffort: nextEffort } : {}),
+    };
+  }
+  const nextModel = data.model ?? chat.historyModel;
+  const nextEffort = data.effort ?? chat.historyEffort;
+  return {
+    ...chat,
+    turns: restoredTurns(data.turns),
+    ...(data.contextUsage ? { contextUsage: data.contextUsage } : {}),
+    ...(nextModel ? { historyModel: nextModel } : {}),
+    ...(nextEffort ? { historyEffort: nextEffort } : {}),
+    historyState: "ready",
+    historyError: "",
+  };
+}
+
+export function applyHistoryError(
+  chat: Chat,
+  error: string,
+  busy: boolean,
+): Chat {
+  if (chat.status || chat.historyState === "ready" || chat.turns.length > 0) {
+    return {
+      ...chat,
+      historyState: chat.historyState === "loading" ? "ready" : chat.historyState,
+      historyError: "",
+    };
+  }
+  return {
+    ...chat,
+    historyState: "unloaded",
+    historyError: busy ? "" : error,
+  };
 }
 
 export type Project = { id: number; path: string; isNoProject?: boolean };
@@ -178,8 +232,7 @@ export type Chat = {
   title?: string;
   lastPromptAt?: number;
   updatedAt?: number;
-  loaded?: boolean;
-  loadingHistory?: boolean;
+  historyState: HistoryState;
   historyError?: string;
   historyModel?: string;
   historyEffort?: string;
@@ -371,7 +424,7 @@ export function mergeRemoteSessions(
       turns: [],
       draft: "",
       status: "",
-      loaded: false,
+      historyState: "unloaded",
     });
   }
   const base = updated ?? (pruned ? working : chats);

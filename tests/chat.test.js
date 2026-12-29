@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+  applyHistoryError,
+  applyLoadedHistory,
   chatHistory,
   mergeRemoteSessions,
   newChatDraft,
@@ -26,6 +28,7 @@ function chat(id) {
     project: { id: 0, path: "demo" },
     draft: "草稿",
     status: "连接中",
+    historyState: "ready",
     turns: [
       { question: "上一轮", reply: "旧答案", notice: "" },
       { question: "本轮", reply: "", notice: "" },
@@ -608,49 +611,125 @@ test("多条消息的记忆引用在实时流中按内容去重合并，不被�
   ]);
 });
 
-test("活跃会话不触发 history 回放，避免脏状态覆盖实时流", () => {
+test("活跃或已就绪会话不触发 history 回放，避免冷读覆盖实时状态", () => {
   expect(
     shouldLoadChatHistory(
-      { nativeId: "s1", status: "", loaded: false, loadingHistory: false },
+      { nativeId: "s1", status: "", historyState: "unloaded", turns: [] },
       true,
     ),
   ).toBe(true);
   expect(
     shouldLoadChatHistory(
-      { nativeId: "s1", status: "running", loaded: false, loadingHistory: false },
+      { nativeId: "s1", status: "running", historyState: "unloaded", turns: [] },
       true,
     ),
   ).toBe(false);
   expect(
     shouldLoadChatHistory(
-      { nativeId: "s1", status: "stopping", loaded: false, loadingHistory: false },
+      { nativeId: "s1", status: "stopping", historyState: "unloaded", turns: [] },
       true,
     ),
   ).toBe(false);
   expect(
     shouldLoadChatHistory(
-      { nativeId: "s1", status: "", loaded: true, loadingHistory: false },
+      { nativeId: "s1", status: "", historyState: "ready", turns: [] },
       true,
     ),
   ).toBe(false);
   expect(
     shouldLoadChatHistory(
-      { nativeId: "s1", status: "", loaded: false, loadingHistory: true },
+      { nativeId: "s1", status: "", historyState: "loading", turns: [] },
       true,
     ),
   ).toBe(false);
   expect(
     shouldLoadChatHistory(
-      { nativeId: undefined, status: "", loaded: false, loadingHistory: false },
+      { nativeId: "s1", status: "", historyState: "unloaded", turns: [{ question: "hi", reply: "", notice: "" }] },
       true,
     ),
   ).toBe(false);
   expect(
     shouldLoadChatHistory(
-      { nativeId: "s1", status: "", loaded: false, loadingHistory: false },
+      { nativeId: undefined, status: "", historyState: "unloaded", turns: [] },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    shouldLoadChatHistory(
+      { nativeId: "s1", status: "", historyState: "unloaded", turns: [] },
       false,
     ),
   ).toBe(false);
+});
+
+test("applyLoadedHistory 仅在空且待水合时写入回放，不覆盖已有实时轮次", () => {
+  const remote = {
+    ...chat("r"),
+    nativeId: "n1",
+    status: "",
+    historyState: "loading",
+    turns: [],
+  };
+  const loaded = applyLoadedHistory(remote, {
+    turns: [{ question: "q1", reply: "a1", notice: "" }],
+    model: "m1",
+    effort: "high",
+  });
+  expect(loaded.historyState).toBe("ready");
+  expect(loaded.turns).toHaveLength(1);
+  expect(loaded.turns[0].reply).toBe("a1");
+  expect(loaded.historyModel).toBe("m1");
+  expect(loaded.historyEffort).toBe("high");
+  expect(loaded.historyError).toBe("");
+
+  // 本地已有轮次（即使 historyState 仍是 loading）不得被回放覆盖，仅补齐缺失元数据。
+  const liveTurn = {
+    question: "帮我创建文章",
+    reply: "",
+    notice: "",
+    outcome: "stopped",
+  };
+  const withLive = {
+    ...chat("l"),
+    nativeId: "n2",
+    status: "",
+    historyState: "loading",
+    turns: [liveTurn],
+  };
+  const guarded = applyLoadedHistory(withLive, {
+    turns: [{ question: "帮我创建文章", reply: "", notice: "", noticeCode: "missing_reply" }],
+    model: "m2",
+  });
+  expect(guarded.turns).toBe(withLive.turns);
+  expect(guarded.turns[0].outcome).toBe("stopped");
+  expect(guarded.turns[0].noticeCode).toBeUndefined();
+  expect(guarded.historyState).toBe("ready");
+  expect(guarded.historyModel).toBe("m2");
+
+  // 运行中收到过期回放也不得覆盖，仅结束 loading。
+  const runningChat = {
+    ...chat("run"),
+    nativeId: "n3",
+    status: "generating",
+    historyState: "loading",
+    turns: [],
+  };
+  const keptRunning = applyLoadedHistory(runningChat, {
+    turns: [{ question: "stale", reply: "stale", notice: "" }],
+  });
+  expect(keptRunning.turns).toBe(runningChat.turns);
+  expect(keptRunning.historyState).toBe("ready");
+
+  // 冷读失败：无本地轮次时回到 unloaded 并记录错误；有本地轮次时保持 ready 且不报错。
+  const failedEmpty = applyHistoryError(remote, "boom", false);
+  expect(failedEmpty.historyState).toBe("unloaded");
+  expect(failedEmpty.historyError).toBe("boom");
+  const busyEmpty = applyHistoryError(remote, "busy", true);
+  expect(busyEmpty.historyState).toBe("unloaded");
+  expect(busyEmpty.historyError).toBe("");
+  const failedWithLive = applyHistoryError(withLive, "boom", false);
+  expect(failedWithLive.historyState).toBe("ready");
+  expect(failedWithLive.historyError).toBe("");
 });
 
 test("task notifications prefer final status and skip cancelled or resolved requests", () => {

@@ -2461,3 +2461,62 @@ async fn codex_permission_mismatch_blocks_turn_before_dispatch() {
         }
     }
 }
+
+#[test]
+fn acp_ask_question_formats_questions_and_preserves_output() {
+    let input_only = json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "ask-1",
+        "name": "ask_question",
+        "kind": "other",
+        "status": "failed",
+        "title": "Run ask_question",
+        "rawInput": {
+            "questions": [
+                {
+                    "question": "目标目录？",
+                    "options": ["posts/2026/", "drafts/"]
+                },
+                {
+                    "question": "文章标题？",
+                    "options": ["导论"]
+                }
+            ]
+        }
+    });
+    let mut replay = history::AgyReplay::new();
+    replay.push(&json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "创建文章"}
+    }));
+    replay.push(&input_only);
+    let loaded = replay.finish(&json!({}));
+    let block = &loaded["turns"][0]["blocks"][0];
+    assert_eq!(
+        block["detail"].as_str().unwrap(),
+        "1. 目标目录？\n  - posts/2026/\n  - drafts/\n\n2. 文章标题？\n  - 导论"
+    );
+
+    let with_output = json!({
+        "method": "session/update",
+        "params": {
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "ask-2",
+                "name": "ask_question",
+                "kind": "other",
+                "status": "completed",
+                "title": "Run ask_question",
+                "rawInput": {
+                    "questions": [{ "question": "继续吗？", "options": ["是", "否"] }]
+                },
+                "rawOutput": "是"
+            }
+        }
+    });
+    let ev = activity(&with_output).unwrap();
+    assert_eq!(
+        ev["activity"]["detail"].as_str().unwrap(),
+        "1. 继续吗？\n  - 是\n  - 否\n\n\"是\""
+    );
+}
