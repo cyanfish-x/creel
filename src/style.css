@@ -1868,13 +1868,32 @@ details[open] > summary svg:last-child {
   display: flex;
   align-items: center;
   gap: 9px;
+  width: 100%;
   padding: 6px 6px 6px 21px;
   color: var(--muted);
   font-size: var(--fs-13);
   background: transparent;
 }
-.historyToggle span {
+.historyToggleChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
+  height: 16px;
+  flex: none;
+}
+.historyToggleChevron svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(0deg);
+}
+.historyToggle[aria-expanded="true"] .historyToggleChevron svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .historyToggleChevron svg {
+    transition: transform var(--transition-duration) var(--transition-ease);
+  }
 }
 .historyToggle:hover {
   color: inherit;

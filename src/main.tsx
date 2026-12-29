@@ -2205,7 +2205,9 @@ function App({
               }
             }}
           >
-            <span aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+            <span className="historyToggleChevron" aria-hidden="true">
+              <Icon name="down" />
+            </span>
             {expanded ? strings.main.lessHistory : strings.main.moreHistory(hidden)}
           </button>
         )}

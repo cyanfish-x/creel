@@ -113,7 +113,7 @@ if(folded.has(p))return
 const preview=rows.filter((s,i)=>i<5||s===current||s.timer)
 const hidden=rows.length-preview.length,more=hidden>1&&!$('search').value,expanded=expandedHistory.has(p)
 for(let s of more&&!expanded?preview:rows)html+='<button data-s="'+sessions.indexOf(s)+'" class="thread '+(s===current?'active':'')+'">'+icon(s.a)+'<span>'+esc(s.t)+'</span><time class="push">'+(s.timer?'•••':s.when)+'</time></button>'
-if(more)html+='<button class="thread" style="opacity:.75" data-history="'+p+'" aria-expanded="'+expanded+'">'+(expanded?'⌃ 收起':'⌄ 显示更多 ('+hidden+')')+'</button>'
+if(more)html+='<button class="thread" style="opacity:.75" data-history="'+p+'" aria-expanded="'+expanded+'"><span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none'+(expanded?';transform:rotate(180deg)':'')+'">'+icon('down')+'</span>'+(expanded?'收起':'显示更多 ('+hidden+')')+'</button>'
 })
 $('nav').innerHTML=html.includes('button')?html:'<p class="label">未找到对话</p>'
 }
