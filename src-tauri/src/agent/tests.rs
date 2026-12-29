@@ -2520,3 +2520,261 @@ fn acp_ask_question_formats_questions_and_preserves_output() {
         "1. 继续吗？\n  - 是\n  - 否\n\n\"是\""
     );
 }
+
+#[tokio::test]
+async fn agy_missing_model_config_returns_coded_error_and_leaves_native_unbound() {
+    let frames = [
+        json!({"id":1,"result":{}}),
+        json!({"id":2,"result":{"sessionId":"empty-sess"}}),
+        json!({"id":5,"error":{"code":-32602,"message":"Unknown model ID: gemini-helium"}}),
+    ];
+    let input = frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    let mut native = None;
+    let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
+    let err = exchange(
+        "agy",
+        Path::new("demo"),
+        &mut native,
+        ("hello", &json!({"model":"gemini-helium","effort":"high"})),
+        rx,
+        arx,
+        |_| Ok(()),
+        (&mut output, input.as_bytes()),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.starts_with("[CREEL_ERR:CLI_MODEL_CONFIG_UNAVAILABLE:agy]"),
+        "unexpected err: {err}"
+    );
+    assert_eq!(native, None, "must not bind orphan session when config fails");
+}
+
+#[tokio::test]
+async fn agy_present_model_config_preserves_rpc_error_and_leaves_native_unbound() {
+    let frames = [
+        json!({"id":1,"result":{}}),
+        json!({
+            "id":2,
+            "result":{
+                "sessionId":"demo",
+                "configOptions":[
+                    {"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon"}]}
+                ]
+            }
+        }),
+        json!({"id":5,"error":{"code":-32602,"message":"Unknown model ID: retired-model"}}),
+    ];
+    let input = frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    let mut native = None;
+    let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
+    let err = exchange(
+        "agy",
+        Path::new("demo"),
+        &mut native,
+        ("hello", &json!({"model":"retired-model"})),
+        rx,
+        arx,
+        |_| Ok(()),
+        (&mut output, input.as_bytes()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err, "Unknown model ID: retired-model");
+    assert_eq!(native, None);
+}
+
+#[tokio::test]
+async fn agy_reused_stream_skips_initialize_and_ignores_stale_frames() {
+    let frames = [
+        // 延迟到达的旧会话通知与旧响应应被安全忽略。
+        json!({"method":"session/update","params":{"sessionId":"old-sid","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"stale"}}}}),
+        json!({"id":9,"result":{}}),
+        json!({
+            "id":10,
+            "result":{
+                "sessionId":"fresh-sid",
+                "configOptions":[
+                    {"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon"},{"value":"gemini-helium"}]},
+                    {"id":"thought_level","currentValue":"high","options":[{"value":"low"},{"value":"high"}]}
+                ]
+            }
+        }),
+        json!({"id":11,"result":{"configOptions":[{"id":"model","currentValue":"gemini-helium"}]}}),
+        json!({"id":12,"result":{"configOptions":[{"id":"thought_level","currentValue":"low"}]}}),
+        json!({"method":"session/update","params":{"sessionId":"old-sid","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"should-ignore"}}}}),
+        json!({"method":"session/update","params":{"sessionId":"fresh-sid","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"real-reply"}}}}),
+        json!({"id":13,"result":{"stopReason":"end_turn"}}),
+    ];
+    let input = frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    let mut native = None;
+    let events = std::sync::Mutex::new(Vec::<Value>::new());
+    let (res, sent, next_seq) = acp_runtime::exchange_reused_for_test(
+        "agy",
+        Path::new("demo"),
+        &mut native,
+        ("hi", &json!({"model":"gemini-helium","effort":"low"})),
+        10,
+        |ev| {
+            events.lock().unwrap().push(ev);
+            Ok(())
+        },
+        (&mut output, input.as_bytes()),
+    )
+    .await;
+    assert_eq!(res.unwrap(), RunOutcome::Completed);
+    assert!(sent);
+    assert_eq!(next_seq, 14);
+    assert_eq!(native.as_deref(), Some("fresh-sid"));
+    let calls: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[0]["id"], 10);
+    assert_eq!(calls[0]["method"], "session/new");
+    assert_eq!(calls[1]["id"], 11);
+    assert_eq!(calls[1]["method"], "session/set_config_option");
+    assert_eq!(calls[2]["id"], 12);
+    assert_eq!(calls[2]["method"], "session/set_config_option");
+    assert_eq!(calls[3]["id"], 13);
+    assert_eq!(calls[3]["method"], "session/prompt");
+    let deltas: Vec<String> = events
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e["delta"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(deltas, vec!["real-reply"]);
+}
+
+#[tokio::test]
+async fn acp_catalog_filters_stale_session_commands_and_requires_models_when_configured() {
+    // 1. require_models = true 且 session/new 缺少 configOptions 时应返回编码错误，不静默返回空模型列表。
+    let empty_frames = [
+        json!({"id":1,"result":{}}),
+        json!({"id":2,"result":{"sessionId":"s-empty"}}),
+    ];
+    let empty_in = empty_frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out = Vec::new();
+    let err = models::query_acp_catalog(
+        Path::new("demo"),
+        None,
+        models::AcpCatalogOptions {
+            enrich_agy_skills: false,
+            builtin_agy_modes: true,
+            require_models: true,
+        },
+        (&mut out, empty_in.as_bytes()),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.starts_with("[CREEL_ERR:CLI_MODEL_CONFIG_UNAVAILABLE:agy]"),
+        "unexpected err: {err}"
+    );
+
+    // 2. 来自旧会话的 available_commands_update 不应混入当前会话的命令列表。
+    let cmd_frames = [
+        json!({"id":1,"result":{}}),
+        json!({"method":"session/update","params":{"sessionId":"old-sid","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"stale-cmd","description":"from old"}]}}}),
+        json!({
+            "id":2,
+            "result":{
+                "sessionId":"cur-sid",
+                "configOptions":[
+                    {"id":"model","currentValue":"m1","options":[{"value":"m1","name":"M1"}]},
+                    {"id":"thought_level","currentValue":"low","options":[{"value":"low"}]}
+                ]
+            }
+        }),
+        json!({"method":"session/update","params":{"sessionId":"cur-sid","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"fresh-cmd","description":"from cur"}]}}}),
+    ];
+    let cmd_in = cmd_frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out2 = Vec::new();
+    let catalog = models::query_acp_catalog(
+        Path::new("demo"),
+        None,
+        models::AcpCatalogOptions {
+            enrich_agy_skills: false,
+            builtin_agy_modes: true,
+            require_models: true,
+        },
+        (&mut out2, cmd_in.as_bytes()),
+    )
+    .await
+    .unwrap();
+    let names: Vec<&str> = catalog["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    assert_eq!(names, vec!["fresh-cmd"]);
+}
+
+#[tokio::test]
+async fn codex_ignores_empty_model_and_effort_strings() {
+    let frames = [
+        json!({"id":1,"result":{}}),
+        json!({"id":2,"result":{"thread":{"id":"t1"},"sandbox":{"type":"readOnly"},"approvalPolicy":"on-request","approvalsReviewer":"user"}}),
+        json!({"id":3,"result":{"turn":{"id":"turn-1"}}}),
+        json!({"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}}),
+    ];
+    let input = frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    let mut native = None;
+    let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
+    let outcome = exchange(
+        "codex",
+        Path::new("demo"),
+        &mut native,
+        ("hello", &json!({"model":"","effort":"","mode":"read-only"})),
+        rx,
+        arx,
+        |_| Ok(()),
+        (&mut output, input.as_bytes()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, RunOutcome::Completed);
+    let calls: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let turn_start = calls.iter().find(|c| c["method"] == "turn/start").unwrap();
+    assert!(turn_start["params"].get("model").is_none());
+    assert!(turn_start["params"].get("effort").is_none());
+}

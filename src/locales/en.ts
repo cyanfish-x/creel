@@ -1342,6 +1342,8 @@ export const en = {
       "Connection timed out. Check your CLI sign-in status.",
     CLI_DISCONNECTED: (arg?: string) =>
       `${agentLabel(arg)} disconnected. Check your CLI version and sign-in status.`,
+    CLI_MODEL_CONFIG_UNAVAILABLE: (arg?: string) =>
+      `${agentLabel(arg)} failed to load model configuration. Check your network or proxy settings and retry.`,
     PERMISSION_MISMATCH: () => "Could not confirm the selected Codex permissions. This turn was not sent. Check the CLI version and permission settings.",
     SESSION_IN_USE: () =>
       "This session is active in another window or process (read-only here). Start a new chat to continue.",

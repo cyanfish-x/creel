@@ -334,6 +334,7 @@ pub async fn run(
     adapter.run_session(req).await
 }
 
+pub(crate) mod acp_pool;
 pub(crate) mod acp_runtime;
 mod activity;
 pub(crate) mod approval;

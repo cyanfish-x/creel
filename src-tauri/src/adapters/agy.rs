@@ -190,18 +190,12 @@ impl AgentAdapter for AgyAdapter {
     ) -> BoxFuture<'a, Result<RunOutcome, String>> {
         Box::pin(async move {
             let skip = approval::agy_skip_permissions(req.prompt.1["mode"].as_str());
-            let mut child = acp_runtime::spawn_cli(
-                "agy",
+            acp_runtime::run_agy_pooled(
                 req.cwd,
                 req.app_data_dir,
                 skip,
                 req.manual_path,
-            )?;
-            acp_runtime::run(
-                "agy",
-                req.cwd,
                 req.native,
-                &mut child,
                 req.prompt,
                 req.images,
                 req.stop,
@@ -219,19 +213,7 @@ impl AgentAdapter for AgyAdapter {
         model: Option<String>,
         manual_path: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Value, String>> {
-        Box::pin(async move {
-            let child = acp_runtime::spawn_cli("agy", cwd, None, false, manual_path)?;
-            models::catalog_acp(
-                child,
-                cwd,
-                model,
-                models::AcpCatalogOptions {
-                    enrich_agy_skills: true,
-                    builtin_agy_modes: true,
-                },
-            )
-            .await
-        })
+        Box::pin(async move { models::catalog_agy(cwd, model, manual_path).await })
     }
 
     fn is_catalog_stale(&self, catalog: &Value) -> bool {

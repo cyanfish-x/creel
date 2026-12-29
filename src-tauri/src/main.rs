@@ -240,6 +240,9 @@ pub(crate) fn clear_agent_caches(
     model_cache.clear_agent(agent);
     history_cache.clear_agent(agent);
     usage_cache.clear_agent(agent);
+    if agent == "agy" {
+        agent::acp_pool::clear_all();
+    }
     state
         .lock()
         .unwrap()
@@ -1548,6 +1551,7 @@ fn main() {
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(layout) = app_handle.try_state::<window_layout::Layout>() { layout.save(); }
+                agent::acp_pool::clear_all();
                 app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
                 app_handle.state::<terminal::TerminalManager>().close_all();
             }

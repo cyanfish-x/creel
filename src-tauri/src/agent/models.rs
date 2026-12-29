@@ -1,4 +1,4 @@
-use super::{acp_runtime, approval, codex_runtime, skills, write, Result};
+use super::{acp_pool, acp_runtime, approval, codex_runtime, skills, write, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -25,19 +25,40 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-async fn request_with_notify(
+#[derive(Debug)]
+pub(super) enum ApplyError {
+    Rpc(String),
+    Other(String),
+}
+
+impl ApplyError {
+    pub(super) fn into_message(self) -> String {
+        match self {
+            Self::Rpc(msg) | Self::Other(msg) => msg,
+        }
+    }
+}
+
+async fn request_with_notify_typed(
     input: &mut (impl AsyncWrite + Unpin),
     lines: &mut Lines<impl AsyncBufRead + Unpin>,
     req: Value,
     on_notify: &mut impl FnMut(&Value),
-) -> Result<Value> {
+) -> std::result::Result<Value, ApplyError> {
     let id = req["id"].clone();
-    write(input, req).await?;
-    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-        let msg: Value = serde_json::from_str(&line).map_err(|_| "无效的模型配置响应")?;
+    write(input, req).await.map_err(ApplyError::Other)?;
+    while let Some(line) = lines
+        .next_line()
+        .await
+        .map_err(|e| ApplyError::Other(e.to_string()))?
+    {
+        let msg: Value = serde_json::from_str(&line)
+            .map_err(|_| ApplyError::Other("无效的模型配置响应".into()))?;
         if msg.get("method").is_some() {
             if msg.get("id").is_some() {
-                write(input, approval::deny(&msg)).await?;
+                write(input, approval::deny(&msg))
+                    .await
+                    .map_err(ApplyError::Other)?;
             } else {
                 on_notify(&msg);
             }
@@ -47,13 +68,26 @@ async fn request_with_notify(
             if let Some(result) = msg.get("result") {
                 return Ok(result.clone());
             }
-            return Err(msg["error"]["message"]
-                .as_str()
-                .unwrap_or("读取模型配置失败")
-                .into());
+            return Err(ApplyError::Rpc(
+                msg["error"]["message"]
+                    .as_str()
+                    .unwrap_or("读取模型配置失败")
+                    .into(),
+            ));
         }
     }
-    Err("读取模型时 CLI 已断开".into())
+    Err(ApplyError::Other("读取模型时 CLI 已断开".into()))
+}
+
+async fn request_with_notify(
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    req: Value,
+    on_notify: &mut impl FnMut(&Value),
+) -> Result<Value> {
+    request_with_notify_typed(input, lines, req, on_notify)
+        .await
+        .map_err(ApplyError::into_message)
 }
 
 async fn request(
@@ -65,8 +99,22 @@ async fn request(
 }
 
 pub(super) fn extract_agy_commands(msg: &Value) -> Option<Vec<Value>> {
+    extract_agy_commands_for_session(msg, None)
+}
+
+pub(super) fn extract_agy_commands_for_session(
+    msg: &Value,
+    expected_session_id: Option<&str>,
+) -> Option<Vec<Value>> {
     if msg["method"].as_str() != Some("session/update") {
         return None;
+    }
+    if let Some(expected) = expected_session_id {
+        if let Some(got) = msg["params"]["sessionId"].as_str() {
+            if got != expected {
+                return None;
+            }
+        }
     }
     let update = &msg["params"]["update"];
     if update["sessionUpdate"].as_str() != Some("available_commands_update") {
@@ -166,30 +214,34 @@ async fn set_with_id(
     set_with_id_notify(input, lines, id, session, key, value, &mut |_| {}).await
 }
 
-async fn set(
-    input: &mut (impl AsyncWrite + Unpin),
-    lines: &mut Lines<impl AsyncBufRead + Unpin>,
-    session: &str,
-    key: &str,
-    value: &str,
-) -> Result<Value> {
-    let id = match key {
-        "model" => 5,
-        "thought_level" => 6,
-        _ => 7,
-    };
-    set_with_id(input, lines, id, session, key, value).await
+pub(super) fn has_model_config(result: &Value) -> bool {
+    option(result, "model")["options"]
+        .as_array()
+        .is_some_and(|opts| !opts.is_empty())
 }
 
-pub(super) async fn apply(
+pub(super) async fn apply_with_ids(
     input: &mut (impl AsyncWrite + Unpin),
     lines: &mut Lines<impl AsyncBufRead + Unpin>,
     session: &str,
     choice: &Value,
-) -> Result<()> {
+    next_id: &mut impl FnMut(&str) -> u64,
+) -> std::result::Result<(), ApplyError> {
     for (key, field) in [("model", "model"), ("thought_level", "effort")] {
-        if let Some(value) = choice[field].as_str() {
-            set(input, lines, session, key, value).await?;
+        if let Some(value) = choice[field].as_str().filter(|s| !s.is_empty()) {
+            let id = next_id(key);
+            let result = request_with_notify_typed(
+                input,
+                lines,
+                json!({"id":id,"method":"session/set_config_option","params":{"sessionId":session,"configId":key,"value":value}}),
+                &mut |_| {},
+            )
+            .await?;
+            if option(&result, key)["currentValue"] != value {
+                return Err(ApplyError::Other(format!(
+                    "CLI did not confirm {key} = {value}"
+                )));
+            }
         }
     }
     Ok(())
@@ -272,6 +324,7 @@ pub(super) fn is_valid_catalog(catalog: &Value) -> bool {
 pub(crate) struct AcpCatalogOptions {
     pub enrich_agy_skills: bool,
     pub builtin_agy_modes: bool,
+    pub require_models: bool,
 }
 
 pub(crate) fn is_acp_fully_probed(catalog: &Value) -> bool {
@@ -301,6 +354,7 @@ pub(super) async fn query_catalog(
             AcpCatalogOptions {
                 enrich_agy_skills: name == "agy",
                 builtin_agy_modes: name == "agy",
+                require_models: false,
             },
             pipes,
         )
@@ -315,30 +369,82 @@ pub(super) async fn query_acp_catalog(
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<Value> {
     let mut lines = BufReader::new(output).lines();
-    request(&mut input, &mut lines, acp_runtime::initialize()).await?;
-    // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
-    // 单次会话内顺带探测全部模型档位，让后续切换模型零进程启动。
-    let mut commands: Option<Vec<Value>> = None;
-    let mut capture_notify = |msg: &Value| {
-        if let Some(list) = extract_agy_commands(msg) {
-            commands = Some(list);
-        }
+    let mut seq = 1u64;
+    let mut alloc_id = || {
+        let id = seq;
+        seq = if seq == 2 { 10 } else { seq + 1 };
+        id
     };
-    let result = request_with_notify(
+    let (catalog, _) = query_acp_catalog_stream(
+        cwd,
+        requested_model,
+        opts,
+        false,
         &mut input,
         &mut lines,
-        acp_runtime::session(cwd, &None),
-        &mut capture_notify,
+        &mut alloc_id,
+    )
+    .await?;
+    Ok(catalog)
+}
+
+async fn query_acp_catalog_stream(
+    cwd: &Path,
+    requested_model: Option<String>,
+    opts: AcpCatalogOptions,
+    already_initialized: bool,
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    next_id: &mut impl FnMut() -> u64,
+) -> Result<(Value, Option<String>)> {
+    if !already_initialized {
+        let init_id = next_id();
+        let mut init_req = acp_runtime::initialize();
+        init_req["id"] = json!(init_id);
+        request(input, lines, init_req).await?;
+    }
+    // 配置预览不修改正在生成的会话。实际发送时在 new/load 后按顺序应用。
+    // 单次会话内顺带探测全部模型档位，让后续切换模型零进程启动。
+    let mut buffered_commands: Vec<(Option<String>, Vec<Value>)> = Vec::new();
+    let mut capture_initial = |msg: &Value| {
+        if let Some(list) = extract_agy_commands(msg) {
+            let sid = msg["params"]["sessionId"].as_str().map(str::to_owned);
+            buffered_commands.push((sid, list));
+        }
+    };
+    let session_req_id = next_id();
+    let result = request_with_notify(
+        input,
+        lines,
+        acp_runtime::session_with_id(session_req_id, cwd, &None),
+        &mut capture_initial,
     )
     .await?;
     let session_id = result["sessionId"].as_str().map(str::to_owned);
+    let mut commands: Option<Vec<Value>> = buffered_commands
+        .into_iter()
+        .rev()
+        .find(|(sid, _)| match (sid.as_deref(), session_id.as_deref()) {
+            (Some(got), Some(expected)) => got == expected,
+            (None, _) => true,
+            _ => false,
+        })
+        .map(|(_, list)| list);
     let m = option(&result, "model");
     let initial_model = m["currentValue"].as_str().map(str::to_owned);
     let (initial_levels, initial_effort) = level_options(&result);
     let raw_options = m["options"].as_array().cloned().unwrap_or_default();
+    if opts.require_models && raw_options.is_empty() {
+        return Err(acp_runtime::model_config_unavailable("agy"));
+    }
 
     let mut models = Vec::with_capacity(raw_options.len());
-    let mut next_id = 10u64;
+    let expected_sid = session_id.clone();
+    let mut capture_notify = |msg: &Value| {
+        if let Some(list) = extract_agy_commands_for_session(msg, expected_sid.as_deref()) {
+            commands = Some(list);
+        }
+    };
     for opt in &raw_options {
         let opt_id = opt["value"].as_str();
         if opt_id.is_some() && opt_id == initial_model.as_deref() {
@@ -346,11 +452,10 @@ pub(super) async fn query_acp_catalog(
             continue;
         }
         if let (Some(sid), Some(target_id)) = (session_id.as_deref(), opt_id) {
-            let req_id = next_id;
-            next_id += 1;
+            let req_id = next_id();
             if let Ok(sw) = set_with_id_notify(
-                &mut input,
-                &mut lines,
+                input,
+                lines,
                 req_id,
                 sid,
                 "model",
@@ -374,10 +479,12 @@ pub(super) async fn query_acp_catalog(
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Ok(msg) = serde_json::from_str::<Value>(&line) {
                     if msg.get("method").is_some() && msg.get("id").is_some() {
-                        let _ = write(&mut input, approval::deny(&msg)).await;
+                        let _ = write(input, approval::deny(&msg)).await;
                         continue;
                     }
-                    if let Some(list) = extract_agy_commands(&msg) {
+                    if let Some(list) =
+                        extract_agy_commands_for_session(&msg, session_id.as_deref())
+                    {
                         commands = Some(list);
                         break;
                     }
@@ -398,7 +505,8 @@ pub(super) async fn query_acp_catalog(
                 out_levels = Value::Array(levels.clone());
                 out_effort = found.get("effort").cloned().unwrap_or(Value::Null);
             } else if let Some(sid) = session_id.as_deref() {
-                let sw = set(&mut input, &mut lines, sid, "model", target).await?;
+                let req_id = next_id();
+                let sw = set_with_id(input, lines, req_id, sid, "model", target).await?;
                 let (levels, effort) = level_options(&sw);
                 out_model = json!(target);
                 out_levels = Value::Array(levels.clone());
@@ -408,7 +516,8 @@ pub(super) async fn query_acp_catalog(
                 }
             }
         } else if let Some(sid) = session_id.as_deref() {
-            let sw = set(&mut input, &mut lines, sid, "model", target).await?;
+            let req_id = next_id();
+            let sw = set_with_id(input, lines, req_id, sid, "model", target).await?;
             let (levels, effort) = level_options(&sw);
             out_model = json!(target);
             out_levels = Value::Array(levels);
@@ -438,15 +547,18 @@ pub(super) async fn query_acp_catalog(
         json!([{"value": "ask"}])
     };
 
-    Ok(json!({
-        "models": models,
-        "model": out_model,
-        "levels": out_levels,
-        "effort": out_effort,
-        "modes": modes,
-        "mode": "ask",
-        "commands": enriched_commands
-    }))
+    Ok((
+        json!({
+            "models": models,
+            "model": out_model,
+            "levels": out_levels,
+            "effort": out_effort,
+            "modes": modes,
+            "mode": "ask",
+            "commands": enriched_commands
+        }),
+        session_id,
+    ))
 }
 
 pub(super) async fn query_codex_catalog(
@@ -505,6 +617,79 @@ pub(super) async fn query_codex_catalog(
         "mode": "read-only",
         "commands": commands
     }))
+}
+
+pub(crate) async fn catalog_agy(
+    cwd: &Path,
+    model: Option<String>,
+    manual_path: Option<&str>,
+) -> Result<Value> {
+    let opts = AcpCatalogOptions {
+        enrich_agy_skills: true,
+        builtin_agy_modes: true,
+        require_models: true,
+    };
+    let key = acp_pool::AgyPoolKey::for_agy(None, false, manual_path);
+    for attempt in 0..2 {
+        let (mut worker, from_pool) = if attempt == 0 {
+            acp_pool::acquire_agy(cwd, None, false, manual_path).await?
+        } else {
+            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+        };
+        let mut req_id = worker.next_id();
+        let mut alloc_id = || {
+            let id = req_id;
+            req_id += 1;
+            id
+        };
+        let outcome = timeout(
+            Duration::from_secs(25),
+            query_acp_catalog_stream(
+                cwd,
+                model.clone(),
+                opts,
+                true,
+                &mut worker.input,
+                &mut worker.lines,
+                &mut alloc_id,
+            ),
+        )
+        .await
+        .map_err(|_| "Timed out loading models".to_owned());
+
+        worker.advance_id_to(req_id);
+
+        match outcome {
+            Ok(Ok((catalog, sid))) => {
+                let healthy = match sid.as_deref() {
+                    Some(id) => worker.close_session(id).await,
+                    None => true,
+                };
+                if healthy {
+                    acp_pool::release_agy(worker);
+                }
+                return Ok(catalog);
+            }
+            Ok(Err(err)) => {
+                let retryable = attempt == 0
+                    && (from_pool
+                        || err.starts_with(acp_runtime::MODEL_CONFIG_UNAVAILABLE_PREFIX));
+                drop(worker);
+                if retryable {
+                    continue;
+                }
+                return Err(err);
+            }
+            Err(err) => {
+                drop(worker);
+                if attempt == 0 && from_pool {
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+    }
+    Err(acp_runtime::model_config_unavailable("agy"))
 }
 
 pub(crate) async fn catalog_acp(

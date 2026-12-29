@@ -1186,6 +1186,8 @@ export const zhCN: Strings = {
     CLI_TIMEOUT: () => "连接超时，请检查 CLI 登录状态",
     CLI_DISCONNECTED: (arg?: string) =>
       `${agentLabel(arg)} 已断开，请检查 CLI 版本和登录状态`,
+    CLI_MODEL_CONFIG_UNAVAILABLE: (arg?: string) =>
+      `${agentLabel(arg)} 未能获取模型配置，请检查网络或代理设置后重试`,
     PERMISSION_MISMATCH: () => "无法确认 Codex 已应用所选权限，本轮未发送。请检查 CLI 版本和权限配置。",
     SESSION_IN_USE: () =>
       "该会话正在其他窗口或进程中占用，当前仅支持只读查看，可新建对话继续",

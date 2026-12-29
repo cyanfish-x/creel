@@ -137,6 +137,14 @@ Windows 桌面端 2.43.1 的安装目录未发现 agy.exe，language_server.exe 
 - 2026-12-27 复核本机 heartbeat 指令，NOTIFY 允许前置正文，DONT_NOTIFY 的状态说明只在展开后展示。缺少有效决策或消息的协议片段保留为可见文本。
 - ACP 回放以最后记录的步骤与子代理状态为准。结束回放本身不提供成功证据，末尾缺少助手正文时提示未记录最终回复。若将来协议提供终态或消息阶段，优先按协议判定。
 
+## Antigravity ACP 单进程复用与冷启动配置缺失实测（2026-12-29）
+
+Windows x64，Antigravity CLI 1.6.5，只读协议探针（未发送 `session/prompt`）。
+
+- **冷启动 `loadCodeAssist: EOF` 负缓存与误报**：进程启动期请求 `daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` 若遇代理/网络 `EOF`（本机代理在 5.00 s 处偶发断链），`agy` 会负缓存该失败并在 `session/new` 中仍返回 `sessionId`（约 10~14 s），但响应省略 `models` 与 `configOptions`；随后调用 `session/set_config_option(model)` 立即被负缓存拒绝并误报 `-32602: Unknown model ID: <id>`。同一进程一旦冷启动成功，后续连续请求稳定复用内存模型表与连接。
+- **单进程顺序复用边界**：进程 `current_dir` 固定为临时目录，`initialize` 一次后顺序执行 `session/list`（首次启动后端约 3.7 s）→ `session/new(cwd=A)`（39 ms，完整 8 项模型）→ `session/set_config_option`（9 ms）→ `session/close`（1 ms）→ `session/new(cwd=B)`（56 ms，默认模型未受前会话污染）→ `session/load`（21 ms）。注意 `session/close` 返回后约 25~30 ms 仍可能到达迟到的 `available_commands_update` 通知，因此复用池采用单调递增 JSON-RPC `id` 且所有通知按 `params.sessionId` 过滤。
+- **已接入与仍未覆盖**：内置 `agy` 的对话、模型目录、历史列表/加载/搜索缓存与分叉已接入空闲进程池（[acp_pool.rs](../src-tauri/src/agent/acp_pool.rs)）及发送前冷启动自愈重试；同进程并发多路复用（多个活跃轮次共享一条管道）未启用，多并发轮次由池按需另起独立进程隔离。自定义外部 ACP 暂不自动入池，以免不兼容 `session/close` 或依赖进程 `cwd` 的第三方实现。
+
 ## 对话分叉（2026-12-27）
 
 - Codex 0.180.0 的 `thread/fork.lastTurnId` 包含目标轮。用与历史展示相同的解析逻辑过滤空轮，再定位原生 ID，轮数不一致时拒绝。隔离 WebView2 中用两轮测试记录点击第一轮分叉，重新加载仅保留第一轮。

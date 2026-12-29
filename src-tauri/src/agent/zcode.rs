@@ -334,6 +334,7 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
         if !req.images.is_empty() {
             let selected = req.prompt.1["model"]
                 .as_str()
+                .filter(|k| !k.is_empty())
                 .map(str::to_owned)
                 .or_else(|| model_key(&s["settings"]["model"]["current"]));
             let available = &s["settings"]["model"]["available"];

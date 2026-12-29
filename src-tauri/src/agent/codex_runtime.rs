@@ -402,7 +402,6 @@ pub(super) async fn exchange_with_images(
                             .as_str()
                             .ok_or("Missing native session ID")?;
                         let permissions = confirmed_policy(result, choice["mode"].as_str())?;
-                        *native = Some(id.to_owned());
                         let part = build_user_input_with_images(text, choice, images);
                         let mut req = json!({
                             "id":3,
@@ -412,11 +411,12 @@ pub(super) async fn exchange_with_images(
                         req["params"]["threadId"] = json!(id);
                         req["params"]["input"] = part;
                         for field in ["model", "effort"] {
-                            if let Some(value) = choice[field].as_str() {
+                            if let Some(value) = choice[field].as_str().filter(|s| !s.is_empty()) {
                                 req["params"][field] = json!(value);
                             }
                         }
                         write(&mut input, req).await?;
+                        *native = Some(id.to_owned());
                         sent = true;
                         if let Some(cb) = on_sent.take() {
                             cb(id);

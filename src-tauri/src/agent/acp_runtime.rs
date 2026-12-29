@@ -1,4 +1,5 @@
 use super::{
+    acp_pool,
     activity::parse_activity as activity,
     approval::{self, deny},
     encode_images_base64, is_windows_script_ext, models, resolve_custom_command, spawn_with_proxy,
@@ -14,10 +15,19 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader, Lines},
     sync::{mpsc, oneshot},
     time::timeout,
 };
+
+pub(crate) const MODEL_CONFIG_UNAVAILABLE_PREFIX: &str =
+    "[CREEL_ERR:CLI_MODEL_CONFIG_UNAVAILABLE:";
+
+pub(crate) fn model_config_unavailable(name: &str) -> String {
+    format!(
+        "{MODEL_CONFIG_UNAVAILABLE_PREFIX}{name}] {name} failed to load model configuration. Check your network or proxy settings and retry."
+    )
+}
 
 pub fn resolve_cli_manual_selection(selected: &Path) -> Result<PathBuf> {
     if !selected.is_file() {
@@ -147,7 +157,7 @@ pub(crate) fn spawn_custom(
     spawn_with_proxy(&exe, &args, cwd, &env)
 }
 
-pub(super) fn session(cwd: &Path, old: &Option<String>) -> Value {
+pub(super) fn session_with_id(id: u64, cwd: &Path, old: &Option<String>) -> Value {
     let (method, mut params) = (
         if old.is_some() {
             "session/load"
@@ -156,10 +166,15 @@ pub(super) fn session(cwd: &Path, old: &Option<String>) -> Value {
         },
         json!({"cwd":cwd,"mcpServers":[]}),
     );
-    if let Some(id) = old {
-        params["sessionId"] = json!(id);
+    if let Some(sid) = old {
+        params["sessionId"] = json!(sid);
     }
-    json!({"id":2,"method":method,"params":params})
+    json!({"id":id,"method":method,"params":params})
+}
+
+#[cfg(test)]
+pub(super) fn session(cwd: &Path, old: &Option<String>) -> Value {
+    session_with_id(2, cwd, old)
 }
 
 pub(super) fn build_user_input_with_images(text: &str, images: &[PreparedImage]) -> Value {
@@ -209,28 +224,219 @@ pub async fn run(
     outcome
 }
 
+#[derive(Clone, Copy)]
+enum ReqKind<'a> {
+    Init,
+    Session,
+    Config(&'a str),
+    Prompt,
+}
+
+pub(crate) async fn run_agy_pooled(
+    cwd: &Path,
+    app_data_dir: Option<&str>,
+    skip_permissions: bool,
+    manual_path: Option<&str>,
+    native: &mut Option<String>,
+    prompt: (&str, &Value),
+    images: &[PreparedImage],
+    mut stop: oneshot::Receiver<()>,
+    mut approvals: mpsc::Receiver<(String, String)>,
+    on_sent: impl FnOnce(&str),
+    mut emit: impl Fn(Value) -> Result<()>,
+) -> Result<RunOutcome> {
+    let mut on_sent = Some(on_sent);
+    let key = acp_pool::AgyPoolKey::for_agy(app_data_dir, skip_permissions, manual_path);
+    for attempt in 0..2 {
+        if !matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
+            return Ok(RunOutcome::Stopped);
+        }
+        let (mut worker, from_pool) = if attempt == 0 {
+            acp_pool::acquire_agy(cwd, app_data_dir, skip_permissions, manual_path).await?
+        } else {
+            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+        };
+        let mut seq = worker.next_id();
+        let mut alloc_id = |_kind: ReqKind<'_>| {
+            let id = seq;
+            seq += 1;
+            id
+        };
+        let mut sent = false;
+        let outcome = exchange_stream(
+            "agy",
+            cwd,
+            native,
+            prompt,
+            images,
+            true,
+            &mut alloc_id,
+            &mut stop,
+            &mut approvals,
+            &mut on_sent,
+            &mut emit,
+            &mut sent,
+            &mut worker.input,
+            &mut worker.lines,
+        )
+        .await;
+        worker.advance_id_to(seq);
+        match outcome {
+            Ok(RunOutcome::Completed) => {
+                let healthy = match native.as_deref() {
+                    Some(sid) => worker.close_session(sid).await,
+                    None => true,
+                };
+                if healthy {
+                    acp_pool::release_agy(worker);
+                }
+                return Ok(RunOutcome::Completed);
+            }
+            Ok(RunOutcome::Stopped) => {
+                drop(worker);
+                return Ok(RunOutcome::Stopped);
+            }
+            Err(err) => {
+                let stop_pending =
+                    matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+                let retryable = attempt == 0
+                    && !sent
+                    && stop_pending
+                    && (from_pool || err.starts_with(MODEL_CONFIG_UNAVAILABLE_PREFIX));
+                drop(worker);
+                if retryable {
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+    }
+    Err(model_config_unavailable("agy"))
+}
+
 pub(super) async fn exchange_with_images(
     name: &str,
     cwd: &Path,
     native: &mut Option<String>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
-    stop: oneshot::Receiver<()>,
+    mut stop: oneshot::Receiver<()>,
     mut approvals: mpsc::Receiver<(String, String)>,
     on_sent: impl FnOnce(&str),
-    emit: impl Fn(Value) -> Result<()>,
+    mut emit: impl Fn(Value) -> Result<()>,
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<RunOutcome> {
     let mut on_sent = Some(on_sent);
-    let (text, choice) = prompt;
     let mut lines = BufReader::new(output).lines();
-    write(&mut input, initialize()).await?;
     let mut sent = false;
+    let mut legacy_ids = |kind: ReqKind<'_>| match kind {
+        ReqKind::Init => 1,
+        ReqKind::Session => 2,
+        ReqKind::Prompt => 3,
+        ReqKind::Config("model") => 5,
+        ReqKind::Config("thought_level") => 6,
+        ReqKind::Config(_) => 7,
+    };
+    exchange_stream(
+        name,
+        cwd,
+        native,
+        prompt,
+        images,
+        false,
+        &mut legacy_ids,
+        &mut stop,
+        &mut approvals,
+        &mut on_sent,
+        &mut emit,
+        &mut sent,
+        &mut input,
+        &mut lines,
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(super) async fn exchange_reused_for_test(
+    name: &str,
+    cwd: &Path,
+    native: &mut Option<String>,
+    prompt: (&str, &Value),
+    start_id: u64,
+    mut emit: impl Fn(Value) -> Result<()>,
+    (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
+) -> (Result<RunOutcome>, bool, u64) {
+    let mut seq = start_id;
+    let mut alloc_id = |_kind: ReqKind<'_>| {
+        let id = seq;
+        seq += 1;
+        id
+    };
+    let (_tx, mut stop) = oneshot::channel();
+    let (_atx, mut approvals) = mpsc::channel(4);
+    let mut on_sent: Option<fn(&str)> = None;
+    let mut lines = BufReader::new(output).lines();
+    let mut sent = false;
+    let outcome = exchange_stream(
+        name,
+        cwd,
+        native,
+        prompt,
+        &[],
+        true,
+        &mut alloc_id,
+        &mut stop,
+        &mut approvals,
+        &mut on_sent,
+        &mut emit,
+        &mut sent,
+        &mut input,
+        &mut lines,
+    )
+    .await;
+    (outcome, sent, seq)
+}
+
+async fn exchange_stream<F, E>(
+    name: &str,
+    cwd: &Path,
+    native: &mut Option<String>,
+    prompt: (&str, &Value),
+    images: &[PreparedImage],
+    already_initialized: bool,
+    next_id: &mut impl FnMut(ReqKind<'_>) -> u64,
+    stop: &mut oneshot::Receiver<()>,
+    approvals: &mut mpsc::Receiver<(String, String)>,
+    on_sent: &mut Option<F>,
+    emit: &mut E,
+    sent: &mut bool,
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+) -> Result<RunOutcome>
+where
+    F: FnOnce(&str),
+    E: Fn(Value) -> Result<()>,
+{
+    let (text, choice) = prompt;
+    let mut init_req_id: Option<u64> = None;
+    let mut session_req_id: Option<u64> = None;
+    let mut prompt_req_id: Option<u64> = None;
+    if already_initialized {
+        let sid_req = next_id(ReqKind::Session);
+        session_req_id = Some(sid_req);
+        write(input, session_with_id(sid_req, cwd, native)).await?;
+    } else {
+        let id = next_id(ReqKind::Init);
+        init_req_id = Some(id);
+        let mut req = initialize();
+        req["id"] = json!(id);
+        write(input, req).await?;
+    }
+    let mut active_session: Option<String> = native.clone();
     let mut thought_seq: u64 = 0;
     let mut thought_open: Option<String> = None;
     let mut step_tool_ids: HashSet<String> = HashSet::new();
     let mut stopping = false;
-    let mut stop = stop;
     let mut interrupted = false;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let mut pending: HashMap<String, approval::PendingApproval> = HashMap::new();
@@ -243,17 +449,17 @@ pub(super) async fn exchange_with_images(
             None,
         }
         let tick = tokio::select! {
-            _=&mut stop,if !stopping=>{
+            _=&mut *stop,if !stopping=>{
                 stopping=true;
-                if !sent{break Ok(RunOutcome::Stopped)}
+                if !*sent{break Ok(RunOutcome::Stopped)}
                 for (aid, entry) in pending.drain() {
-                    let _ = timeout(Duration::from_secs(2), write(&mut input, entry.build_cancel())).await;
+                    let _ = timeout(Duration::from_secs(2), write(input, entry.build_cancel())).await;
                     let _ = emit(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"Cancelled"}}));
                 }
                 deadline=tokio::time::Instant::now()+Duration::from_secs(12);
                 Tick::None
             }
-            _=tokio::time::sleep_until(deadline),if !sent||stopping=>{
+            _=tokio::time::sleep_until(deadline),if !*sent||stopping=>{
                 break Err(if stopping{
                     "[CREEL_ERR:CLI_STOP_UNCONFIRMED] Stop was not confirmed. Check the native CLI session."
                 }else{
@@ -269,7 +475,7 @@ pub(super) async fn exchange_with_images(
                     if let Some((reply, outcome, selected_kind, label)) =
                         entry.build_reply(&option_id)
                     {
-                        write(&mut input, reply).await?;
+                        write(input, reply).await?;
                         emit(json!({"approvalResolved":{"id":aid,"outcome":outcome,"selectedKind":selected_kind,"label":label}}))?;
                     } else {
                         pending.insert(aid, entry);
@@ -289,7 +495,7 @@ pub(super) async fn exchange_with_images(
                     serde_json::from_str(&line).map_err(|_| "CLI returned invalid JSON")?;
                 let method = msg["method"].as_str().unwrap_or_default();
                 if !method.is_empty() && msg.get("id").is_some() {
-                    if sent && !stopping {
+                    if *sent && !stopping {
                         let aid = format!("a{}", {
                             next_approval += 1;
                             next_approval
@@ -300,152 +506,174 @@ pub(super) async fn exchange_with_images(
                             continue;
                         }
                     }
-                    write(&mut input, deny(&msg)).await?;
-                    if sent {
+                    write(input, deny(&msg)).await?;
+                    if *sent {
                         emit(json!({"activity":{"kind":"approval_denied","label":"Permission request denied","detail":method}}))?;
                     }
                     continue;
                 }
+                let msg_id = msg["id"].as_u64();
+                let matches_pending_id = msg_id.is_some()
+                    && (msg_id == init_req_id
+                        || msg_id == session_req_id
+                        || msg_id == prompt_req_id);
                 if let Some(e) = msg["error"]["message"].as_str() {
+                    if msg_id.is_some() && !matches_pending_id {
+                        continue;
+                    }
                     if e.contains("already has an active writer") {
                         break Err("[CREEL_ERR:SESSION_IN_USE] This session is active in another window or process (read-only here). Start a new chat to continue.".into());
                     }
                     break Err(e.to_owned());
                 }
                 let result = &msg["result"];
-                match msg["id"].as_u64() {
-                    Some(1) => {
-                        write(&mut input, session(cwd, native)).await?;
-                    }
-                    Some(2) => {
-                        let id = result["sessionId"]
-                            .as_str()
-                            .ok_or("Missing native session ID")?;
-                        *native = Some(id.to_owned());
-                        tokio::select! {
-                            _=&mut stop=>break Ok(RunOutcome::Stopped),
-                            res=timeout(Duration::from_secs(20),models::apply(&mut input,&mut lines,id,choice))=>res.map_err(|_|"Configuration timed out")??,
+                if msg_id.is_some() && msg_id == init_req_id {
+                    init_req_id = None;
+                    let sid_req = next_id(ReqKind::Session);
+                    session_req_id = Some(sid_req);
+                    write(input, session_with_id(sid_req, cwd, native)).await?;
+                } else if msg_id.is_some() && msg_id == session_req_id {
+                    session_req_id = None;
+                    let id = result["sessionId"]
+                        .as_str()
+                        .ok_or("Missing native session ID")?;
+                    let session_has_model_config = models::has_model_config(result);
+                    let mut alloc_config_id = |key: &str| next_id(ReqKind::Config(key));
+                    let apply_res = tokio::select! {
+                        _=&mut *stop=>break Ok(RunOutcome::Stopped),
+                        res=timeout(Duration::from_secs(20),models::apply_with_ids(input,lines,id,choice,&mut alloc_config_id))=>res.map_err(|_|"Configuration timed out".to_owned()),
+                    };
+                    match apply_res {
+                        Ok(Ok(())) => {}
+                        Ok(Err(models::ApplyError::Rpc(err))) => {
+                            if !session_has_model_config {
+                                break Err(model_config_unavailable(name));
+                            }
+                            break Err(err);
                         }
-                        let encoded_images;
-                        let effective_images: &[PreparedImage] = if !images.is_empty() {
-                            encoded_images = tokio::select! {
-                                _ = &mut stop => break Ok(RunOutcome::Stopped),
-                                res = encode_images_base64(images) => res?,
-                            };
-                            &encoded_images
-                        } else {
-                            images
+                        Ok(Err(models::ApplyError::Other(err))) => break Err(err),
+                        Err(timeout_err) => break Err(timeout_err),
+                    }
+                    let encoded_images;
+                    let effective_images: &[PreparedImage] = if !images.is_empty() {
+                        encoded_images = tokio::select! {
+                            _ = &mut *stop => break Ok(RunOutcome::Stopped),
+                            res = encode_images_base64(images) => res?,
                         };
-                        let part = build_user_input_with_images(text, effective_images);
-                        let req = json!({
-                            "id":3,
-                            "method":"session/prompt",
-                            "params":{"sessionId":id,"prompt":part}
-                        });
-                        write(&mut input, req).await?;
-                        sent = true;
-                        if let Some(cb) = on_sent.take() {
-                            cb(id);
-                        }
-                        emit(json!({"phase":"generating"}))?;
+                        &encoded_images
+                    } else {
+                        images
+                    };
+                    let part = build_user_input_with_images(text, effective_images);
+                    let pid = next_id(ReqKind::Prompt);
+                    prompt_req_id = Some(pid);
+                    let req = json!({
+                        "id":pid,
+                        "method":"session/prompt",
+                        "params":{"sessionId":id,"prompt":part}
+                    });
+                    write(input, req).await?;
+                    *sent = true;
+                    active_session = Some(id.to_owned());
+                    *native = Some(id.to_owned());
+                    if let Some(cb) = on_sent.take() {
+                        cb(id);
                     }
-                    Some(3) => {
-                        break match result["stopReason"].as_str() {
-                            Some("end_turn") => Ok(RunOutcome::Completed),
-                            Some("cancelled") => Ok(RunOutcome::Stopped),
-                            _ => Err(format!("Generation ended · {}", result["stopReason"])),
-                        }
+                    emit(json!({"phase":"generating"}))?;
+                } else if msg_id.is_some() && msg_id == prompt_req_id {
+                    break match result["stopReason"].as_str() {
+                        Some("end_turn") => Ok(RunOutcome::Completed),
+                        Some("cancelled") => Ok(RunOutcome::Stopped),
+                        _ => Err(format!("Generation ended · {}", result["stopReason"])),
+                    };
+                } else if *sent && msg_id.is_none() {
+                    let p = &msg["params"];
+                    if p["sessionId"]
+                        .as_str()
+                        .is_some_and(|id| Some(id) != active_session.as_deref())
+                    {
+                        continue;
                     }
-                    _ if sent => {
-                        let p = &msg["params"];
-                        if p["sessionId"]
-                            .as_str()
-                            .is_some_and(|id| Some(id) != native.as_deref())
-                        {
-                            continue;
-                        }
-                        if method == "session/update" {
-                            let su = p["update"]["sessionUpdate"].as_str().unwrap_or_default();
-                            if su == "agent_thought_chunk" {
-                                let text =
-                                    p["update"]["content"]["text"].as_str().unwrap_or_default();
-                                if !text.is_empty() {
-                                    let tid = thought_open.get_or_insert_with(|| {
-                                        thought_seq += 1;
-                                        format!("thought:{thought_seq}")
-                                    });
+                    if method == "session/update" {
+                        let su = p["update"]["sessionUpdate"].as_str().unwrap_or_default();
+                        if su == "agent_thought_chunk" {
+                            let text =
+                                p["update"]["content"]["text"].as_str().unwrap_or_default();
+                            if !text.is_empty() {
+                                let tid = thought_open.get_or_insert_with(|| {
+                                    thought_seq += 1;
+                                    format!("thought:{thought_seq}")
+                                });
+                                emit(json!({
+                                    "activity": {
+                                        "id": tid,
+                                        "kind": "reasoning",
+                                        "status": "in_progress",
+                                        "append": text,
+                                    }
+                                }))?;
+                            } else {
+                                emit(json!({"phase": "thinking"}))?;
+                            }
+                        } else {
+                            if matches!(
+                                su,
+                                "tool_call" | "tool_call_update" | "agent_message_chunk"
+                            ) {
+                                if let Some(tid) = thought_open.take() {
                                     emit(json!({
                                         "activity": {
                                             "id": tid,
                                             "kind": "reasoning",
-                                            "status": "in_progress",
-                                            "append": text,
+                                            "status": "completed",
                                         }
                                     }))?;
-                                } else {
-                                    emit(json!({"phase": "thinking"}))?;
-                                }
-                            } else {
-                                if matches!(
-                                    su,
-                                    "tool_call" | "tool_call_update" | "agent_message_chunk"
-                                ) {
-                                    if let Some(tid) = thought_open.take() {
-                                        emit(json!({
-                                            "activity": {
-                                                "id": tid,
-                                                "kind": "reasoning",
-                                                "status": "completed",
-                                            }
-                                        }))?;
-                                    }
-                                }
-                                let is_step_tool_update =
-                                    if matches!(su, "tool_call" | "tool_call_update") {
-                                        let tcid = p["update"]["toolCallId"]
-                                            .as_str()
-                                            .filter(|s| !s.is_empty());
-                                        if p["update"]["name"].as_str() == Some("update_steps") {
-                                            if let Some(id) = tcid {
-                                                step_tool_ids.insert(id.to_owned());
-                                            }
-                                            true
-                                        } else {
-                                            tcid.is_some_and(|id| step_tool_ids.contains(id))
-                                        }
-                                    } else {
-                                        false
-                                    };
-                                if is_step_tool_update {
-                                    if let Some(event) = activity(&msg) {
-                                        if event.get("plan").is_some() {
-                                            emit(event)?;
-                                        }
-                                    }
-                                } else if let Some(event) = activity(&msg) {
-                                    emit(event)?;
                                 }
                             }
-                            if p["update"]["sessionUpdate"] == "usage_update" {
-                                if let Some(cu) =
-                                    usage::parse_agy_context_usage(&p["update"], usage::now_ms())
-                                {
-                                    emit(json!({"contextUsage": cu}))?;
+                            let is_step_tool_update =
+                                if matches!(su, "tool_call" | "tool_call_update") {
+                                    let tcid = p["update"]["toolCallId"]
+                                        .as_str()
+                                        .filter(|s| !s.is_empty());
+                                    if p["update"]["name"].as_str() == Some("update_steps") {
+                                        if let Some(id) = tcid {
+                                            step_tool_ids.insert(id.to_owned());
+                                        }
+                                        true
+                                    } else {
+                                        tcid.is_some_and(|id| step_tool_ids.contains(id))
+                                    }
+                                } else {
+                                    false
+                                };
+                            if is_step_tool_update {
+                                if let Some(event) = activity(&msg) {
+                                    if event.get("plan").is_some() {
+                                        emit(event)?;
+                                    }
                                 }
+                            } else if let Some(event) = activity(&msg) {
+                                emit(event)?;
                             }
                         }
-                        if let Some(s) = delta(&msg) {
-                            emit(json!({"delta":s}))?;
+                        if p["update"]["sessionUpdate"] == "usage_update" {
+                            if let Some(cu) =
+                                usage::parse_agy_context_usage(&p["update"], usage::now_ms())
+                            {
+                                emit(json!({"contextUsage": cu}))?;
+                            }
                         }
                     }
-                    _ => {}
+                    if let Some(s) = delta(&msg) {
+                        emit(json!({"delta":s}))?;
+                    }
                 }
             }
             Tick::None => {}
         }
         if stopping && !interrupted {
-            let cancel = json!({"method":"session/cancel","params":{"sessionId":native}});
-            match timeout(Duration::from_secs(3), write(&mut input, cancel)).await {
+            let cancel = json!({"method":"session/cancel","params":{"sessionId":active_session}});
+            match timeout(Duration::from_secs(3), write(input, cancel)).await {
                 Ok(Ok(())) => interrupted = true,
                 Ok(Err(_)) | Err(_) => {
                     break Err(

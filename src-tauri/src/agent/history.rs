@@ -1,6 +1,6 @@
 use super::{
-    acp_runtime, activity::parse_activity as activity, approval::deny, codex_runtime, diff, write,
-    Result, AGY_APP_DIR, AGY_CLI_DIR,
+    acp_pool, acp_runtime, activity::parse_activity as activity, approval::deny, codex_runtime, diff,
+    write, Result, AGY_APP_DIR, AGY_CLI_DIR,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::Path, time::Duration};
@@ -9,10 +9,11 @@ use tokio::{
     time::timeout,
 };
 
-async fn request_with_updates(
+async fn request_with_session_updates(
     input: &mut (impl AsyncWrite + Unpin),
     lines: &mut Lines<impl AsyncBufRead + Unpin>,
     req: Value,
+    expected_session: Option<&str>,
     mut on_update: impl FnMut(&Value),
 ) -> Result<Value> {
     let id = req["id"].clone();
@@ -23,7 +24,14 @@ async fn request_with_updates(
             if msg.get("id").is_some() {
                 write(input, deny(&msg)).await?;
             } else if method == "session/update" {
-                on_update(&msg["params"]["update"]);
+                let matches = expected_session.is_none_or(|sid| {
+                    msg["params"]["sessionId"]
+                        .as_str()
+                        .is_none_or(|got| got == sid)
+                });
+                if matches {
+                    on_update(&msg["params"]["update"]);
+                }
             }
             continue;
         }
@@ -38,6 +46,15 @@ async fn request_with_updates(
         }
     }
     Err("CLI disconnected while loading session".into())
+}
+
+async fn request_with_updates(
+    input: &mut (impl AsyncWrite + Unpin),
+    lines: &mut Lines<impl AsyncBufRead + Unpin>,
+    req: Value,
+    on_update: impl FnMut(&Value),
+) -> Result<Value> {
+    request_with_session_updates(input, lines, req, None, on_update).await
 }
 
 /// 将 RFC 3339 / ISO-8601 UTC 时间字符串解析为 Unix 毫秒。
@@ -963,25 +980,40 @@ async fn list_agy_dir(
     app_data_dir: &str,
     manual_path: Option<&str>,
 ) -> Result<Vec<Value>> {
-    let mut child = acp_runtime::spawn_cli("agy", cwd, Some(app_data_dir), false, manual_path)?;
-    let mut input = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let query = async {
-        request_with_updates(&mut input, &mut lines, acp_runtime::initialize(), |_| {}).await?;
-        let res = request_with_updates(
-            &mut input,
-            &mut lines,
-            json!({"id":2,"method":"session/list","params":{}}),
-            |_| {},
+    let key = acp_pool::AgyPoolKey::for_agy(Some(app_data_dir), false, manual_path);
+    for attempt in 0..2 {
+        let (mut worker, from_pool) = if attempt == 0 {
+            acp_pool::acquire_agy(cwd, Some(app_data_dir), false, manual_path).await?
+        } else {
+            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+        };
+        let req_id = worker.next_id();
+        let outcome = timeout(
+            Duration::from_secs(20),
+            request_with_updates(
+                &mut worker.input,
+                &mut worker.lines,
+                json!({"id":req_id,"method":"session/list","params":{}}),
+                |_| {},
+            ),
         )
-        .await?;
-        Ok(parse_agy_list_with_source(&res, app_data_dir))
-    };
-    let outcome = timeout(Duration::from_secs(20), query)
         .await
-        .map_err(|_| "Timed out loading session list")?;
-    let _ = child.kill().await;
-    outcome
+        .map_err(|_| "Timed out loading session list".to_owned());
+        match outcome {
+            Ok(Ok(res)) => {
+                acp_pool::release_agy(worker);
+                return Ok(parse_agy_list_with_source(&res, app_data_dir));
+            }
+            Ok(Err(err)) | Err(err) => {
+                drop(worker);
+                if attempt == 0 && from_pool {
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+    }
+    Err("Failed to load session list".into())
 }
 
 fn parse_generic_acp_list(agent_name: &str, result: &Value) -> Vec<Value> {
@@ -1116,6 +1148,16 @@ pub(crate) async fn load_acp(
     manual_path: Option<&str>,
     include_agy_transcript_times: bool,
 ) -> Result<Value> {
+    if name == "agy" && launch.is_none() {
+        return load_agy_pooled(
+            cwd,
+            native_id,
+            app_data_dir,
+            manual_path,
+            include_agy_transcript_times,
+        )
+        .await;
+    }
     let mut child = match launch {
         Some(spec) => acp_runtime::spawn_custom(name, spec, cwd)?,
         None => acp_runtime::spawn_cli(name, cwd, app_data_dir, false, manual_path)?,
@@ -1128,10 +1170,11 @@ pub(crate) async fn load_acp(
         let times_task = include_agy_transcript_times
             .then(|| tokio::task::spawn_blocking(move || load_agy_transcript_times(&id)));
         let mut replay = AgyReplay::new();
-        let res = request_with_updates(
+        let res = request_with_session_updates(
             &mut input,
             &mut lines,
             json!({"id":2,"method":"session/load","params":{"sessionId":native_id,"cwd":cwd,"mcpServers":[]}}),
+            Some(native_id),
             |u| replay.push(u),
         )
         .await?;
@@ -1149,6 +1192,63 @@ pub(crate) async fn load_acp(
     outcome
 }
 
+async fn load_agy_pooled(
+    cwd: &Path,
+    native_id: &str,
+    app_data_dir: Option<&str>,
+    manual_path: Option<&str>,
+    include_agy_transcript_times: bool,
+) -> Result<Value> {
+    let id = native_id.to_owned();
+    let times_task = include_agy_transcript_times
+        .then(|| tokio::task::spawn_blocking(move || load_agy_transcript_times(&id)));
+    let key = acp_pool::AgyPoolKey::for_agy(app_data_dir, false, manual_path);
+    let mut loaded_opt = None;
+    for attempt in 0..2 {
+        let (mut worker, from_pool) = if attempt == 0 {
+            acp_pool::acquire_agy(cwd, app_data_dir, false, manual_path).await?
+        } else {
+            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+        };
+        let req_id = worker.next_id();
+        let mut replay = AgyReplay::new();
+        let outcome = timeout(
+            Duration::from_secs(20),
+            request_with_session_updates(
+                &mut worker.input,
+                &mut worker.lines,
+                json!({"id":req_id,"method":"session/load","params":{"sessionId":native_id,"cwd":cwd,"mcpServers":[]}}),
+                Some(native_id),
+                |u| replay.push(u),
+            ),
+        )
+        .await
+        .map_err(|_| "加载会话历史超时".to_owned());
+        match outcome {
+            Ok(Ok(res)) => {
+                if worker.close_session(native_id).await {
+                    acp_pool::release_agy(worker);
+                }
+                loaded_opt = Some(replay.finish(&res));
+                break;
+            }
+            Ok(Err(err)) | Err(err) => {
+                drop(worker);
+                if attempt == 0 && from_pool {
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+    }
+    let mut loaded = loaded_opt.ok_or_else(|| "加载会话历史失败".to_owned())?;
+    if let Some(task) = times_task {
+        let times = task.await.unwrap_or_default();
+        apply_agy_transcript_times(&mut loaded, &times);
+    }
+    Ok(loaded)
+}
+
 pub(crate) async fn fork_session(
     agent: &str, cwd: &Path, id: &str, keep: usize, total: usize,
     dir: Option<&str>, path: Option<&str>,
@@ -1156,33 +1256,78 @@ pub(crate) async fn fork_session(
     if keep == 0 || keep > total || (agent == "agy" && keep != total) {
         return Err("Invalid fork position".into());
     }
-    let (mut child, init) = match agent {
-        "codex" => (codex_runtime::spawn(cwd, path)?, codex_runtime::initialize()),
-        "agy" => (acp_runtime::spawn_cli(agent, cwd, dir, false, path)?, acp_runtime::initialize()),
-        _ => return Err("Fork unsupported".into()),
-    };
+    if agent == "agy" {
+        let key = acp_pool::AgyPoolKey::for_agy(dir, false, path);
+        for attempt in 0..2 {
+            let (mut worker, from_pool) = if attempt == 0 {
+                acp_pool::acquire_agy(cwd, dir, false, path).await?
+            } else {
+                (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+            };
+            if worker.init_result["agentCapabilities"]["sessionCapabilities"]["fork"].is_null() {
+                acp_pool::release_agy(worker);
+                return Err("ACP session/fork unsupported".into());
+            }
+            let req_id = worker.next_id();
+            let outcome = timeout(
+                Duration::from_secs(30),
+                request_with_updates(
+                    &mut worker.input,
+                    &mut worker.lines,
+                    json!({"id":req_id,"method":"session/fork","params":{"sessionId":id,"cwd":cwd,"mcpServers":[]}}),
+                    |_| {},
+                ),
+            )
+            .await
+            .map_err(|_| "Fork timed out".to_owned());
+            match outcome {
+                Ok(Ok(res)) => {
+                    let new_id = res["sessionId"]
+                        .as_str()
+                        .filter(|s| !s.is_empty() && *s != id)
+                        .map(str::to_owned)
+                        .ok_or_else(|| "Invalid fork response".to_owned());
+                    let healthy = match new_id.as_deref() {
+                        Ok(fid) => worker.close_session(fid).await,
+                        Err(_) => true,
+                    };
+                    if healthy {
+                        acp_pool::release_agy(worker);
+                    }
+                    return new_id;
+                }
+                Ok(Err(err)) | Err(err) => {
+                    drop(worker);
+                    if attempt == 0 && from_pool {
+                        continue;
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        return Err("Fork timed out".into());
+    }
+    if agent != "codex" {
+        return Err("Fork unsupported".into());
+    }
+    let mut child = codex_runtime::spawn(cwd, path)?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let query = async {
-        let caps = request_with_updates(&mut input, &mut lines, init, |_| {}).await?;
-        let req = if agent == "codex" {
-            write(&mut input, json!({"method":"initialized"})).await?;
-            let read = request_with_updates(&mut input, &mut lines,
-                json!({"id":2,"method":"thread/read","params":{"threadId":id,"includeTurns":true}}),
-                |_| {}).await?;
-            let history = parse_codex_thread(&read);
-            let turn = fork_turn(&history, keep, total)?;
-            json!({"id":3,"method":"thread/fork","params":{"threadId":id,"lastTurnId":turn}})
-        } else {
-            if caps["agentCapabilities"]["sessionCapabilities"]["fork"].is_null() {
-                return Err("ACP session/fork unsupported".into());
-            }
-            json!({"id":3,"method":"session/fork","params":{"sessionId":id,"cwd":cwd,"mcpServers":[]}})
-        };
+        request_with_updates(&mut input, &mut lines, codex_runtime::initialize(), |_| {}).await?;
+        write(&mut input, json!({"method":"initialized"})).await?;
+        let read = request_with_updates(&mut input, &mut lines,
+            json!({"id":2,"method":"thread/read","params":{"threadId":id,"includeTurns":true}}),
+            |_| {}).await?;
+        let history = parse_codex_thread(&read);
+        let turn = fork_turn(&history, keep, total)?;
+        let req = json!({"id":3,"method":"thread/fork","params":{"threadId":id,"lastTurnId":turn}});
         let res = request_with_updates(&mut input, &mut lines, req, |_| {}).await?;
-        let new_id = if agent == "codex" { &res["thread"]["id"] } else { &res["sessionId"] };
-        new_id.as_str().filter(|s| !s.is_empty() && *s != id)
-            .map(str::to_owned).ok_or_else(|| "Invalid fork response".to_owned())
+        res["thread"]["id"]
+            .as_str()
+            .filter(|s| !s.is_empty() && *s != id)
+            .map(str::to_owned)
+            .ok_or_else(|| "Invalid fork response".to_owned())
     };
     let result = timeout(Duration::from_secs(30), query).await;
     let _ = child.kill().await;
@@ -1276,41 +1421,84 @@ async fn cache_agy_texts_dir(
     if sessions.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut child = acp_runtime::spawn_cli("agy", cwd, Some(app_data_dir), false, manual_path)?;
-    let mut input = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let query = async {
-        request_with_updates(&mut input, &mut lines, acp_runtime::initialize(), |_| {}).await?;
-        let mut texts = HashMap::new();
-        for (idx, (session_id, session_cwd)) in sessions.iter().enumerate() {
-            let mut buf = String::new();
-            let req = json!({
-                "id": 10 + idx as u64,
-                "method": "session/load",
-                "params": {"sessionId": session_id, "cwd": session_cwd, "mcpServers": []}
-            });
-            let _ = request_with_updates(&mut input, &mut lines, req, |u| {
-                let kind = u["sessionUpdate"].as_str().unwrap_or_default();
-                if matches!(kind, "user_message_chunk" | "agent_message_chunk") {
-                    let text = text_from_content(&u["content"]);
-                    if !text.is_empty() {
-                        if !buf.is_empty() {
-                            buf.push('\n');
+    let key = acp_pool::AgyPoolKey::for_agy(Some(app_data_dir), false, manual_path);
+    for attempt in 0..2 {
+        let (mut worker, from_pool) = if attempt == 0 {
+            acp_pool::acquire_agy(cwd, Some(app_data_dir), false, manual_path).await?
+        } else {
+            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+        };
+        let query = async {
+            let mut texts = HashMap::new();
+            let mut healthy = true;
+            for (session_id, session_cwd) in sessions {
+                let mut buf = String::new();
+                let req_id = worker.next_id();
+                let req = json!({
+                    "id": req_id,
+                    "method": "session/load",
+                    "params": {"sessionId": session_id, "cwd": session_cwd, "mcpServers": []}
+                });
+                let load_res = request_with_session_updates(
+                    &mut worker.input,
+                    &mut worker.lines,
+                    req,
+                    Some(session_id),
+                    |u| {
+                        let kind = u["sessionUpdate"].as_str().unwrap_or_default();
+                        if matches!(kind, "user_message_chunk" | "agent_message_chunk") {
+                            let text = text_from_content(&u["content"]);
+                            if !text.is_empty() {
+                                if !buf.is_empty() {
+                                    buf.push('\n');
+                                }
+                                buf.push_str(&text);
+                            }
                         }
-                        buf.push_str(&text);
+                    },
+                )
+                .await;
+                if let Err(err) = load_res {
+                    if texts.is_empty() && err.contains("disconnected") {
+                        return Err(err);
                     }
+                    if err.contains("disconnected") {
+                        healthy = false;
+                        break;
+                    }
+                } else if !worker.close_session(session_id).await {
+                    healthy = false;
+                    texts.insert(session_id.clone(), buf);
+                    break;
                 }
-            })
-            .await;
-            texts.insert(session_id.clone(), buf);
+                texts.insert(session_id.clone(), buf);
+            }
+            Ok((texts, healthy))
+        };
+        match timeout(Duration::from_secs(20), query).await {
+            Ok(Ok((texts, healthy))) => {
+                if healthy {
+                    acp_pool::release_agy(worker);
+                }
+                return Ok(texts);
+            }
+            Ok(Err(err)) => {
+                drop(worker);
+                if attempt == 0 && from_pool {
+                    continue;
+                }
+                return Err(err);
+            }
+            Err(_) => {
+                drop(worker);
+                if attempt == 0 && from_pool {
+                    continue;
+                }
+                return Err("缓存 Agy 会话内容超时".into());
+            }
         }
-        Ok(texts)
-    };
-    let outcome = timeout(Duration::from_secs(20), query)
-        .await
-        .map_err(|_| "缓存 Agy 会话内容超时")?;
-    let _ = child.kill().await;
-    outcome
+    }
+    Err("缓存 Agy 会话内容超时".into())
 }
 
 pub async fn cache_agy_texts(

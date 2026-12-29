@@ -294,6 +294,7 @@ pub fn set_proxy_config(
 ) -> Result<Value, String> {
     let saved = local_config.set_proxy_config(mode, url)?;
     config::set_runtime_proxy_config(saved.clone());
+    agent::acp_pool::clear_all();
     Ok(proxy_config_payload(&saved))
 }
 

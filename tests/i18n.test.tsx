@@ -180,6 +180,14 @@ describe("coded error extraction & formatting", () => {
       "当前模型不可用：provider/model-v1",
     );
 
+    const configErr = "[CREEL_ERR:CLI_MODEL_CONFIG_UNAVAILABLE:agy] agy failed";
+    expect(formatError(configErr, en.errors)).toContain(
+      "Antigravity failed to load model configuration",
+    );
+    expect(formatError(configErr, zhCN.errors)).toContain(
+      "Antigravity 未能获取模型配置",
+    );
+
     expect(formatError("[CREEL_ERR:FUTURE_CODE] Some English detail", zhCN.errors)).toBe(
       "Some English detail",
     );
