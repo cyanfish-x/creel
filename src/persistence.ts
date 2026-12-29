@@ -14,7 +14,6 @@ const FILE_TREE_MAX_WIDTH = 480;
 
 export type LayoutState = {
   side: boolean;
-  dock: boolean;
   dockWidth: number | null;
   fileTreeWidth: number | null;
   foldedPaths: string[];
@@ -34,7 +33,6 @@ export type DraftsState = {
 export function defaultLayout(): LayoutState {
   return {
     side: true,
-    dock: false,
     dockWidth: null,
     fileTreeWidth: null,
     foldedPaths: [],
@@ -128,7 +126,6 @@ export function loadLayout(
     const parsed = JSON.parse(raw) as Partial<LayoutState>;
     return {
       side: typeof parsed.side === "boolean" ? parsed.side : true,
-      dock: typeof parsed.dock === "boolean" ? parsed.dock : false,
       dockWidth: clampDockWidth(parsed.dockWidth),
       fileTreeWidth: clampFileTreeWidth(parsed.fileTreeWidth),
       foldedPaths: dedupeStrings(parsed.foldedPaths, MAX_FOLDERS),
@@ -145,7 +142,6 @@ export function saveLayout(
   try {
     const payload: LayoutState = {
       side: state.side,
-      dock: state.dock,
       dockWidth: clampDockWidth(state.dockWidth),
       fileTreeWidth: clampFileTreeWidth(state.fileTreeWidth),
       foldedPaths: dedupeStrings(state.foldedPaths, MAX_FOLDERS),

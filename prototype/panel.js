@@ -86,6 +86,6 @@ const grip=$('grip')
 grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
 grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))dock.style.setProperty('--width',innerWidth-e.clientX+'px')}
 window.refreshDock()
-show(innerWidth>1040||location.hash==='#git')
+show(location.hash==='#git')
 })()
 matchMedia('(max-width:800px)').addEventListener('change', e=>document.body.classList.toggle('hide',e.matches))

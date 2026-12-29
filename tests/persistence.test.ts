@@ -73,7 +73,6 @@ describe("persistence helpers", () => {
     const storage = memoryStorage();
     expect(loadLayout(storage)).toEqual({
       side: true,
-      dock: false,
       dockWidth: null,
       fileTreeWidth: null,
       foldedPaths: [],
@@ -82,17 +81,17 @@ describe("persistence helpers", () => {
     saveLayout(
       {
         side: false,
-        dock: true,
         dockWidth: 380,
         fileTreeWidth: 260,
         foldedPaths: ["D:/Repo/A", "d:\\repo\\a\\", NO_PROJECT_KEY, ""],
       },
       storage,
     );
-    expect(storage.getItem(LAYOUT_KEY)).toBeTruthy();
+    const saved = JSON.parse(storage.getItem(LAYOUT_KEY)!);
+    expect(saved).not.toHaveProperty("dock");
+    storage.setItem(LAYOUT_KEY, JSON.stringify({ ...saved, dock: true }));
     expect(loadLayout(storage)).toEqual({
       side: false,
-      dock: true,
       dockWidth: 380,
       fileTreeWidth: 260,
       foldedPaths: ["D:/Repo/A", NO_PROJECT_KEY],

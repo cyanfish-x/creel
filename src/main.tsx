@@ -634,7 +634,7 @@ function App({
     }, 500);
   };
   const native = isTauri();
-  const [dock, setDock] = useState(savedLayout.dock);
+  const [dock, setDock] = useState(false);
   const [dockWidth, setDockWidth] = useState<number | null>(savedLayout.dockWidth);
   const [fileTreeWidth, setFileTreeWidth] = useState<number | null>(
     savedLayout.fileTreeWidth,
@@ -1584,8 +1584,8 @@ function App({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [chatMenu, projectMenu]);
   useEffect(() => {
-    saveLayout({ side, dock, dockWidth, fileTreeWidth, foldedPaths });
-  }, [side, dock, dockWidth, fileTreeWidth, foldedPaths]);
+    saveLayout({ side, dockWidth, fileTreeWidth, foldedPaths });
+  }, [side, dockWidth, fileTreeWidth, foldedPaths]);
   useEffect(() => {
     saveWorkspace({
       folders: openedFoldersRef.current,

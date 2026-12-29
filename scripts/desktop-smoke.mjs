@@ -137,6 +137,7 @@ try {
   await cdp.send("Emulation.setDeviceMetricsOverride", {width: 1600, height: 920, deviceScaleFactor: 1, mobile: false});
   await page.reload();
   await choices.waitFor();
+  await page.locator(".workspaceShell.dockClosed").waitFor();
   async function checkTurn(name, expected) {
     const path = join(CREEL_VERIFY_DIR, name);
     const deadline = Date.now() + 8000;
