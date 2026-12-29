@@ -191,7 +191,7 @@ export type ThreadIndicatorKind =
 export function threadIndicatorKind(
   c: Pick<
     Chat,
-    "id" | "agent" | "nativeId" | "status" | "unread" | "updatedAt" | "turns"
+    "id" | "agent" | "nativeId" | "status" | "unread" | "updatedAt" | "turns" | "sendError"
   >,
   state: ReadState,
   activeId?: string,
@@ -199,7 +199,9 @@ export function threadIndicatorKind(
   if (c.status === "waiting_approval") return "waiting";
   if (isActiveChat(c)) return "running";
   if (isChatUnread(c, state, activeId)) {
-    return c.turns.at(-1)?.outcome === "failed" ? "unread_failed" : "unread";
+    return c.sendError || c.turns.at(-1)?.outcome === "failed"
+      ? "unread_failed"
+      : "unread";
   }
   return "idle";
 }

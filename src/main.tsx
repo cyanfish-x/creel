@@ -124,6 +124,7 @@ import {
   defaultSourceForAgent,
   eventQueue,
   isChatReading,
+  isDeliveredEvent,
   taskNotice,
   chatHistory,
   chatTitle,
@@ -1596,6 +1597,7 @@ function App({
   useEffect(() => {
     const newChats: Record<string, string> = { ...savedDraftsRef.current.newChats };
     const sessions: Record<string, string> = { ...savedDraftsRef.current.sessions };
+    const blankDrafts = new Map<string, string>();
     let changed = false;
     for (const c of chats) {
       if (c.nativeId) {
@@ -1611,15 +1613,21 @@ function App({
         }
       } else if (!c.turns.length) {
         const key = projectKey(normalizeProject(c.project));
-        if (c.draft) {
-          if (newChats[key] !== c.draft) {
-            newChats[key] = c.draft;
-            changed = true;
-          }
-        } else if (key in newChats) {
-          delete newChats[key];
+        const prevDraft = blankDrafts.get(key);
+        if (c.draft || prevDraft === undefined) {
+          blankDrafts.set(key, c.draft);
+        }
+      }
+    }
+    for (const [key, value] of blankDrafts) {
+      if (value) {
+        if (newChats[key] !== value) {
+          newChats[key] = value;
           changed = true;
         }
+      } else if (key in newChats) {
+        delete newChats[key];
+        changed = true;
       }
     }
     if (changed) {
@@ -2383,6 +2391,7 @@ function App({
         loading: undefined,
         problem: "",
         retryModel: undefined,
+        sendError: undefined,
       }));
     setFoldedPaths((f) => f.filter((k) => k !== projectKey(target)));
     select(next.id);
@@ -2682,25 +2691,14 @@ function App({
         if (ended?.error && shouldRefreshEnvOnError(ended.error)) {
           void refreshCliEnv(agent);
         }
-        if (ended && (!ended.stopped || sawContext)) {
+        if (ended && ended.delivered !== false && (!ended.stopped || sawContext)) {
           void loadUsage(agent, true);
         }
       },
       () => selectedId.current !== active || !foregroundRef.current,
     );
     events.onmessage = (event) => {
-      if (
-        event.nativeId ||
-        event.delivered === true ||
-        event.delta ||
-        event.activity ||
-        event.approval ||
-        event.phase === "generating" ||
-        event.phase === "thinking" ||
-        event.phase === "replying"
-      ) {
-        sawDelivered = true;
-      }
+      if (isDeliveredEvent(event)) sawDelivered = true;
       enqueue(event);
     };
     try {

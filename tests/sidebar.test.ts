@@ -453,6 +453,11 @@ test("侧栏状态收敛：会话与折叠项目按克制图形优先级分类",
     unread: true,
     turns: [{ question: "q", reply: "", notice: "", outcome: "failed" }],
   });
+  const unreadSendFailed = makeChat("usf", "agy", 1500, 1, {
+    unread: true,
+    sendError: "network EOF",
+    turns: [{ question: "q", reply: "ok", notice: "", outcome: "completed" }],
+  });
   const unreadDone = makeChat("ud", "agy", 1500, 1, {
     unread: true,
     turns: [{ question: "q", reply: "ok", notice: "", outcome: "completed" }],
@@ -463,6 +468,7 @@ test("侧栏状态收敛：会话与折叠项目按克制图形优先级分类",
   expect(threadIndicatorKind(running, readState)).toBe("running");
   expect(threadIndicatorKind(stopping, readState)).toBe("running");
   expect(threadIndicatorKind(unreadFailed, readState)).toBe("unread_failed");
+  expect(threadIndicatorKind(unreadSendFailed, readState)).toBe("unread_failed");
   expect(threadIndicatorKind(unreadDone, readState)).toBe("unread");
   expect(threadIndicatorKind(unreadDone, readState, unreadDone.id)).toBe("idle");
   expect(threadIndicatorKind(idle, readState)).toBe("idle");

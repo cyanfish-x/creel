@@ -8,6 +8,7 @@ import {
   receive,
   eventQueue,
   isChatReading,
+  isDeliveredEvent,
   taskNotice,
   shouldLoadChatHistory,
 } from "../src/chat";
@@ -889,4 +890,15 @@ test("未送达失败时回滚占位轮次并恢复草稿与附件，已送达�
   expect(deliveredErr.turns[0].error).toBe("stream broken");
   expect(deliveredErr.draft).toBe("");
   expect(deliveredErr.sendError).toBeUndefined();
+
+  // 6. 存在多个空白新会话时，newChatDraft 优先找回带恢复草稿/sendError 的那一条。
+  const emptyBlank = { ...chat("new-empty"), status: "", draft: "", turns: [] };
+  expect(newChatDraft([emptyBlank, rolled], rolled.project)?.id).toBe("new-1");
+
+  // 7. isDeliveredEvent 准确区分已送达信号与连接前事件。
+  expect(isDeliveredEvent({ phase: "connecting" })).toBe(false);
+  expect(isDeliveredEvent({ finished: true, delivered: false, error: "eof" })).toBe(false);
+  expect(isDeliveredEvent({ nativeId: "sid-1" })).toBe(true);
+  expect(isDeliveredEvent({ phase: "generating" })).toBe(true);
+  expect(isDeliveredEvent({ delta: "hi" })).toBe(true);
 });

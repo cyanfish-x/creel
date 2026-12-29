@@ -292,12 +292,31 @@ export type Event = {
   rateLimits?: import("./usage").UsageSnapshot;
 };
 
+export function isDeliveredEvent(event: Event): boolean {
+  return Boolean(
+    event.nativeId ||
+      event.delivered === true ||
+      event.delta ||
+      event.activity ||
+      event.approval ||
+      event.phase === "generating" ||
+      event.phase === "thinking" ||
+      event.phase === "replying",
+  );
+}
+
 export function newChatDraft(chats: Chat[], project: Project) {
-  return chats.find((c) => {
-    if (c.turns.length || c.nativeId) return false;
-    if (project.isNoProject) return Boolean(c.project.isNoProject);
-    return c.project.id === project.id;
-  });
+  let fallback: Chat | undefined;
+  for (const c of chats) {
+    if (c.turns.length || c.nativeId) continue;
+    const matches = project.isNoProject
+      ? Boolean(c.project.isNoProject)
+      : c.project.id === project.id;
+    if (!matches) continue;
+    if (c.draft || c.attachments?.length || c.sendError) return c;
+    fallback ??= c;
+  }
+  return fallback;
 }
 
 export function chatTitle(c: Chat, strings: Strings = en) {
