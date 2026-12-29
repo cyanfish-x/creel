@@ -6,7 +6,14 @@ import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
 
 export const FileActions = createContext<{ root: string; add: (path: string) => void } | null>(null);
-export type FileTarget = { left: number; top: number; path: string; isDir?: boolean; deleted?: boolean };
+export type FileTarget = {
+  left: number;
+  top: number;
+  path: string;
+  isDir?: boolean;
+  canAdd?: boolean;
+  deleted?: boolean;
+};
 
 type Props = {
   target: FileTarget;
@@ -17,11 +24,13 @@ type Props = {
 };
 
 export function FileContextMenu({ target, root, onClose, onReveal, notify }: Props) {
-  const actions = useContext(FileActions)!;
+  const actions = useContext(FileActions);
   const s = useStrings();
   const labels = s.git.contextMenu;
-  const absolute = joinRepoPath(root ?? actions.root, target.path);
-  const relative = normalizeProjectRelPath(absolute, actions.root);
+  const effectiveRoot = root ?? actions?.root ?? "";
+  const absolute = effectiveRoot ? joinRepoPath(effectiveRoot, target.path) : target.path;
+  const relative = actions?.root ? normalizeProjectRelPath(absolute, actions.root) : null;
+  const showAdd = !target.isDir && target.canAdd !== false;
   async function copy(path: string) {
     onClose();
     try {
@@ -43,9 +52,9 @@ export function FileContextMenu({ target, root, onClose, onReveal, notify }: Pro
       <button role="menuitem" onClick={() => copy(absolute)}>
         <Icon name="copy" />{labels.copyAbsolutePath}
       </button>
-      {!target.isDir && (
-        <button role="menuitem" disabled={!relative || target.deleted}
-          onClick={() => { onClose(); if (relative) actions.add(relative); }}>
+      {showAdd && (
+        <button role="menuitem" disabled={!actions || !relative || target.deleted}
+          onClick={() => { onClose(); if (actions && relative) actions.add(relative); }}>
           <Icon name="plus" />{labels.addToChat}
         </button>
       )}

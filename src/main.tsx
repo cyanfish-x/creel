@@ -111,7 +111,7 @@ import {
   saveWorkspace,
   type DraftsState,
 } from "./persistence";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ThemeRoot, ThemeToggle } from "./ThemeRoot";
 import { createRoot } from "react-dom/client";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
@@ -827,6 +827,17 @@ function App({
     void deleteAttachment(imgId);
   }, []);
   const project = normalizeProject(current.project);
+  const fileActionsValue = useMemo(
+    () => ({
+      root: project.path,
+      add: (path: string) => {
+        setDockMax(false);
+        if (innerWidth <= 1040) setDock(false);
+        input.current?.insertFile(path);
+      },
+    }),
+    [project.path],
+  );
   const activeTargetRef = useRef({
     id: active,
     agent,
@@ -4478,14 +4489,7 @@ function App({
         </div>
       </main>
       {native && (
-        <FileActions.Provider value={{
-          root: project.path,
-          add: path => {
-            setDockMax(false);
-            if (innerWidth <= 1040) setDock(false);
-            input.current?.insertFile(path);
-          },
-        }}>
+        <FileActions.Provider value={fileActionsValue}>
         <DockPanel
           dockOpen={dock}
           state={dockState}

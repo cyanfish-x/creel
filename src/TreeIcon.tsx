@@ -1,3 +1,4 @@
+import { useId, useMemo } from "react";
 import FolderTypeSrc from "@iconify-icons/vscode-icons/folder-type-src";
 import FolderTypeDocs from "@iconify-icons/vscode-icons/folder-type-docs";
 import FolderTypeScript from "@iconify-icons/vscode-icons/folder-type-script";
@@ -90,8 +91,30 @@ export function treeIcon(name: string, directory = false, open = false) {
   return names.get(key) ?? (dot > 0 ? extensions.get(key.slice(dot + 1)) : undefined) ?? DefaultFile;
 }
 
+const SVG_ID_DEF_RE = /\bid="([^"]+)"/g;
+
+export function scopeSvgIds(body: string, prefix: string): string {
+  if (!body.includes('id="')) return body;
+  const map = new Map<string, string>();
+  body.replace(SVG_ID_DEF_RE, (_match, rawId: string) => {
+    if (!map.has(rawId)) map.set(rawId, `${prefix}-${rawId}`);
+    return "";
+  });
+  if (!map.size) return body;
+  return body
+    .replace(SVG_ID_DEF_RE, (_match, rawId: string) => `id="${map.get(rawId) ?? rawId}"`)
+    .replace(/url\(#([^)]+)\)/g, (_match, rawId: string) => `url(#${map.get(rawId) ?? rawId})`)
+    .replace(/((?:xlink:)?href="#)([^"]+)(")/g, (_match, head: string, rawId: string, tail: string) =>
+      `${head}${map.get(rawId) ?? rawId}${tail}`);
+}
+
 export function TreeIcon({ name, directory, open }: { name: string; directory?: boolean; open?: boolean }) {
   const icon = treeIcon(name, directory, open);
+  const reactId = useId();
+  const body = useMemo(() => {
+    const prefix = `ti-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    return scopeSvgIds(icon.body, prefix);
+  }, [icon.body, reactId]);
   return <svg aria-hidden="true" className="treeIcon" viewBox={`0 0 ${icon.width ?? 16} ${icon.height ?? 16}`}
-    dangerouslySetInnerHTML={{ __html: icon.body }} />;
+    dangerouslySetInnerHTML={{ __html: body }} />;
 }

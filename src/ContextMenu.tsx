@@ -69,7 +69,7 @@ export function ContextMenu({ top, left, onClose, children, className = "", labe
     (items()[0] ?? el).focus({ preventScroll: true });
     const observer = new ResizeObserver(position);
     observer.observe(el);
-    const events = ["pointerdown", "wheel", "scroll"];
+    const events = ["pointerdown", "wheel"];
     for (const name of events) window.addEventListener(name, outside, true);
     window.addEventListener("keydown", key, true);
     window.addEventListener("blur", dismiss);

@@ -361,6 +361,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     function pickFile(relPath: string, cur: { from: number; to: number } | null = mentionRef.current) {
       const view = viewRef.current;
       if (!view || !cur) return;
+      const fromMention = cur === mentionRef.current;
       const prev = cur.from && view.state.doc.sliceString(cur.from - 1, cur.from);
       const token = (prev && !/\s/.test(prev) ? " " : "") + formatMentionToken(relPath);
       const after = view.state.doc.sliceString(cur.to, cur.to + 1);
@@ -371,10 +372,12 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
         selection: { anchor: nextPos },
         effects: refreshMentionDecos.of(null),
       });
-      setMention(null);
-      setResults([]);
-      setError("");
-      setActiveIdx(0);
+      if (fromMention) {
+        setMention(null);
+        setResults([]);
+        setError("");
+        setActiveIdx(0);
+      }
       view.focus();
     }
 
@@ -409,7 +412,9 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
         },
         insertFile(path) {
           const selection = viewRef.current?.state.selection.main;
-          if (selection) pickFile(path, selection);
+          if (!selection) return;
+          // 从文件树或 Git 列表插入时始终追加在选区末尾，不覆盖用户已选中的草稿文本。
+          pickFile(path, { from: selection.to, to: selection.to });
         },
         trigger(prefix: "@" | "/") {
           const view = viewRef.current;
