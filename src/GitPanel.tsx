@@ -141,7 +141,21 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  const seq=useRef(0),running=useRef(false),reading=useRef(false);
  const panel=useRef<HTMLDivElement>(null),bodyRef=useRef<HTMLDivElement>(null),topRef=useRef<HTMLDivElement>(null);
  const dragOrigin=useRef(0),lastPaneHeight=useRef(0);
+ const prefilledMergeRef=useRef({key:"",text:""});
  function draft(text:string){edit(text);drafts.set(project,text);onDraftChange?.(project,text)}
+ useEffect(()=>{
+   if(status?.operation!=="merge"){
+     prefilledMergeRef.current={key:"",text:""};
+     return;
+   }
+   const mergeMsg=status.mergeMessage?.trim()??"";
+   if(!mergeMsg)return;
+   const key=`${status.root}\0${status.oid}\0${mergeMsg}`;
+   if(prefilledMergeRef.current.key===key)return;
+   const current=(drafts.get(project)??"").trim();
+   prefilledMergeRef.current={key,text:current?"":mergeMsg};
+   if(!current)draft(mergeMsg);
+ },[status?.operation,status?.root,status?.oid,status?.mergeMessage]);
  async function refresh(manual=false){
    if(!manual&&(reading.current||running.current||prompt))return;
    const id=++seq.current;reading.current=true;
@@ -229,6 +243,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    void perform(busyKey,async()=>{
      await git(project,op,{...params,version});
      if(op==="commit"||op==="amend")draft("");
+     if(op==="abort"&&prefilledMergeRef.current.text&&(drafts.get(project)??"")===prefilledMergeRef.current.text)draft("");
      onDone?.();
      if(after){
        const next=await git<Status>(project,"status");
@@ -280,9 +295,16 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  }
  function show(s:Status){
   const {merge,staged,work,conflicts,sync}=groups(s);
-  const disabled=!staged.length||!msg.trim()||conflicts||s.operation==="rebase";
+  const isMerge=s.operation==="merge";
+  const disabled=conflicts||s.operation==="rebase"||!msg.trim()||(!isMerge&&!staged.length);
   const branch=s.branch||"HEAD · "+s.oid.slice(0,7);
   const opLabel=s.operation?strings.git.op[s.operation]:"";
+  const opStatusText=isMerge
+    ?(conflicts?strings.git.mergeConflicts(merge.length):strings.git.mergeReady)
+    :(conflicts?opLabel:strings.git.opReady(opLabel));
+  const primaryLabel=isMerge
+    ?(strings.git.completeMerge+(staged.length?" ("+staged.length+")":""))
+    :(strings.git.commit+(staged.length?" ("+staged.length+")":""));
   function confirmAbort(){
    if(!s.operation)return;
    ask({
@@ -408,13 +430,13 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    <div className="gCommit">
     <textarea rows={2} value={msg} placeholder={strings.git.commitPlaceholder} aria-label={strings.git.commitPlaceholder} onChange={e=>draft(e.target.value)}/>
     <button className={"gPrimary"+(busyOp?" pending":"")} disabled={!!busyOp||(!sync&&disabled)} onClick={()=>sync?act("sync"):confirmCommit()}>
-    <Icon name={busyOp||sync?"refresh":"check"}/>{busyText||(sync?strings.git.syncChanges(counts(s)):strings.git.commit+(staged.length?" ("+staged.length+")":""))}</button>
+    <Icon name={busyOp||sync?"refresh":"check"}/>{busyText||(sync?strings.git.syncChanges(counts(s)):primaryLabel)}</button>
    </div>
    <div className="gChanges">
-    {s.operation&&<div className="gRow gOpBar">
-     <strong className="clip">{opLabel}</strong>
+    {s.operation&&<div className={"gRow gOpBar"+(conflicts?" conflict":"")}>
+     <strong className="clip">{opStatusText}</strong>
      <button className="push" disabled={!!busyOp} onClick={confirmAbort}>{strings.git.abortOp}</button>
-     <button className="yes" disabled={!!busyOp||conflicts} onClick={()=>act("continue")}>{strings.git.continueOp}</button>
+     {!isMerge&&<button className="yes" disabled={!!busyOp||conflicts} onClick={()=>act("continue")}>{strings.git.continueOp}</button>}
     </div>}
     {conflicts&&!s.operation&&<div className="gNote negative">{strings.git.conflictsHint}</div>}
     <ChangeList {...{project,act,discard,tree}} kind="merge" files={merge} revision={String(revision)} busy={!!busyOp} onContextMenu={openFileMenu}/>

@@ -1050,6 +1050,7 @@ export const zhCN: Strings = {
     stashPop: "弹出储藏",
     commitPlaceholder: "提交信息",
     commit: "提交",
+    completeMerge: "完成合并",
     conflictsHint: "存在冲突，展开文件可逐块选择，或右键在资源管理器中打开处理。",
     op: {
       merge: "正在合并",
@@ -1057,6 +1058,9 @@ export const zhCN: Strings = {
       "cherry-pick": "正在拣选",
       revert: "正在还原",
     },
+    mergeConflicts: (count: number) => `合并存在 ${count} 处未解决冲突`,
+    mergeReady: "冲突已解决，待提交合并",
+    opReady: (label: string) => `${label} · 冲突已解决，可继续`,
     continueOp: "继续",
     abortOp: "中止",
     abortTitle: (label: string) => `${label} — 中止操作？`,

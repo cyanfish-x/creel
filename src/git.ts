@@ -4,7 +4,7 @@ import { makeCodedError } from "./errors";
 export type Change={path:string;original:string|null;index:string;work:string;conflict:boolean;submodule:boolean};
 export type Stash={hash:string;title:string;time:string;untracked:string|null};
 export type RepoOperation=""|"merge"|"rebase"|"cherry-pick"|"revert";
-export type Status={root:string;branch:string;oid:string;upstream:string;ahead:number;behind:number;version:string;operation?:RepoOperation;stashes?:Stash[];files:Change[]};
+export type Status={root:string;branch:string;oid:string;upstream:string;ahead:number;behind:number;version:string;operation?:RepoOperation;mergeMessage?:string;stashes?:Stash[];files:Change[]};
 export type RemoteUrl={fetch:string;push:string};
 export type Branches={local:{name:string;oid:string}[];remote:string[];remotes:string[];remoteUrls?:Record<string,RemoteUrl>};
 export type Revision={hash:string;author:string;time:string;title:string;refs:string};

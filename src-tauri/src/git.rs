@@ -51,6 +51,8 @@ struct Status {
     behind: usize,
     version: String,
     operation: String,
+    #[serde(rename = "mergeMessage", skip_serializing_if = "String::is_empty")]
+    merge_message: String,
     files: Vec<Change>,
 }
 #[derive(Serialize, Debug)]
@@ -92,6 +94,15 @@ fn redact_url(url: &str) -> String {
 fn digest(bytes: &[u8]) -> String {
     format!("{:02x?}", Sha256::digest(bytes).as_slice())
 }
+fn parse_merge_message(raw: &str) -> String {
+    raw.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 fn parse_status(raw: &str) -> Result<Status> {
     let mut s = Status {
         version: digest(raw.as_bytes()),
@@ -321,6 +332,12 @@ impl Repo {
             String::new()
         }
     }
+    fn read_merge_message(&self) -> String {
+        std::fs::read_to_string(self.git_dir.join("MERGE_MSG"))
+            .ok()
+            .map(|raw| parse_merge_message(&raw))
+            .unwrap_or_default()
+    }
     async fn status(&self) -> Result<Status> {
         let raw = self
             .git(&[
@@ -336,6 +353,9 @@ impl Repo {
         let (list, stashes) = self.stashes().await?;
         s.stashes = stashes;
         s.operation = self.operation();
+        if s.operation == "merge" {
+            s.merge_message = self.read_merge_message();
+        }
         if !s.operation.is_empty() || !list.is_empty() {
             let combined = format!("{}\n# op {}\n# stash {}", raw, s.operation, list);
             s.version = digest(combined.as_bytes());

@@ -747,3 +747,58 @@ async fn rebase_conflict_and_reveal_rejects_escape() {
     );
     assert!(opened.git_dir.is_dir());
 }
+
+#[tokio::test]
+async fn merge_message_strips_comments_and_commit_finishes_merge() {
+    assert_eq!(
+        parse_merge_message(
+            "Merge branch 'feat' into main\n\nBody line\n\n# Conflicts:\n#\tconflict.txt\n"
+        ),
+        "Merge branch 'feat' into main\n\nBody line"
+    );
+    assert_eq!(parse_merge_message("# only comment\n"), "");
+
+    let (tmp, repo) = init().await;
+    let file = tmp.path().join("m.txt");
+    fs::write(&file, "base\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+    repo.git(&["checkout", "-q", "-b", "feat"]).await.unwrap();
+    fs::write(&file, "feat\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+    repo.git(&["checkout", "-q", "main"]).await.unwrap();
+    fs::write(&file, "main\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+
+    assert!(repo.git(&["merge", "feat"]).await.is_err());
+    let conflicted = repo.status().await.unwrap();
+    assert_eq!(conflicted.operation, "merge");
+    assert!(conflicted.files.iter().any(|f| f.conflict));
+    assert!(conflicted.merge_message.contains("Merge branch 'feat'"));
+    assert!(!conflicted.merge_message.contains("# Conflicts:"));
+
+    fs::write(&file, "resolved\n").unwrap();
+    let mut mark = req(&repo, "resolve").await;
+    mark.path = "m.txt".into();
+    mark.mode = "mark".into();
+    repo.execute(&mark).await.unwrap();
+    let ready = repo.status().await.unwrap();
+    assert_eq!(ready.operation, "merge");
+    assert!(!ready.files.iter().any(|f| f.conflict));
+    assert!(ready.merge_message.contains("Merge branch 'feat'"));
+
+    let mut commit = req(&repo, "commit").await;
+    commit.message = ready.merge_message.clone();
+    repo.execute(&commit).await.unwrap();
+
+    let done = repo.status().await.unwrap();
+    assert_eq!(done.operation, "");
+    assert_eq!(done.merge_message, "");
+    let parents = repo
+        .git(&["rev-list", "--parents", "-n", "1", "HEAD"])
+        .await
+        .unwrap();
+    assert_eq!(parents.split_whitespace().count(), 3);
+}

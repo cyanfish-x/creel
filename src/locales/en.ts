@@ -1199,6 +1199,7 @@ export const en = {
     stashPop: "Pop stash",
     commitPlaceholder: "Commit message",
     commit: "Commit",
+    completeMerge: "Complete Merge",
     conflictsHint: "Conflicts detected. Expand a file to resolve hunks, or right-click to reveal in File Explorer.",
     op: {
       merge: "Merging",
@@ -1206,6 +1207,9 @@ export const en = {
       "cherry-pick": "Cherry-picking",
       revert: "Reverting",
     },
+    mergeConflicts: (count: number) => `Merge has ${count} unresolved conflict${count === 1 ? "" : "s"}`,
+    mergeReady: "Conflicts resolved — ready to commit merge",
+    opReady: (label: string) => `${label} · Conflicts resolved, ready to continue`,
     continueOp: "Continue",
     abortOp: "Abort",
     abortTitle: (label: string) => `${label} — Abort operation?`,

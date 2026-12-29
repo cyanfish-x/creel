@@ -267,6 +267,13 @@
   color: var(--accent);
   font-weight: 600;
 }
+.gOpBar.conflict {
+  border-color: color-mix(in srgb, var(--negative) 40%, var(--line));
+  background: color-mix(in srgb, var(--negative) 10%, transparent);
+}
+.gOpBar.conflict strong {
+  color: var(--negative);
+}
 .gOpBar button {
   padding: 3px 9px;
   font-size: var(--fs-12);
