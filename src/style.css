@@ -97,9 +97,10 @@ dialog::backdrop {
   --grip-color: color-mix(in srgb, var(--accent) 65%, transparent);
   --row-hover: color-mix(in srgb, var(--ink) 8%, transparent);
   --row-action-hover: color-mix(in srgb, var(--ink) 9%, transparent);
+  --default-panel-width: clamp(210px, 22vw, 266px);
   --side-w: clamp(
     200px,
-    var(--side-w-custom, clamp(210px, 22vw, 266px)),
+    var(--side-w-custom, var(--default-panel-width)),
     min(420px, max(200px, calc(100vw - 360px)))
   );
   display: flex;

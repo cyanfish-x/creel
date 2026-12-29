@@ -7,7 +7,7 @@ export const NO_PROJECT_KEY = "__no_project__";
 
 const MAX_FOLDERS = 50;
 const MAX_DRAFTS_PER_BUCKET = 100;
-const DOCK_MIN_WIDTH = 275;
+const DOCK_MIN_WIDTH = 200;
 const DOCK_MAX_WIDTH = 1200;
 export const FILE_TREE_MIN_WIDTH = 140;
 const FILE_TREE_MAX_WIDTH = 480;

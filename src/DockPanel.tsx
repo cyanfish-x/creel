@@ -43,7 +43,7 @@ type Props = {
   onGitStatus: (projectId: number, next: Status | null) => void;
   onGitDraft?: (projectId: number, text: string) => void;
   width?: number | null;
-  onWidthChange?: (width: number) => void;
+  onWidthChange?: (width: number | null) => void;
   fileTreeWidth?: number | null;
   onFileTreeWidthChange?: (width: number) => void;
   onRequestOpenFileSearch?: () => void;
@@ -75,6 +75,7 @@ export function DockPanel({
 }: Props) {
   const { mode } = useTheme();
   const panelRef = useRef<HTMLDivElement>(null);
+  const drag = useRef({ x: 0, width: 0 });
   const [resizing, setResizing] = useState(false);
   const s = useStrings();
 
@@ -133,8 +134,13 @@ export function DockPanel({
         role="separator"
         aria-orientation="vertical"
         aria-label={s.dock.resizeAria}
+        onDoubleClick={() => {
+          panelRef.current?.style.removeProperty("--width");
+          onWidthChange?.(null);
+        }}
         onPointerDown={(e) => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 || !panelRef.current) return;
+          drag.current = { x: e.clientX, width: panelRef.current.offsetWidth };
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
           setResizing(true);
@@ -143,18 +149,31 @@ export function DockPanel({
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             panelRef.current?.style.setProperty(
               "--width",
-              `${Math.round(innerWidth - e.clientX)}px`,
+              `${Math.round(drag.current.width + drag.current.x - e.clientX)}px`,
             );
           }
         }}
         onPointerUp={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
-            onWidthChange?.(Math.round(innerWidth - e.clientX));
+            if (e.clientX !== drag.current.x && panelRef.current) {
+              panelRef.current.style.setProperty(
+                "--width",
+                `${Math.round(drag.current.width + drag.current.x - e.clientX)}px`,
+              );
+              // 使用经过 CSS clamp 约束后的实际渲染宽度落盘，避免拖超窗口上限后保存过大值。
+              const next = Math.round(panelRef.current.offsetWidth);
+              panelRef.current.style.setProperty("--width", `${next}px`);
+              if (next !== drag.current.width) onWidthChange?.(next);
+            }
           }
           setResizing(false);
         }}
-        onPointerCancel={() => setResizing(false)}
+        onPointerCancel={() => {
+          if (width) panelRef.current?.style.setProperty("--width", width + "px");
+          else panelRef.current?.style.removeProperty("--width");
+          setResizing(false);
+        }}
       />
 
       <div className="dockTabBar">

@@ -55,7 +55,7 @@ describe("persistence helpers", () => {
   test("clamps dock width and handles invalid inputs", () => {
     expect(clampDockWidth(null)).toBeNull();
     expect(clampDockWidth(Number.NaN)).toBeNull();
-    expect(clampDockWidth(100)).toBe(275);
+    expect(clampDockWidth(100)).toBe(200);
     expect(clampDockWidth(420.6)).toBe(421);
     expect(clampDockWidth(5000)).toBe(1200);
   });

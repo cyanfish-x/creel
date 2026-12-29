@@ -1,4 +1,4 @@
-#dock{position:relative;flex:none;width:clamp(275px,var(--width,26vw),min(48vw,100vw - 765px));display:flex;flex-direction:column;border-left:1px solid var(--line);background:#fafbfc;font-size:13px}
+#dock{container-type:inline-size;position:relative;flex:none;width:clamp(200px,var(--width,clamp(210px,22vw,266px)),min(48vw,100vw - 765px));display:flex;flex-direction:column;border-left:1px solid var(--line);background:#fafbfc;font-size:13px}
 #grip{position:absolute;left:-4px;width:8px;top:0;bottom:0;cursor:ew-resize;touch-action:none;z-index:1}
 #grip:hover,#grip:active{background:#24927b40}
 #showDock svg,#hideDock svg{transform:scaleX(-1)}

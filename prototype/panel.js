@@ -92,9 +92,10 @@ dock.onclick=e=>{
  else if(active==='git')return gitPanel.click(s,b,draw)
  else return
  draw()
- if(d.path&&active==='files'&&s.file===d.path)pane.lastElementChild.scrollIntoView({block:'nearest'})
+
 }
 const grip=$('grip')
+grip.ondblclick=()=>dock.style.removeProperty('--width')
 grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
 grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))dock.style.setProperty('--width',innerWidth-e.clientX+'px')}
 window.refreshDock()

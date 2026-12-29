@@ -1,5 +1,5 @@
 .gitDock {
-  --dock-w: clamp(275px, var(--width, 26vw), min(48vw, 100vw - 765px));
+  --dock-w: clamp(200px, var(--width, var(--default-panel-width)), min(48vw, 100vw - 765px));
   position: relative;
   flex: none;
   width: var(--dock-w);

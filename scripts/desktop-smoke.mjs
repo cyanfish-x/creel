@@ -177,6 +177,30 @@ try {
   await editor.locator(".mentionPill").getByText("sample.txt").waitFor();
   assert((await editor.innerText()).includes("未发送的草稿"));
   await fileMenu.waitFor({state:"hidden"});
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
+  });
+  {
+    const left = await page.locator(".workspaceShell > aside").evaluate(el => el.offsetWidth);
+    const right = page.locator(".gitDock");
+    assert.equal(await right.evaluate(el => el.offsetWidth), left);
+    const grip = right.locator(".gGrip");
+    await grip.hover();
+    const box = await grip.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(box.x - (400 - left), box.y + 40, {steps: 5});
+    await page.mouse.up();
+    assert(await right.evaluate(el => el.offsetWidth) > left);
+    await page.locator(".fvBody:not(.treeOverlay) .fvTreeGrip").waitFor();
+    const emptyButton = page.locator(".fvEmptyOpenBtn");
+    const room = await emptyButton.evaluate(el => el.parentElement.clientWidth - el.offsetWidth);
+    assert(room >= 40);
+    await grip.dblclick();
+    await page.waitForFunction(w => document.querySelector(".gitDock").offsetWidth === w, left);
+    await page.locator(".fvBody.treeOverlay").waitFor();
+  }
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
   await showTree();
   await sample.click();
   await page.getByText("creel-preview-check", {exact:true}).first().waitFor();
@@ -228,7 +252,6 @@ try {
   await toggleTree.click();
   await treeGrip.waitFor();
   await page.locator(".dockChatTab").click();
-  const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 1000, height: 720, deviceScaleFactor: 1, mobile: false,
   });
