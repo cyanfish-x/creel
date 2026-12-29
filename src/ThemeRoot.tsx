@@ -25,6 +25,10 @@ export function useTheme() {
   return theme;
 }
 
+export function useOptionalTheme() {
+  return useContext(ThemeContext);
+}
+
 // 将主题更新限制在根节点和显式消费者，避免重新构建历史会话和搜索结果。
 export function ThemeRoot({ appRef, sideResizing, sideWidth, children, onClick }: {
   appRef: React.Ref<HTMLDivElement>;

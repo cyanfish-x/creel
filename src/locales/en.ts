@@ -851,6 +851,15 @@ export const en = {
   markdown: {
     copyCode: "Copy code",
     clickToPreview: (path: string) => `${path} (click to preview)`,
+    mermaidDiagram: "Diagram",
+    mermaidSource: "Source",
+    mermaidZoom: "Zoom diagram",
+    mermaidRendering: "Rendering diagram…",
+    mermaidUnsupported: (diagramType?: string) =>
+      diagramType
+        ? `Diagram type "${diagramType}" is not supported yet, showing source`
+        : "Unsupported diagram type, showing source",
+    mermaidRenderFailed: "Unable to render diagram, showing source",
   },
   sidebar: {
     justNow: "now",

@@ -1,9 +1,11 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { useStrings } from "./i18n";
+import { isMermaidLanguage } from "./mermaid";
+import { MermaidBlock } from "./MermaidBlock";
 import {
   isImageFile,
   isSvgFile,
@@ -208,6 +210,41 @@ export function splitFrontmatter(content: string): {
   return { entries, body };
 }
 
+type PreviewHastNode = {
+  type?: string;
+  value?: string;
+  properties?: { className?: unknown };
+  children?: PreviewHastNode[];
+};
+
+function PreviewPre({
+  children,
+  node,
+}: {
+  children?: ReactNode;
+  node?: PreviewHastNode;
+}) {
+  const code = node?.children?.[0];
+  const classes =
+    code?.type === "element" ? code.properties?.className : undefined;
+  const language = Array.isArray(classes)
+    ? classes
+        .map(String)
+        .find((name) => name.startsWith("language-"))
+        ?.slice(9)
+    : undefined;
+  const rawText =
+    code?.type === "element" && code.children
+      ? code.children
+          .map((child) => (child.type === "text" ? (child.value ?? "") : ""))
+          .join("")
+      : "";
+  if (isMermaidLanguage(language) && rawText.trim()) {
+    return <MermaidBlock code={rawText} />;
+  }
+  return <pre>{children}</pre>;
+}
+
 export const MarkdownPreview = memo(function MarkdownPreview({
   content,
   projectId,
@@ -217,6 +254,8 @@ export const MarkdownPreview = memo(function MarkdownPreview({
 }: Props) {
   const s = useStrings();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const onOpenFileRef = useRef(onOpenFile);
+  onOpenFileRef.current = onOpenFile;
   const { entries: frontmatter, body } = useMemo(
     () => splitFrontmatter(content),
     [content],
@@ -268,7 +307,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
                 type="button"
                 className="fileRefLink"
                 title={title || s.markdown.clickToPreview(resolved)}
-                onClick={() => onOpenFile(resolved)}
+                onClick={() => onOpenFileRef.current(resolved)}
               >
                 {children}
               </button>
@@ -277,13 +316,14 @@ export const MarkdownPreview = memo(function MarkdownPreview({
         }
         return <span title={title || href}>{children}</span>;
       },
+      pre: PreviewPre,
       table: ({ children }) => (
         <div className="table">
           <table>{children}</table>
         </div>
       ),
     }),
-    [projectId, filePath, external, onOpenFile, s],
+    [projectId, filePath, external, s],
   );
 
   return (

@@ -705,6 +705,15 @@ export const zhCN: Strings = {
   markdown: {
     copyCode: "复制代码",
     clickToPreview: (path: string) => `${path}（点击预览）`,
+    mermaidDiagram: "图表",
+    mermaidSource: "源码",
+    mermaidZoom: "放大图表",
+    mermaidRendering: "正在渲染图表…",
+    mermaidUnsupported: (diagramType?: string) =>
+      diagramType
+        ? `暂不支持 "${diagramType}" 图表类型，已显示源码`
+        : "暂不支持该图表类型，已显示源码",
+    mermaidRenderFailed: "图表语法有误或无法渲染，已显示源码",
   },
   sidebar: {
     justNow: "刚刚",

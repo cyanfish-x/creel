@@ -31,6 +31,8 @@ import {
 import { formatError } from "./errors";
 import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
+import { isMermaidLanguage } from "./mermaid";
+import { MermaidBlock } from "./MermaidBlock";
 import { MessageActions } from "./MessageActions";
 import type {
   ActivityKindKey,
@@ -151,6 +153,35 @@ function InlineCode({
   return <code className={className}>{children}</code>;
 }
 
+type HastNode = {
+  type?: string;
+  value?: string;
+  properties?: { className?: unknown };
+  children?: HastNode[];
+};
+
+function ReplyPre({ children, node }: { children?: ReactNode; node?: HastNode }) {
+  const code = node?.children?.[0];
+  const classes = code?.type === "element" ? code.properties?.className : undefined;
+  const language = Array.isArray(classes)
+    ? classes.map(String).find((name) => name.startsWith("language-"))?.slice(9)
+    : undefined;
+  const rawText =
+    code?.type === "element" && code.children
+      ? code.children
+          .map((child) => (child.type === "text" ? (child.value ?? "") : ""))
+          .join("")
+      : "";
+  if (isMermaidLanguage(language) && rawText.trim()) {
+    return <MermaidBlock code={rawText} />;
+  }
+  return (
+    <CodeBlock language={language} text={rawText}>
+      {children}
+    </CodeBlock>
+  );
+}
+
 export const TextBlock = memo(function TextBlock({
   text,
   projectPath,
@@ -186,19 +217,7 @@ export const TextBlock = memo(function TextBlock({
         }
         return <span>{children}</span>;
       },
-      pre: ({ children, node }) => {
-        const code = node?.children[0];
-        const classes = code?.type === "element" ? code.properties.className : undefined;
-        const language = Array.isArray(classes)
-          ? classes.map(String).find(name => name.startsWith("language-"))?.slice(9)
-          : undefined;
-        const content = code?.type === "element" ? code.children[0] : undefined;
-        return (
-          <CodeBlock language={language} text={content?.type === "text" ? content.value : ""}>
-            {children}
-          </CodeBlock>
-        );
-      },
+      pre: ReplyPre,
       code: ({ className, children }) => (
         <InlineCode
           className={className}
