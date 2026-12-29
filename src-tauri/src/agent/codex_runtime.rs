@@ -150,7 +150,7 @@ pub(super) fn spawn(cwd: &Path, manual_path: Option<&str>) -> Result<tokio::proc
     spawn_with_proxy(&exe, &spawn_args(), cwd, &[])
 }
 
-pub(super) fn session(cwd: &Path, old: &Option<String>, mode: Option<&str>) -> Value {
+pub(super) fn session(cwd: &Path, old: Option<&str>, mode: Option<&str>) -> Value {
     let (sandbox, approval_policy, reviewer) = approval::codex_mode_params(mode);
     let (method, mut params) = (
         if old.is_some() {
@@ -223,7 +223,7 @@ pub(super) fn delta(msg: &Value) -> Option<&str> {
 
 pub async fn run(
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     manual_path: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
@@ -259,7 +259,7 @@ pub async fn run(
 
 pub(super) async fn exchange_with_images(
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
     stop: oneshot::Receiver<()>,
@@ -270,6 +270,7 @@ pub(super) async fn exchange_with_images(
     (mut input, output): (impl AsyncWrite + Unpin, impl AsyncRead + Unpin),
 ) -> Result<RunOutcome> {
     let mut on_sent = Some(on_sent);
+    let mut active_thread: Option<String> = native.map(str::to_owned);
     let (text, choice) = prompt;
     let mut lines = BufReader::new(output).lines();
     write(&mut input, initialize()).await?;
@@ -320,7 +321,7 @@ pub(super) async fn exchange_with_images(
                     continue;
                 }
                 write(&mut input, json!({"id":"steer","method":"turn/steer","params":{
-                    "threadId":native,"expectedTurnId":req.turn_id,
+                    "threadId":active_thread,"expectedTurnId":req.turn_id,
                     "input":build_user_input_with_images(&req.text, &Value::Null, &[])
                 }})).await?;
                 steer_pending = Some(req);
@@ -416,8 +417,8 @@ pub(super) async fn exchange_with_images(
                             }
                         }
                         write(&mut input, req).await?;
-                        *native = Some(id.to_owned());
                         sent = true;
+                        active_thread = Some(id.to_owned());
                         if let Some(cb) = on_sent.take() {
                             cb(id);
                         }
@@ -426,7 +427,7 @@ pub(super) async fn exchange_with_images(
                     _ if sent => {
                         let p = &msg["params"];
                         if let Some(incoming_thread) = p["threadId"].as_str() {
-                            if Some(incoming_thread) != native.as_deref() {
+                            if Some(incoming_thread) != active_thread.as_deref() {
                                 if let Some(path) = subagents.get(incoming_thread).cloned() {
                                     if let Some(ev) = subagent_stream_event(
                                         &msg,
@@ -527,7 +528,7 @@ pub(super) async fn exchange_with_images(
             let cancel = json!({
                 "id":4,
                 "method":"turn/interrupt",
-                "params":{"threadId":native,"turnId":turn}
+                "params":{"threadId":active_thread,"turnId":turn}
             });
             match timeout(Duration::from_secs(3), write(&mut input, cancel)).await {
                 Ok(Ok(())) => interrupted = true,

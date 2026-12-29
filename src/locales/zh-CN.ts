@@ -816,6 +816,7 @@ export const zhCN: Strings = {
     steerTextOnly: "仅支持文字引导，图片请排队发送",
     waitTurn: "等待当前轮次开始",
     stopFailed: (err: string) => `停止请求失败 · ${err}`,
+    sendUndelivered: (err: string) => `消息未发送 · ${err}`,
     collapseSidebar: "收起左侧栏",
     openSidebar: "打开左侧栏",
     searchChatsTitle: "搜索对话 (Ctrl P)",

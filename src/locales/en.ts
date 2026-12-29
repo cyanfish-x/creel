@@ -967,6 +967,7 @@ export const en = {
     steerTextOnly: "Queue images separately. Steering supports text only.",
     waitTurn: "Waiting for turn to start",
     stopFailed: (err: string) => `Failed to stop: ${err}`,
+    sendUndelivered: (err: string) => `Message not sent · ${err}`,
     collapseSidebar: "Collapse sidebar",
     openSidebar: "Open sidebar",
     searchChatsTitle: "Search chats (Ctrl P)",

@@ -786,3 +786,107 @@ test("分叉结果晚到时只新增一条历史，保留同名跨助手会话�
   expect(fork.draft).toBe("");
   expect(fork.attachments ?? []).toEqual([]);
 });
+
+test("未送达失败时回滚占位轮次并恢复草稿与附件，已送达失败则保留轮次", () => {
+  const img1 = { id: "img-1", path: "a.png", mime: "image/png", name: "a.png" };
+  const img2 = { id: "img-2", path: "b.png", mime: "image/png", name: "b.png" };
+
+  // 1. 新建会话首轮在连接/配置阶段失败（delivered: false）：清空占位轮次、恢复草稿和附件、记录 sendError，不进侧栏历史。
+  const brandNew = {
+    ...chat("new-1"),
+    status: "connecting",
+    draft: "",
+    attachments: [],
+    turns: [{ question: "帮我排查问题", images: [img1], reply: "", notice: "", started: 100 }],
+  };
+  const [rolled] = receive(
+    [brandNew],
+    "new-1",
+    0,
+    { finished: true, error: "Unknown model ID", delivered: false },
+    200,
+    true,
+  );
+  expect(rolled.status).toBe("");
+  expect(rolled.turns).toEqual([]);
+  expect(rolled.draft).toBe("帮我排查问题");
+  expect(rolled.attachments).toEqual([img1]);
+  expect(rolled.sendError).toBe("Unknown model ID");
+  expect(rolled.unread).toBe(false);
+  expect(chatHistory([rolled], "")).toEqual([]);
+  expect(newChatDraft([rolled], rolled.project)?.id).toBe("new-1");
+
+  // 2. 连接期间用户已输入新草稿/新附件时，无损合并且附件按 id 去重。
+  const typedWhileConnecting = {
+    ...brandNew,
+    draft: "补充说明",
+    attachments: [img1, img2],
+  };
+  const [merged] = receive(
+    [typedWhileConnecting],
+    "new-1",
+    0,
+    { finished: true, error: "network EOF", delivered: false },
+    210,
+    false,
+  );
+  expect(merged.draft).toBe("帮我排查问题\n补充说明");
+  expect(merged.attachments).toEqual([img1, img2]);
+
+  // 3. 连接阶段用户主动停止且未送达：回滚占位轮次、恢复草稿且不报 sendError。
+  const [stoppedBeforeSend] = receive(
+    [brandNew],
+    "new-1",
+    0,
+    { finished: true, stopped: true, delivered: false },
+    220,
+    false,
+  );
+  expect(stoppedBeforeSend.turns).toEqual([]);
+  expect(stoppedBeforeSend.draft).toBe("帮我排查问题");
+  expect(stoppedBeforeSend.sendError).toBeUndefined();
+
+  // 4. 已有会话续聊未送达：仅回滚末轮，保留原历史、暂停后续队列并标记后台未读。
+  const existing = {
+    ...chat("ex-1"),
+    nativeId: "sid-1",
+    status: "connecting",
+    draft: "",
+    queue: [{ text: "下一条", images: [], choice: {}, interrupt: true }],
+    turns: [
+      { question: "首轮", reply: "已完成", notice: "", started: 50, outcome: "completed" },
+      { question: "第二轮", reply: "", notice: "", started: 150 },
+    ],
+  };
+  const [existingRolled] = receive(
+    [existing],
+    "ex-1",
+    1,
+    { finished: true, error: "config failed", delivered: false },
+    250,
+    true,
+  );
+  expect(existingRolled.turns).toHaveLength(1);
+  expect(existingRolled.turns[0].question).toBe("首轮");
+  expect(existingRolled.draft).toBe("第二轮");
+  expect(existingRolled.sendError).toBe("config failed");
+  expect(existingRolled.queuePaused).toBe(true);
+  expect(existingRolled.queue?.[0].interrupt).toBe(false);
+  expect(existingRolled.unread).toBe(true);
+  expect(existingRolled.lastPromptAt).toBe(50);
+
+  // 5. 已送达后失败（delivered: true）：保留失败轮次，不覆盖草稿、不设 sendError。
+  const [deliveredErr] = receive(
+    [brandNew],
+    "new-1",
+    0,
+    { finished: true, error: "stream broken", delivered: true },
+    300,
+    false,
+  );
+  expect(deliveredErr.turns).toHaveLength(1);
+  expect(deliveredErr.turns[0].outcome).toBe("failed");
+  expect(deliveredErr.turns[0].error).toBe("stream broken");
+  expect(deliveredErr.draft).toBe("");
+  expect(deliveredErr.sendError).toBeUndefined();
+});

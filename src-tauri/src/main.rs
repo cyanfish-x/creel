@@ -1144,7 +1144,7 @@ async fn send(
     let (tx, rx) = oneshot::channel();
     let (stx, srx) = mpsc::channel(1);
     let (atx, arx) = mpsc::channel(32);
-    let (cwd, mut id, app_data_dir) = {
+    let (cwd, existing_native, app_data_dir) = {
         let mut store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
@@ -1184,11 +1184,12 @@ async fn send(
         }
     }
     let latest_ctx = Mutex::new(None::<Value>);
+    let committed_native = Mutex::new(None::<String>);
     let manual_path = local_config.cli_path(&agent);
     let result = agent::run(
         &agent,
         &cwd,
-        &mut id,
+        existing_native.as_deref(),
         app_data_dir.as_deref(),
         manual_path.as_deref(),
         (&text, &choice),
@@ -1197,7 +1198,25 @@ async fn send(
         arx,
         srx,
         |native_id| {
-            // 新建会话首次拿到原生 ID 后立即下发给前端，避免刷新列表时因未绑定 nativeId 重复显示。
+            // 单点提交：仅在 prompt 真正送出/被受理后绑定后端会话、来源目录与前端 nativeId。
+            {
+                *committed_native.lock().unwrap() = Some(native_id.to_owned());
+                let mut store = state.lock().unwrap();
+                if let Some(session) = store.sessions.get_mut(&key) {
+                    session.native = Some(native_id.to_owned());
+                }
+                if caps.supports_profiles {
+                    if let Some(resolved_dir) = app_data_dir
+                        .as_deref()
+                        .or_else(|| adapter.default_app_data_dir())
+                    {
+                        store
+                            .session_dirs
+                            .entry((agent.clone(), native_id.to_owned()))
+                            .or_insert_with(|| resolved_dir.to_owned());
+                    }
+                }
+            }
             let _ = events.send(json!({ "nativeId": native_id }));
             if !image_metas.is_empty() {
                 if let Some(idx) = turn_index {
@@ -1219,38 +1238,35 @@ async fn send(
         },
     )
     .await;
-    if let (Some(nid), Some(cu)) = (id.as_deref(), latest_ctx.into_inner().unwrap()) {
+    let committed_id = committed_native.into_inner().unwrap();
+    let delivered = committed_id.is_some();
+    let effective_id = committed_id.as_deref().or(existing_native.as_deref());
+    if let (Some(nid), Some(cu)) = (effective_id, latest_ctx.into_inner().unwrap()) {
         usage_cache.store_context(&agent, nid, cu);
     }
     let mut store = state.lock().unwrap();
-    if let Some(nid) = id.as_deref() {
+    if let Some(nid) = committed_id.as_deref() {
         history_cache.invalidate_session(&agent, nid);
         adapter.refresh_index(&app, true);
-        if caps.supports_profiles {
-            if let Some(resolved_dir) = app_data_dir
-                .clone()
-                .or_else(|| adapter.default_app_data_dir().map(str::to_owned))
-            {
-                store
-                    .session_dirs
-                    .entry((agent.clone(), nid.to_owned()))
-                    .or_insert(resolved_dir);
-            }
-        }
     }
     let session = store.sessions.get_mut(&key).unwrap();
-    session.native = id;
     session.busy = false;
     session.stop = None;
     session.steer = None;
     session.approval = None;
     drop(store);
     tray::refresh(&app);
-    // 终态与增量走同一有序通道，避免大输出晚于命令返回。
+    // 终态与增量走同一有序通道，避免大输出晚于命令返回；delivered 透出是否已送达 CLI。
     let finish_event = match result {
-        Ok(agent::RunOutcome::Completed) => serde_json::json!({"finished": true}),
-        Ok(agent::RunOutcome::Stopped) => serde_json::json!({"finished": true, "stopped": true}),
-        Err(err) => serde_json::json!({"finished": true, "error": err}),
+        Ok(agent::RunOutcome::Completed) => {
+            serde_json::json!({"finished": true, "delivered": delivered})
+        }
+        Ok(agent::RunOutcome::Stopped) => {
+            serde_json::json!({"finished": true, "stopped": true, "delivered": delivered})
+        }
+        Err(err) => {
+            serde_json::json!({"finished": true, "error": err, "delivered": delivered})
+        }
     };
     events.send(finish_event).map_err(|e| e.to_string())
 }

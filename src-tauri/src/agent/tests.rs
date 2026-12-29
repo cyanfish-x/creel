@@ -2321,7 +2321,7 @@ async fn steer_targets_active_turn_and_rejection_keeps_stream_alive() {
     let (tx, srx) = mpsc::channel(1);
     let task = tokio::spawn(async move {
         exchange_with_images(
-            "codex", Path::new("demo"), &mut None, ("hello", &json!({})),
+            "codex", Path::new("demo"), None, ("hello", &json!({})),
             &[], rx, arx, srx, |_| {}, |_| Ok(()), (writer, reader),
         ).await
     });
@@ -2777,4 +2777,102 @@ async fn codex_ignores_empty_model_and_effort_strings() {
     let turn_start = calls.iter().find(|c| c["method"] == "turn/start").unwrap();
     assert!(turn_start["params"].get("model").is_none());
     assert!(turn_start["params"].get("effort").is_none());
+}
+
+#[tokio::test]
+async fn pre_prompt_failure_does_not_commit_empty_native_session() {
+    // 1. ACP 新建会话：session/new 成功但 set_config_option 失败，不得触发 on_sent 也不得提交空 sessionId。
+    let acp_frames = [
+        json!({"id":1,"result":{}}),
+        json!({
+            "id":2,
+            "result":{
+                "sessionId":"empty-acp-sid",
+                "configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon"}]}]
+            }
+        }),
+        json!({"id":5,"error":{"message":"Unknown model ID: gemini-helium"}}),
+    ];
+    let acp_in = acp_frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut acp_out = Vec::new();
+    let mut acp_native = None;
+    let (_tx, rx) = oneshot::channel();
+    let (_atx, arx) = mpsc::channel(4);
+    let err = exchange(
+        "agy",
+        Path::new("demo"),
+        &mut acp_native,
+        ("hello", &json!({"model":"gemini-helium"})),
+        rx,
+        arx,
+        |_| Ok(()),
+        (&mut acp_out, acp_in.as_bytes()),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("Unknown model ID: gemini-helium"), "unexpected: {err}");
+    assert!(acp_native.is_none());
+    assert!(!String::from_utf8(acp_out).unwrap().contains("session/prompt"));
+
+    // 2. ACP 续聊失败：保留已有 nativeId，不触发 on_sent。
+    let existing = Some("existing-acp-sid".to_owned());
+    let mut on_sent_called = false;
+    let mut resume_out = Vec::new();
+    let (_tx2, rx2) = oneshot::channel();
+    let (_atx2, arx2) = mpsc::channel(4);
+    let (_stx2, srx2) = mpsc::channel(1);
+    let resume_err = exchange_with_images(
+        "agy",
+        Path::new("demo"),
+        existing.as_deref(),
+        ("follow up", &json!({"model":"gemini-helium"})),
+        &[],
+        rx2,
+        arx2,
+        srx2,
+        |_| {
+            on_sent_called = true;
+        },
+        |_| Ok(()),
+        (&mut resume_out, acp_in.as_bytes()),
+    )
+    .await
+    .unwrap_err();
+    assert!(resume_err.contains("Unknown model ID: gemini-helium"));
+    assert!(!on_sent_called);
+    assert_eq!(existing.as_deref(), Some("existing-acp-sid"));
+
+    // 3. Codex 新建线程：策略校验在 turn/start 前失败，不得提交空 threadId。
+    let codex_frames = [
+        json!({"id":1,"result":{}}),
+        json!({"id":2,"result":{"thread":{"id":"empty-codex-tid"},"sandbox":{"type":"dangerFullAccess"},"approvalPolicy":"never","approvalsReviewer":"user"}}),
+    ];
+    let codex_in = codex_frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut codex_out = Vec::new();
+    let mut codex_native = None;
+    let (_tx3, rx3) = oneshot::channel();
+    let (_atx3, arx3) = mpsc::channel(4);
+    let codex_err = exchange(
+        "codex",
+        Path::new("demo"),
+        &mut codex_native,
+        ("hello", &json!({"mode":"read-only"})),
+        rx3,
+        arx3,
+        |_| Ok(()),
+        (&mut codex_out, codex_in.as_bytes()),
+    )
+    .await
+    .unwrap_err();
+    assert!(!codex_err.is_empty());
+    assert!(codex_native.is_none());
+    assert!(!String::from_utf8(codex_out).unwrap().contains("turn/start"));
 }

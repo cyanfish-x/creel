@@ -2541,7 +2541,7 @@ function App({
       return;
     }
     patch(active, c => ({
-      ...c, draft: "", attachments: [], steerError: undefined,
+      ...c, draft: "", attachments: [], steerError: undefined, sendError: undefined,
       queue: next.interrupt ? [next, ...(c.queue ?? [])] : [...(c.queue ?? []), next],
     }));
     if (next.interrupt) await stopTurn();
@@ -2628,6 +2628,7 @@ function App({
       historyError: "",
       runningMode: mode,
       steerError: undefined,
+      sendError: undefined,
       lastPromptAt: startedAt,
       updatedAt: Math.max(c.updatedAt ?? 0, startedAt),
       ...(queued
@@ -2647,6 +2648,7 @@ function App({
     }));
     const events = new Channel<Event>();
     let sawContext = false;
+    let sawDelivered = false;
     const enqueue = eventQueue(
       (batch) => {
         if (batch.some((e) => e.contextUsage)) sawContext = true;
@@ -2686,7 +2688,21 @@ function App({
       },
       () => selectedId.current !== active || !foregroundRef.current,
     );
-    events.onmessage = enqueue;
+    events.onmessage = (event) => {
+      if (
+        event.nativeId ||
+        event.delivered === true ||
+        event.delta ||
+        event.activity ||
+        event.approval ||
+        event.phase === "generating" ||
+        event.phase === "thinking" ||
+        event.phase === "replying"
+      ) {
+        sawDelivered = true;
+      }
+      enqueue(event);
+    };
     try {
       await invoke("send", {
         ...params,
@@ -2702,7 +2718,7 @@ function App({
         events,
       });
     } catch (error) {
-      enqueue({ finished: true, error: String(error) });
+      enqueue({ finished: true, error: String(error), delivered: sawDelivered });
     }
   }
   return (
@@ -4210,6 +4226,11 @@ function App({
               </div>
             )}
             {current.steerError && <div className="attNotice">{current.steerError}</div>}
+            {current.sendError && (
+              <div className="attNotice">
+                {strings.main.sendUndelivered(formatError(current.sendError, strings.errors))}
+              </div>
+            )}
             {attachments.length > 0 && (
               <div className="composerAttachments" aria-label={strings.main.pendingImagesAria}>
                 {attachments.map((img) => {

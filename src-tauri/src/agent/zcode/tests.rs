@@ -41,7 +41,8 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
     let (a, b) = tokio::io::duplex(8192);
     let (output, input) = tokio::io::split(a);
     let client = Client::from_pipes(None, input, output);
-    let mut native = (scenario == "yolo").then(|| "s".to_owned());
+    let native = (scenario == "yolo").then(|| "s".to_owned());
+    let committed = Mutex::new(native.clone());
     let (cancel, stop) = tokio::sync::oneshot::channel();
     let (approve, approvals) = tokio::sync::mpsc::channel(1);
     let (_tx, steering) = tokio::sync::mpsc::channel(1);
@@ -60,7 +61,7 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
     }];
     let req = RunRequest {
         cwd: dir.path(),
-        native: &mut native,
+        native: native.as_deref(),
         manual_path: None,
         app_data_dir: None,
         images: if scenario.starts_with("image-") {
@@ -72,7 +73,9 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
         stop,
         approvals,
         steering,
-        on_sent: Box::new(|_| {}),
+        on_sent: Box::new(|id| {
+            *committed.lock().unwrap() = Some(id.to_owned());
+        }),
         emit: Box::new(|e| {
             if let Some(id) = e["approval"]["id"].as_str() {
                 let option = match scenario {
@@ -155,7 +158,12 @@ async fn exchange(scenario: &str) -> (Result<RunOutcome>, String, Vec<Value>, Op
     })
     .await
     .unwrap();
-    (result, trace, events.into_inner().unwrap(), native)
+    (
+        result,
+        trace,
+        events.into_inner().unwrap(),
+        committed.into_inner().unwrap(),
+    )
 }
 #[tokio::test]
 async fn applies_requested_mode_before_send() {

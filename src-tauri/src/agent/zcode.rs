@@ -311,7 +311,7 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
         _ => return Err("ZCode 不支持该权限模式".into()),
     };
     let init = async {
-        let s = if let Some(id) = req.native.as_ref() {
+        let s = if let Some(id) = req.native {
             c.call(
                 "session/resume",
                 json!({"sessionId":id,"workspace":workspace(req.cwd)}),
@@ -328,7 +328,7 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
             .as_str()
             .ok_or("ZCode 未返回会话 ID")?
             .to_owned();
-        if req.native.as_ref().is_some_and(|old| old != &id) {
+        if req.native.is_some_and(|old| old != id) {
             return Err("ZCode 会话不匹配".to_string());
         }
         if !req.images.is_empty() {
@@ -378,7 +378,6 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
     let mut callback = Some(req.on_sent);
     let mut bind = || {
         if let Some(cb) = callback.take() {
-            *req.native = Some(id.clone());
             cb(&id);
         }
     };
@@ -526,7 +525,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let cwd = folder.path();
         let choice = query_catalog(cwd, None).await.unwrap();
-        let mut native = None;
+        let native = std::sync::Mutex::new(None::<String>);
         let output = std::sync::Mutex::new(String::new());
         let snapshot = std::sync::Mutex::new(String::new());
         let (_stop, stop) = tokio::sync::oneshot::channel();
@@ -534,7 +533,7 @@ mod tests {
         let (_steer, steering) = tokio::sync::mpsc::channel(1);
         let req = RunRequest {
             cwd,
-            native: &mut native,
+            native: None,
             app_data_dir: None,
             manual_path: None,
             prompt: ("Do not use tools. Reply only CREEL-645.", &choice),
@@ -542,7 +541,9 @@ mod tests {
             stop,
             approvals,
             steering,
-            on_sent: Box::new(|_| {}),
+            on_sent: Box::new(|id| {
+                *native.lock().unwrap() = Some(id.to_owned());
+            }),
             emit: Box::new(|v| {
                 if let Some(s) = v["delta"].as_str() {
                     output.lock().unwrap().push_str(s);
@@ -562,7 +563,7 @@ mod tests {
         );
         assert!(output.lock().unwrap().contains("CREEL-645"));
         assert!(snapshot.lock().unwrap().contains("CREEL-645"));
-        let id = native.unwrap();
+        let id = native.into_inner().unwrap().unwrap();
         let history = load(cwd, &id, None).await.unwrap();
         assert!(history["turns"][0]["reply"]
             .as_str()

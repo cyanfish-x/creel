@@ -69,7 +69,7 @@ pub struct Steer {
 
 pub struct RunRequest<'a> {
     pub cwd: &'a Path,
-    pub native: &'a mut Option<String>,
+    pub native: Option<&'a str>,
     pub app_data_dir: Option<&'a str>,
     pub manual_path: Option<&'a str>,
     pub prompt: (&'a str, &'a Value),
@@ -304,7 +304,7 @@ pub(super) async fn encode_images_base64(images: &[PreparedImage]) -> Result<Vec
 pub async fn run(
     name: &str,
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     app_data_dir: Option<&str>,
     manual_path: Option<&str>,
     prompt: (&str, &Value),
@@ -373,9 +373,9 @@ fn spawn_args<'a>(
 #[cfg(test)]
 fn session(agy: bool, cwd: &Path, old: &Option<String>, mode: Option<&str>) -> Value {
     if agy {
-        acp_runtime::session(cwd, old)
+        acp_runtime::session(cwd, old.as_deref())
     } else {
-        codex_runtime::session(cwd, old, mode)
+        codex_runtime::session(cwd, old.as_deref(), mode)
     }
 }
 #[cfg(test)]
@@ -410,26 +410,33 @@ async fn exchange(
     emit: impl Fn(Value) -> Result<()>,
     pipes: (impl tokio::io::AsyncWrite + Unpin, impl tokio::io::AsyncRead + Unpin),
 ) -> Result<RunOutcome> {
-    exchange_with_images(
+    let mut committed = None;
+    let outcome = exchange_with_images(
         name,
         cwd,
-        native,
+        native.as_deref(),
         prompt,
         &[],
         stop,
         approvals,
         mpsc::channel(1).1,
-        |_| {},
+        |id| {
+            committed = Some(id.to_owned());
+        },
         emit,
         pipes,
     )
-    .await
+    .await;
+    if let Some(id) = committed {
+        *native = Some(id);
+    }
+    outcome
 }
 #[cfg(test)]
 async fn exchange_with_images(
     name: &str,
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
     stop: oneshot::Receiver<()>,

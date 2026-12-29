@@ -157,7 +157,7 @@ pub(crate) fn spawn_custom(
     spawn_with_proxy(&exe, &args, cwd, &env)
 }
 
-pub(super) fn session_with_id(id: u64, cwd: &Path, old: &Option<String>) -> Value {
+pub(super) fn session_with_id(id: u64, cwd: &Path, old: Option<&str>) -> Value {
     let (method, mut params) = (
         if old.is_some() {
             "session/load"
@@ -173,7 +173,7 @@ pub(super) fn session_with_id(id: u64, cwd: &Path, old: &Option<String>) -> Valu
 }
 
 #[cfg(test)]
-pub(super) fn session(cwd: &Path, old: &Option<String>) -> Value {
+pub(super) fn session(cwd: &Path, old: Option<&str>) -> Value {
     session_with_id(2, cwd, old)
 }
 
@@ -204,7 +204,7 @@ pub(super) fn delta(msg: &Value) -> Option<&str> {
 pub async fn run(
     name: &str,
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     child: &mut tokio::process::Child,
     prompt: (&str, &Value),
     images: &[PreparedImage],
@@ -237,7 +237,7 @@ pub(crate) async fn run_agy_pooled(
     app_data_dir: Option<&str>,
     skip_permissions: bool,
     manual_path: Option<&str>,
-    native: &mut Option<String>,
+    native: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
     mut stop: oneshot::Receiver<()>,
@@ -263,6 +263,13 @@ pub(crate) async fn run_agy_pooled(
             id
         };
         let mut sent = false;
+        let mut committed_session: Option<String> = None;
+        let mut handle_sent = Some(|sid: &str| {
+            committed_session = Some(sid.to_owned());
+            if let Some(cb) = on_sent.take() {
+                cb(sid);
+            }
+        });
         let outcome = exchange_stream(
             "agy",
             cwd,
@@ -273,7 +280,7 @@ pub(crate) async fn run_agy_pooled(
             &mut alloc_id,
             &mut stop,
             &mut approvals,
-            &mut on_sent,
+            &mut handle_sent,
             &mut emit,
             &mut sent,
             &mut worker.input,
@@ -283,7 +290,7 @@ pub(crate) async fn run_agy_pooled(
         worker.advance_id_to(seq);
         match outcome {
             Ok(RunOutcome::Completed) => {
-                let healthy = match native.as_deref() {
+                let healthy = match committed_session.as_deref().or(native) {
                     Some(sid) => worker.close_session(sid).await,
                     None => true,
                 };
@@ -317,7 +324,7 @@ pub(crate) async fn run_agy_pooled(
 pub(super) async fn exchange_with_images(
     name: &str,
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
     mut stop: oneshot::Receiver<()>,
@@ -374,13 +381,16 @@ pub(super) async fn exchange_reused_for_test(
     };
     let (_tx, mut stop) = oneshot::channel();
     let (_atx, mut approvals) = mpsc::channel(4);
-    let mut on_sent: Option<fn(&str)> = None;
+    let mut committed: Option<String> = None;
+    let mut on_sent = Some(|id: &str| {
+        committed = Some(id.to_owned());
+    });
     let mut lines = BufReader::new(output).lines();
     let mut sent = false;
     let outcome = exchange_stream(
         name,
         cwd,
-        native,
+        native.as_deref(),
         prompt,
         &[],
         true,
@@ -394,13 +404,16 @@ pub(super) async fn exchange_reused_for_test(
         &mut lines,
     )
     .await;
+    if let Some(id) = committed {
+        *native = Some(id);
+    }
     (outcome, sent, seq)
 }
 
 async fn exchange_stream<F, E>(
     name: &str,
     cwd: &Path,
-    native: &mut Option<String>,
+    native: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
     already_initialized: bool,
@@ -432,7 +445,7 @@ where
         req["id"] = json!(id);
         write(input, req).await?;
     }
-    let mut active_session: Option<String> = native.clone();
+    let mut active_session: Option<String> = native.map(str::to_owned);
     let mut thought_seq: u64 = 0;
     let mut thought_open: Option<String> = None;
     let mut step_tool_ids: HashSet<String> = HashSet::new();
@@ -575,7 +588,6 @@ where
                     write(input, req).await?;
                     *sent = true;
                     active_session = Some(id.to_owned());
-                    *native = Some(id.to_owned());
                     if let Some(cb) = on_sent.take() {
                         cb(id);
                     }

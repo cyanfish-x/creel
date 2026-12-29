@@ -416,7 +416,7 @@ async fn query_acp_catalog_stream(
     let result = request_with_notify(
         input,
         lines,
-        acp_runtime::session_with_id(session_req_id, cwd, &None),
+        acp_runtime::session_with_id(session_req_id, cwd, None),
         &mut capture_initial,
     )
     .await?;

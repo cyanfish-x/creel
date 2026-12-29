@@ -219,6 +219,7 @@ export type Chat = {
   queuePaused?: boolean;
   steering?: boolean;
   steerError?: string;
+  sendError?: string;
   id: string;
   project: Project;
   agent: Agent;
@@ -273,6 +274,7 @@ export type Event = {
   phase?: string;
   finished?: boolean;
   stopped?: boolean;
+  delivered?: boolean;
   error?: string;
   messageId?: string;
   snapshot?: string;
@@ -568,6 +570,49 @@ export function receive(
     ) {
       phase = undefined;
     }
+  }
+  if (event.finished && event.delivered === false && !reply && !blocks.length) {
+    const prevTurns = chat.turns.slice(0, index);
+    const nextDraft = !t.question
+      ? chat.draft
+      : !chat.draft
+        ? t.question
+        : `${t.question}\n${chat.draft}`;
+    const nextAttachments = !t.images?.length
+      ? chat.attachments
+      : !chat.attachments?.length
+        ? t.images
+        : [
+            ...t.images,
+            ...chat.attachments.filter(
+              (img) => !t.images!.some((prev) => prev.id === img.id),
+            ),
+          ];
+    const interrupt = chat.queue?.[0]?.interrupt;
+    return chats.map((c) =>
+      c === chat
+        ? {
+            ...c,
+            status: "",
+            draft: nextDraft,
+            ...(nextAttachments ? { attachments: nextAttachments } : {}),
+            sendError: event.error || undefined,
+            lastPromptAt: prevTurns.at(-1)?.started,
+            queuePaused:
+              !!chat.queue?.length &&
+              (!!chat.queuePaused || !!event.error || !!event.stopped || chat.status === "stopping"),
+            ...(interrupt && {
+              queue: chat.queue?.map((item) => ({
+                ...item,
+                interrupt: false,
+                pauseAfter: false,
+              })),
+            }),
+            unread: prevTurns.length > 0 || Boolean(chat.nativeId) ? background : false,
+            turns: prevTurns,
+          }
+        : c,
+    );
   }
   if (event.finished) {
     outcome = event.stopped ? "stopped" : event.error ? "failed" : "completed";
