@@ -8,6 +8,7 @@ mod fs;
 mod git;
 mod terminal;
 mod tray;
+mod window_layout;
 mod token_stats;
 
 use serde_json::{json, Value};
@@ -1423,8 +1424,12 @@ fn main() {
                     );
                 }
             }
-            let config = &app.config().app.windows[0];
-            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+            let mut config = app.config().app.windows[0].clone();
+            window_layout::prepare(app, app_data_root, &mut config)?;
+            // 后台验证由 Win32 负责显示窗口，最大化也走同一条显示路径。
+            #[cfg(all(windows, debug_assertions))]
+            let verify_maximized = verify.is_some() && std::mem::take(&mut config.maximized);
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
             #[cfg(target_os = "windows")]
             let builder = builder
                 .decorations(false)
@@ -1437,7 +1442,9 @@ fn main() {
             #[cfg(all(windows, debug_assertions))]
             if verify.is_some() {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
-                    SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+                    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, HWND_BOTTOM,
+                    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+                    WS_MAXIMIZE,
                 };
                 let window = builder
                     .visible(false)
@@ -1445,19 +1452,34 @@ fn main() {
                     .focusable(false)
                     .skip_taskbar(true)
                     .build()?;
+                window_layout::apply_initial_position(&window);
                 // 首次显示就放到底层，避免先激活再恢复焦点。保持可见以便 WebView2 渲染。
                 let hwnd = window.hwnd()?.0;
-                if unsafe {
-                    SetWindowPos(
-                        hwnd, HWND_BOTTOM, 0, 0, 0, 0,
-                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                    )
-                } == 0 {
+                let (x, y, w, h, flags) = if verify_maximized {
+                    // 避免 ShowWindow(SW_MAXIMIZE) 激活窗口抢焦点：
+                    // 直接叠加 WS_MAXIMIZE 并按目标工作区尺寸在 HWND_BOTTOM 无激活显示。
+                    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+                    unsafe { SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_MAXIMIZE as isize) };
+                    if let Some((ax, ay, aw, ah)) = window
+                        .try_state::<window_layout::Layout>()
+                        .and_then(|l| l.work_area)
+                    {
+                        (ax, ay, aw, ah, SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+                    } else {
+                        (0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+                    }
+                } else {
+                    (0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+                };
+                if unsafe { SetWindowPos(hwnd, HWND_BOTTOM, x, y, w, h, flags) } == 0 {
                     return Err(std::io::Error::last_os_error().into());
                 }
+                window_layout::track(&window);
                 return Ok(());
             }
             let window = builder.build()?;
+            window_layout::apply_initial_position(&window);
+            window_layout::track(&window);
             tray::install(app.handle(), &window)?;
             Ok(())
         })
@@ -1525,6 +1547,7 @@ fn main() {
         .expect("Creel 启动失败")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(layout) = app_handle.try_state::<window_layout::Layout>() { layout.save(); }
                 app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
                 app_handle.state::<terminal::TerminalManager>().close_all();
             }
