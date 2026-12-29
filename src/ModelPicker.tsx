@@ -55,6 +55,7 @@ export function ModelPicker({
         <div
           className="menu"
           data-type="effort"
+          data-view={menu}
           onClick={(e) => e.stopPropagation()}
         >
           {loading ? (
@@ -76,22 +77,24 @@ export function ModelPicker({
                       <Icon name="right" />
                       {s.modelPicker.selectModel}
                     </button>
-                    {catalog.models.map((m) => (
-                      <button
-                        data-model={m.value}
-                        key={m.value}
-                        autoFocus={m.value === catalog.model}
-                        aria-pressed={m.value === catalog.model}
-                        onClick={() => {
-                          setMenu("strength");
-                          if (m.value !== catalog.model || problem)
-                            void loadModels(m.value);
-                        }}
-                      >
-                        {m.name || m.value}
-                        {m.value === catalog.model && <Icon name="check" />}
-                      </button>
-                    ))}
+                    <div className="modelList">
+                      {catalog.models.map((m) => (
+                        <button
+                          data-model={m.value}
+                          key={m.value}
+                          autoFocus={m.value === catalog.model}
+                          aria-pressed={m.value === catalog.model}
+                          onClick={() => {
+                            setMenu("strength");
+                            if (m.value !== catalog.model || problem)
+                              void loadModels(m.value);
+                          }}
+                        >
+                          {m.name || m.value}
+                          {m.value === catalog.model && <Icon name="check" />}
+                        </button>
+                      ))}
+                    </div>
                   </>
                 ) : (
                   <>

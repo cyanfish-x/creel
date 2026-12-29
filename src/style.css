@@ -1749,6 +1749,22 @@ details[open] > summary svg:last-child {
   overflow: auto;
   padding: 9px;
 }
+.menu[data-type="effort"][data-view="models"] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.menu[data-type="effort"][data-view="models"] > :not(.modelList) {
+  flex: none;
+}
+.menu[data-type="effort"] .modelList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 4px -9px -9px;
+  padding: 4px 9px 9px;
+  border-top: 1px solid var(--popover-divider);
+}
 #value {
   display: block;
   text-align: center;
@@ -1817,9 +1833,6 @@ details[open] > summary svg:last-child {
   margin-left: auto;
 }
 #back {
-  position: sticky;
-  top: -9px;
-  background: var(--bg);
   color: var(--muted);
   font-size: var(--fs-13);
 }

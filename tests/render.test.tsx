@@ -392,6 +392,39 @@ test("ModelPicker 在模型名前渲染当前助手图标", () => {
   expect(html).toMatch(/<button[^>]*id="effort"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>GPT Test<\/span>/);
 });
 
+test("ModelPicker 模型列表将返回按钮置于滚动容器之外", () => {
+  const html = renderToStaticMarkup(
+    <ModelPicker
+      chat={{
+        id: "m2",
+        agent: "codex",
+        project: { id: 1, path: "demo" },
+        draft: "",
+        status: "",
+        turns: [],
+        catalog: {
+          model: "gpt-a",
+          models: [
+            { value: "gpt-a", name: "GPT A", levels: [{ value: "medium" }] },
+            { value: "gpt-b", name: "GPT B", levels: [{ value: "low" }] },
+          ],
+          levels: [{ value: "medium" }],
+          effort: "medium",
+        },
+      }}
+      native={true}
+      menu="models"
+      setMenu={() => {}}
+      loadModels={() => {}}
+      changeLevel={() => {}}
+    />,
+  );
+  expect(html).toContain('data-view="models"');
+  expect(html).toMatch(
+    /<button id="back"[\s\S]*?<\/button><div class="modelList"><button data-model="gpt-a"/,
+  );
+});
+
 test("权限设置页以图标悬停气泡展示说明，高风险权限标记警示态", () => {
   const safeHtml = renderToStaticMarkup(
     <SettingsDialog
