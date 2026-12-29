@@ -326,7 +326,7 @@ test("Reply 将项目内文件链接、@路径 和路径型行内代码渲染为
   const html = renderToStaticMarkup(
     <Reply
       turn={turn}
-      projectPath="D:\\dev_work\\creel"
+      projectPath={"D:\\dev_work\\creel"}
       onOpenFile={() => {}}
     />,
   );
@@ -336,6 +336,31 @@ test("Reply 将项目内文件链接、@路径 和路径型行内代码渲染为
   expect(html).toContain("<code>G:\\下载</code>");
   expect(html).toContain("<code>src/inside-fence.ts\n</code>");
   expect(html).not.toContain("inlineFileCode\">src/inside-fence.ts");
+});
+
+test("Reply 解码中文相对路径和 file:// 链接为可点击文件按钮", () => {
+  const turn = stream([
+    {
+      delta:
+        "[学习路线](drafts/89-青花鱼的AI学习笔记-学习路线V3.0.md#L5) 与 [绝对链接](file:///D:/dev_work/creel/docs/中文%20文档.md#L9) 与 [外链](javascript:alert(1))",
+    },
+  ]);
+  const html = renderToStaticMarkup(
+    <Reply
+      turn={turn}
+      projectPath={"D:\\dev_work\\creel"}
+      onOpenFile={() => {}}
+    />,
+  );
+  expect(html).toContain(
+    en.markdown.clickToPreview("drafts/89-青花鱼的AI学习笔记-学习路线V3.0.md:5"),
+  );
+  expect(html).toContain(
+    en.markdown.clickToPreview("docs/中文 文档.md:9"),
+  );
+  expect(html).not.toContain("%E9%9D%92");
+  expect(html).toContain("<span>外链</span>");
+  expect(html).not.toContain("javascript:");
 });
 
 test("ModelPicker 在模型名前渲染当前助手图标", () => {

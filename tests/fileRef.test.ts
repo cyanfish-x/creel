@@ -87,6 +87,53 @@ describe("fileRef parsing and normalization", () => {
       path: "src/chat.ts",
       line: 9,
     });
+    expect(
+      resolveInlineFileRef(
+        "drafts/89-%E9%9D%92%E8%8A%B1%E9%B1%BC%E7%9A%84AI%E5%AD%A6%E4%B9%A0%E7%AC%94%E8%AE%B0-%E5%AD%A6%E4%B9%A0%E8%B7%AF%E7%BA%BFV3.0.md#L12",
+        root,
+        { strict: false, decode: true },
+      ),
+    ).toEqual({
+      path: "drafts/89-青花鱼的AI学习笔记-学习路线V3.0.md",
+      line: 12,
+    });
+    expect(
+      resolveInlineFileRef("drafts/foo%23L12.md", root, {
+        strict: false,
+        decode: true,
+      }),
+    ).toEqual({
+      path: "drafts/foo#L12.md",
+    });
+    expect(
+      resolveInlineFileRef("drafts/100%done.md", root, {
+        strict: false,
+        decode: true,
+      }),
+    ).toEqual({
+      path: "drafts/100%done.md",
+    });
+    expect(
+      resolveInlineFileRef("drafts/%2e%2e/secret.md", root, {
+        strict: false,
+        decode: true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveInlineFileRef("file:///D:/dev_work/creel/src/my%2520file.ts", root, {
+        strict: false,
+        decode: true,
+      }),
+    ).toEqual({
+      path: "src/my%20file.ts",
+    });
+    expect(
+      resolveInlineFileRef("drafts/my%20file.md", root, {
+        strict: false,
+      }),
+    ).toEqual({
+      path: "drafts/my%20file.md",
+    });
   });
 
   test("splitMentions splits valid @file tokens while ignoring emails", () => {

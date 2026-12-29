@@ -141,6 +141,7 @@ export function normalizeProjectRelPath(
 export function parseFileRef(
   raw: string,
   projectPath?: string,
+  opts?: { decode?: boolean },
 ): FileRef | null {
   let body = raw.trim();
   if (!body) return null;
@@ -163,6 +164,11 @@ export function parseFileRef(
     if (Number.isInteger(parsedLine) && parsedLine > 0) {
       line = parsedLine;
     }
+  }
+
+  // file:// 会在 normalizeProjectRelPath 中解码一次，避免 %2520 等字面百分号被二次解码。
+  if (opts?.decode && !/^file:\/\//i.test(pathPart.trimStart())) {
+    pathPart = safeDecode(pathPart);
   }
 
   const relPath = normalizeProjectRelPath(pathPart, projectPath);
@@ -211,11 +217,11 @@ export function isLikelyFilePath(raw: string): boolean {
 export function resolveInlineFileRef(
   raw: string,
   projectPath?: string,
-  opts?: { strict?: boolean },
+  opts?: { strict?: boolean; decode?: boolean },
 ): FileRef | null {
   const strict = opts?.strict ?? true;
   if (strict && !isLikelyFilePath(raw)) return null;
-  return parseFileRef(raw, projectPath);
+  return parseFileRef(raw, projectPath, { decode: opts?.decode });
 }
 
 /**

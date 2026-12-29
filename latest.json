@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0-alpha.9",
-  "notes": "新功能\n- 支持从指定回复分叉 Codex 和 Agy 会话，沿用此前的上下文继续对话。\n- 关闭窗口后可让会话在后台继续运行，支持从系统托盘唤醒窗口，退出时会提醒仍在运行的任务。\n- 消息中的代码块可单独复制，横向滚动时复制按钮始终可见。\n\n体验优化\n- 侧栏按项目折叠较早的会话，保留需要关注的会话。无项目的纯对话也支持折叠。\n- 存储目录操作集中到卡片右上角。\n\n问题修复\n- 修复历史任务记录被误判为仍在运行的问题。\n- 修复模型选择校验可能导致界面崩溃的问题。\n- 修复右栏开合时概览按钮跳动、图标重叠及最大化时窗口按钮溢出的问题。",
-  "pub_date": "2026-12-27T15:01:33.828Z",
+  "version": "0.1.0-alpha.10",
+  "notes": "新功能\n- 接入 ZCode Desktop 内置 CLI，支持流式对话、原生历史与续聊、三档权限、环境检测及手动定位。\n- ZCode 支持视觉模型图片附件、项目技能目录、历史全文检索和 Token 用量统计。\n- Git 面板新增储藏更改管理，支持储藏、应用、弹出、删除、查看文件与未跟踪文件差异，以及拖动调整区域高度。\n\n问题修复\n- 排队消息改为按发送时的会话权限执行，并在 Codex 权限回读不匹配时阻止本轮发送。\n- 修复 ZCode 审批决策回传、停止竞态、默认权限跨重启保留、会话索引后台刷新及注册表定位问题。",
+  "pub_date": "2026-12-28T09:08:45.222Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdEVGdFgyL1pxaGZ5T3FBZWFWZXBXSU15ZFRaZEpIOU5PZFh5RUE4WUxkVWN6S2M2SVFVelh2QTRTYWxjK2JlZTlKNFZGS2ExRERoREhsc3cxc0FvTFFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzgzNjkyCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuOV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYWxwaGEuOQpjSFYwdWs1SVd1MGNvWVA1eFZEc3dtUGFLKzZITXVSa2M2NGZ0K3dVRElYL0YyNjJmQU5KaURIakNTOTI5Um5peUQwOHhLM2NnNk9PK1p1N3J5ZTlDZz09Cg==",
-      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.9/Creel_0.1.0-alpha.9_windows_x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdExVUVIxbTNRTVRnaEpEZXVxbUh0NzlGK3l2MzQxc1ZhNDJHT21Odk5rYlF1Q0ZuZXhhVjFMdFpQQVNpcFdBanJxSjhxMDJjYXk1aWdwWlpIZXN6dndRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDQ4OTIzCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjEwClVJYUhEZ1QvSjJpb2ZwNjZ2UFlham43ci84MjJObjNJTjJ5SDNYYm04aWNSN1FhYjhNSUZvMHpQb0ZvUy83Y0RhQUZrdy9iWHg4WnUzRlJsUUNLbURRPT0K",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.10/Creel_0.1.0-alpha.10_windows_x64.exe"
     }
   }
 }
