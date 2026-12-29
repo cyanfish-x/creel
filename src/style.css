@@ -1967,6 +1967,9 @@ details[open] > summary svg:last-child {
   }
 }
 .menu.threadMenu {
+  max-height: calc(100vh - 16px);
+  max-width: calc(100vw - 16px);
+  overflow: auto;
   position: fixed;
   right: auto;
   bottom: auto;
@@ -1996,6 +1999,15 @@ details[open] > summary svg:last-child {
 }
 .menu.threadMenu button.menuItemDanger:hover {
   background: color-mix(in srgb, var(--negative) 12%, transparent);
+}
+.menu.threadMenu hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 3px 4px;
+}
+.menu.threadMenu kbd {
+  margin-left: auto;
+  color: var(--muted);
 }
 .menu.imageContextMenu {
   min-width: 188px;

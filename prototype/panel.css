@@ -105,3 +105,10 @@
 #gitNotice{position:absolute;bottom:10px;left:12px;right:12px;padding:10px 13px;background:var(--surface,white);border:1px solid var(--line);box-shadow:0 4px 20px #1720391a;border-radius:9px;text-align:center;overflow-wrap:anywhere;pointer-events:none}
 @media(prefers-reduced-motion:no-preference){.pending svg{animation:gitSpin 1s linear infinite}}
 @keyframes gitSpin{to{transform:rotate(360deg)}}
+
+.fileLayout{position:relative;display:flex;flex-direction:row-reverse;height:calc(100% - 43px)}
+.filePreview{flex:1;min-width:0;overflow:auto}
+.fileList{flex:0 0 42%;max-width:216px;overflow:auto;border-left:1px solid var(--line)}
+.fileLayout.closed .fileList{display:none}
+.fileLayout.floating .fileList{position:absolute;inset:0 0 0 auto;width:min(192px,80%);background:#fafbfc;box-shadow:-6px 0 18px #0002}
+#toggleTree[aria-pressed=true]{color:var(--teal);background:#24927b16}

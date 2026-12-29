@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FileTree } from "./FileTree";
+import { useFileTreeLayout } from "./useFileTreeLayout";
+import { useEffect, useRef, useState } from "react";
 import { formatError } from "./errors";
 import { useStrings } from "./i18n";
 import { Icon } from "./Icon";
@@ -13,17 +15,14 @@ import {
   isImageFile,
   isMarkdownFile,
   isSvgFile,
-  listDir,
   pathSegments,
   readFile,
   readImage,
   revealFile,
-  type DirEntry,
   type ReadFileResult,
   type ReadImageResult,
 } from "./fs";
 import { MarkdownPreview } from "./MarkdownPreview";
-import { clampFileTreeWidth } from "./persistence";
 import { useImagePanZoom } from "./useImagePanZoom";
 
 import type { FileJumpTarget } from "./dock";
@@ -195,14 +194,9 @@ export function FileTab({
   const [loading, setLoading] = useState(!isEmpty);
   const [error, setError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [treeOpen, setTreeOpen] = useState(isEmpty && !external);
-  const [treeResizing, setTreeResizing] = useState(false);
+  const layout = useFileTreeLayout(path, active, external, treeWidth, onTreeWidthChange);
+  const { treeOpen, treeButton, overlay, bodyRef, emptyButton, visibleWidth, treeResizing } = layout;
   const [notice, setNotice] = useState("");
-  const [entriesByDir, setEntriesByDir] = useState<Record<string, DirEntry[]>>(
-    {},
-  );
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set([""]));
-  const [treeLoading, setTreeLoading] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -212,7 +206,6 @@ export function FileTab({
     count: 0,
     index: 0,
   });
-  const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const viewerRef = useRef<CodeViewerHandle>(null);
   const seqRef = useRef(0);
@@ -315,18 +308,6 @@ export function FileTab({
     }
   }
 
-  async function loadDir(dirPath: string) {
-    setTreeLoading(true);
-    try {
-      const res = await listDir(projectId, dirPath);
-      setEntriesByDir((prev) => ({ ...prev, [dirPath]: res.entries }));
-    } catch (e) {
-      setNotice(s.fileTab.readDirFailed(formatError(e, s.errors)));
-    } finally {
-      setTreeLoading(false);
-    }
-  }
-
   useEffect(() => {
     setViewMode(hasPreviewToggle ? "preview" : "raw");
     if (searchOpen) closeSearch();
@@ -346,12 +327,6 @@ export function FileTab({
     });
     return () => cancelAnimationFrame(raf);
   }, [jumpTo, active, loading, data?.content, hasPreviewToggle, viewMode]);
-
-  useEffect(() => {
-    if (treeOpen && !entriesByDir[""]) {
-      void loadDir("");
-    }
-  }, [treeOpen, projectId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -377,38 +352,6 @@ export function FileTab({
     };
   }, [menuOpen]);
 
-  function toggleDir(dirPath: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(dirPath)) {
-        next.delete(dirPath);
-      } else {
-        next.add(dirPath);
-        if (!entriesByDir[dirPath]) void loadDir(dirPath);
-      }
-      return next;
-    });
-  }
-
-  async function refreshTree() {
-    const dirs = [...expanded];
-    setTreeLoading(true);
-    try {
-      const results = await Promise.all(
-        dirs.map(async (d) => [d, (await listDir(projectId, d)).entries] as const),
-      );
-      setEntriesByDir((prev) => {
-        const next = { ...prev };
-        for (const [d, items] of results) next[d] = items;
-        return next;
-      });
-    } catch (e) {
-      setNotice(s.fileTab.refreshDirFailed(formatError(e, s.errors)));
-    } finally {
-      setTreeLoading(false);
-    }
-  }
-
   async function copyContent() {
     setMenuOpen(false);
     if (!data?.content) return;
@@ -431,64 +374,18 @@ export function FileTab({
     }
   }
 
-  async function reveal() {
+  async function reveal(file = path, outside = external) {
     setMenuOpen(false);
     try {
-      await revealFile(projectId, path, external);
+      await revealFile(projectId, file, outside);
     } catch (e) {
       setNotice(formatError(e, s.errors));
     }
   }
 
-  function renderTree(dirPath: string, depth: number): ReactNode {
-    const items = entriesByDir[dirPath];
-    if (!items) return null;
-    return items.map((entry) => {
-      if (entry.isDir) {
-        const isOpen = expanded.has(entry.path);
-        return (
-          <div key={`d:${entry.path}`}>
-            <button
-              className="fvTreeRow"
-              style={{ paddingLeft: 8 + depth * 14 }}
-              title={entry.path}
-              aria-expanded={isOpen}
-              onClick={() => toggleDir(entry.path)}
-            >
-              <Icon name={isOpen ? "down" : "right"} />
-              <Icon name="folder" />
-              <span className="clip">{entry.name}</span>
-            </button>
-            {isOpen && renderTree(entry.path, depth + 1)}
-          </div>
-        );
-      }
-      const active = entry.path === path;
-      return (
-        <button
-          key={`f:${entry.path}`}
-          className={active ? "fvTreeRow active" : "fvTreeRow"}
-          style={{ paddingLeft: 26 + depth * 14 }}
-          title={entry.path}
-          onClick={() => onOpenFile(entry.path)}
-        >
-          <Icon name="file" />
-          <span className="clip">{entry.name}</span>
-        </button>
-      );
-    });
-  }
-
   const segments = isEmpty ? [] : pathSegments(path);
   const absPathTitle = isEmpty ? projectLabel : (data?.absPath || imageData?.absPath || path);
   const visibleRecent = recentFiles.slice(0, 6);
-
-  function treeWidthFromPointer(clientX: number): number | null {
-    const body = bodyRef.current;
-    if (!body) return null;
-    const rect = body.getBoundingClientRect();
-    return clampFileTreeWidth(rect.right - clientX, rect.width);
-  }
 
   function renderImageStage(img: ReadImageResult) {
     if (img.truncated || !img.dataUrl) {
@@ -517,111 +414,114 @@ export function FileTab({
 
   return (
     <div className="fvRoot">
-      <div className="fvBar">
-        <div className="fvCrumb clip" title={absPathTitle}>
-          {!external && <span className="fvSeg muted">{projectLabel}</span>}
-          {isEmpty ? (
-            <span className="fvSeg">
-              <span className="fvSep">/</span>
-              <span className="fvLeaf">{s.openFile.label}</span>
-            </span>
-          ) : (
-            segments.map((seg, idx) => (
-              <span className="fvSeg" key={`${idx}-${seg}`}>
-                {(!external || idx > 0) && <span className="fvSep">/</span>}
-                <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
-                  {idx === segments.length - 1 && displayName ? displayName : seg}
-                </span>
+        <div className="fvBar">
+          <div className="fvCrumb clip" title={absPathTitle}>
+            {!external && <span className="fvSeg muted">{projectLabel}</span>}
+            {isEmpty ? (
+              <span className="fvSeg">
+                <span className="fvSep">/</span>
+                <span className="fvLeaf">{s.openFile.label}</span>
               </span>
-            ))
-          )}
+            ) : (
+              segments.map((seg, idx) => (
+                <span className="fvSeg" key={`${idx}-${seg}`}>
+                  {(!external || idx > 0) && <span className="fvSep">/</span>}
+                  <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
+                    {idx === segments.length - 1 && displayName ? displayName : seg}
+                  </span>
+                </span>
+              ))
+            )}
+          </div>
+          <div className="fvActions">
+            {!isEmpty && hasPreviewToggle && (
+              <div className="fvModeSwitch" role="group" aria-label={s.fileTab.viewMode}>
+                <button
+                  type="button"
+                  className={viewMode === "preview" ? "active" : ""}
+                  aria-pressed={viewMode === "preview"}
+                  onClick={() => switchViewMode("preview")}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === "raw" ? "active" : ""}
+                  aria-pressed={viewMode === "raw"}
+                  onClick={() => switchViewMode("raw")}
+                >
+                  Raw
+                </button>
+              </div>
+            )}
+            {!isEmpty && (
+              <div className="fvMoreWrap">
+                <button
+                  className="fvIconBtn fvMore"
+                  title={s.fileTab.moreActions}
+                  aria-label={s.fileTab.moreActions}
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((v) => !v)}
+                >
+                  <Icon name="more" />
+                </button>
+                {menuOpen && (
+                  <div className="fvMenu" role="menu">
+                    <button
+                      role="menuitem"
+                      disabled={!data?.content}
+                      onClick={() => void copyContent()}
+                    >
+                      <Icon name="copy" />
+                      {s.fileTab.copyContent}
+                    </button>
+                    <button role="menuitem" onClick={() => void copyPath()}>
+                      <Icon name="copy" />
+                      {s.fileTab.copyPath}
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={!data?.content}
+                      onClick={openSearch}
+                    >
+                      <Icon name="search" />
+                      {s.fileTab.findInFile}
+                    </button>
+                    <button role="menuitem" onClick={() => void reveal()}>
+                      <Icon name="external" />
+                      {s.fileTab.revealInExplorer}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {!isEmpty && (
+              <button
+                className="fvIconBtn"
+                title={s.fileTab.refreshFile}
+                aria-label={s.fileTab.refreshFile}
+                onClick={() => void loadFile()}
+              >
+                <Icon name="refresh" />
+              </button>
+            )}
+            {!external && (
+              <button
+                ref={treeButton}
+                className={treeOpen ? "fvIconBtn fvTreeToggle active" : "fvIconBtn fvTreeToggle"}
+                title={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
+                aria-label={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
+                aria-pressed={treeOpen}
+                onClick={() => {
+                  if (overlay && !treeOpen) closeSearch();
+                  layout.toggleTree();
+                }}
+              >
+                <Icon name="list" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className="fvActions">
-          {!isEmpty && hasPreviewToggle && (
-            <div className="fvModeSwitch" role="group" aria-label={s.fileTab.viewMode}>
-              <button
-                type="button"
-                className={viewMode === "preview" ? "active" : ""}
-                aria-pressed={viewMode === "preview"}
-                onClick={() => switchViewMode("preview")}
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                className={viewMode === "raw" ? "active" : ""}
-                aria-pressed={viewMode === "raw"}
-                onClick={() => switchViewMode("raw")}
-              >
-                Raw
-              </button>
-            </div>
-          )}
-          {!isEmpty && (
-            <div className="fvMoreWrap">
-              <button
-                className="fvIconBtn fvMore"
-                title={s.fileTab.moreActions}
-                aria-label={s.fileTab.moreActions}
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                <Icon name="more" />
-              </button>
-              {menuOpen && (
-                <div className="fvMenu" role="menu">
-                  <button
-                    role="menuitem"
-                    disabled={!data?.content}
-                    onClick={() => void copyContent()}
-                  >
-                    <Icon name="copy" />
-                    {s.fileTab.copyContent}
-                  </button>
-                  <button role="menuitem" onClick={() => void copyPath()}>
-                    <Icon name="copy" />
-                    {s.fileTab.copyPath}
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={!data?.content}
-                    onClick={openSearch}
-                  >
-                    <Icon name="search" />
-                    {s.fileTab.findInFile}
-                  </button>
-                  <button role="menuitem" onClick={() => void reveal()}>
-                    <Icon name="external" />
-                    {s.fileTab.revealInExplorer}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-          {!isEmpty && (
-            <button
-              className="fvIconBtn"
-              title={s.fileTab.refreshFile}
-              aria-label={s.fileTab.refreshFile}
-              onClick={() => void loadFile()}
-            >
-              <Icon name="refresh" />
-            </button>
-          )}
-          {!external && (
-            <button
-              className={treeOpen ? "fvIconBtn active" : "fvIconBtn"}
-              title={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
-              aria-label={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
-              aria-pressed={treeOpen}
-              onClick={() => setTreeOpen((v) => !v)}
-            >
-              <Icon name="list" />
-            </button>
-          )}
-        </div>
-      </div>
-
       {searchOpen && (
         <div className="fvSearchBar" role="search" aria-label={s.fileTab.searchAria}>
           <div className="fvSearchInputWrap">
@@ -723,18 +623,15 @@ export function FileTab({
 
       <div
         ref={bodyRef}
-        className={`fvBody${treeOpen ? " treeOpen" : ""}${treeResizing ? " treeResizing" : ""}`}
-        style={
-          treeWidth
-            ? ({ "--fv-tree-w": `${treeWidth}px` } as React.CSSProperties)
-            : undefined
-        }
+        className={`fvBody${overlay ? " treeOverlay" : ""}${treeOpen ? " treeOpen" : ""}${treeResizing ? " treeResizing" : ""}`}
+        style={{ "--fv-tree-w": `${visibleWidth}px` } as React.CSSProperties}
       >
         <div className="fvViewer">
           {isEmpty ? (
             <div className="fvEmptyState">
               <button
                 type="button"
+                ref={emptyButton}
                 className="fvEmptyOpenBtn"
                 onClick={() => onRequestOpenFileSearch?.()}
               >
@@ -825,57 +722,8 @@ export function FileTab({
           )}
         </div>
 
-        <aside
-          className="fvTree"
-          aria-label={s.fileTab.fileTreeAria}
-          aria-hidden={!treeOpen}
-        >
-          {treeOpen && (
-            <div
-              className={treeResizing ? "fvTreeGrip active" : "fvTreeGrip"}
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={s.fileTab.resizeTreeAria}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setTreeResizing(true);
-              }}
-              onPointerMove={(e) => {
-                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                const next = treeWidthFromPointer(e.clientX);
-                if (next !== null) {
-                  bodyRef.current?.style.setProperty("--fv-tree-w", `${next}px`);
-                }
-              }}
-              onPointerUp={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                  const next = treeWidthFromPointer(e.clientX);
-                  if (next !== null) onTreeWidthChange?.(next);
-                }
-                setTreeResizing(false);
-              }}
-              onPointerCancel={() => setTreeResizing(false)}
-            />
-          )}
-          <div className="fvTreeInner">
-            <div className="fvTreeHead">
-              <span className="clip">{projectLabel}</span>
-              <button
-                className={treeLoading ? "fvIconBtn pending" : "fvIconBtn"}
-                title={s.fileTab.refreshTree}
-                aria-label={s.fileTab.refreshTree}
-                tabIndex={treeOpen ? 0 : -1}
-                onClick={() => void refreshTree()}
-              >
-                <Icon name="refresh" />
-              </button>
-            </div>
-            <div className="fvTreeList">{renderTree("", 0)}</div>
-          </div>
-        </aside>
+        <FileTree projectId={projectId} projectLabel={projectLabel} path={path} layout={layout}
+          onOpenFile={onOpenFile} setNotice={setNotice} reveal={reveal} />
       </div>
 
       {notice && (

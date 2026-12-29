@@ -397,40 +397,6 @@
 .gConflictFallback .gConflictActions {
   border-bottom: none;
 }
-.gContextMenu {
-  position: fixed;
-  z-index: 40;
-  min-width: 184px;
-  padding: 5px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 8px 28px #12293a28;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.dark .gContextMenu {
-  background: var(--composer-bg);
-}
-.gContextMenu button {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 6px 10px;
-  font-size: var(--fs-12);
-  border-radius: 6px;
-}
-.gContextMenu button svg {
-  width: 14px;
-  height: 14px;
-  color: var(--muted);
-}
-.gContextMenu hr {
-  border: none;
-  border-top: 1px solid var(--line);
-  margin: 3px 4px;
-}
 .gList {
   flex: 1;
   min-height: 0;

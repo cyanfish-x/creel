@@ -1,3 +1,5 @@
+import { ContextMenu } from "./ContextMenu";
+import { FileActions } from "./FileContextMenu";
 import { useDesktopUpdate, startUpdateChecks } from "./desktopUpdate";
 import { Icon } from "./Icon";
 import { DockPanel } from "./DockPanel";
@@ -885,7 +887,6 @@ function App({
   } = useImageActions({
     projectId: project.id,
     stringsRef,
-    positionMenuFromPoint,
     onBeforeOpenMenu: () => {
       clearHoverCard();
       setChatMenu(null);
@@ -1571,19 +1572,6 @@ function App({
     return () => document.removeEventListener("contextmenu", onContextMenu);
   }, []);
   useEffect(() => {
-    if (!chatMenu && !projectMenu) return;
-    function onPointerDown(e: PointerEvent) {
-      const target = e.target as Element | null;
-      if (target?.closest(".threadMenu, .threadMoreBtn, .folderMoreBtn")) {
-        return;
-      }
-      setChatMenu(null);
-      setProjectMenu(null);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [chatMenu, projectMenu]);
-  useEffect(() => {
     saveLayout({ side, dockWidth, fileTreeWidth, foldedPaths });
   }, [side, dockWidth, fileTreeWidth, foldedPaths]);
   useEffect(() => {
@@ -2121,22 +2109,6 @@ function App({
         : rect.bottom + 4;
     return { top, left };
   }
-  function positionMenuFromPoint(
-    clientX: number,
-    clientY: number,
-    menuWidth = 160,
-    menuHeight = 84,
-  ) {
-    const left = Math.min(
-      Math.max(8, clientX),
-      window.innerWidth - menuWidth - 8,
-    );
-    const top =
-      clientY + menuHeight > window.innerHeight - 8
-        ? Math.max(8, clientY - menuHeight)
-        : clientY;
-    return { top, left };
-  }
   function projectMenuSize(p: Project): { width: number; height: number } {
     const noProjectTarget = isNoProject(p);
     return {
@@ -2160,7 +2132,7 @@ function App({
     closeImageMenu();
     setChatMenu({
       chat: c,
-      ...positionMenuFromPoint(clientX, clientY, 160, 120),
+      left: clientX, top: clientY,
     });
   }
   function openProjectMenu(p: Project, trigger: HTMLElement) {
@@ -2181,10 +2153,9 @@ function App({
     clearHoverCard();
     setChatMenu(null);
     closeImageMenu();
-    const { width, height } = projectMenuSize(p);
     setProjectMenu({
       project: p,
-      ...positionMenuFromPoint(clientX, clientY, width, height),
+      left: clientX, top: clientY,
     });
   }
   function removeProject(target: Project) {
@@ -3585,12 +3556,9 @@ function App({
               const pinned = isChatPinned(pinnedKeys, target);
               const unread = isChatUnread(target, readState, readingId);
               return (
-                <div
-                  className="menu threadMenu"
-                  style={{ top: chatMenu.top, left: chatMenu.left }}
-                  role="menu"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                <ContextMenu top={chatMenu.top} left={chatMenu.left}
+                  triggerSelector=".threadMoreBtn, .folderMoreBtn"
+                  onClose={() => setChatMenu(null)}>
                   <button
                     type="button"
                     role="menuitem"
@@ -3651,7 +3619,7 @@ function App({
                       </button>
                     );
                   })()}
-                </div>
+                </ContextMenu>
               );
             })()}
           {projectMenu &&
@@ -3661,12 +3629,9 @@ function App({
               const pinned = isProjectPinned(pinnedProjects, pKey);
               const canRemove = !isNoProject(target);
               return (
-                <div
-                  className="menu threadMenu projectMenu"
-                  style={{ top: projectMenu.top, left: projectMenu.left }}
-                  role="menu"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                <ContextMenu top={projectMenu.top} left={projectMenu.left}
+                  triggerSelector=".threadMoreBtn, .folderMoreBtn"
+                  onClose={() => setProjectMenu(null)}>
                   <button
                     type="button"
                     role="menuitem"
@@ -3715,7 +3680,7 @@ function App({
                       <span>{strings.main.removeProject}</span>
                     </button>
                   )}
-                </div>
+                </ContextMenu>
               );
             })()}
           {hoverCard && (
@@ -4511,6 +4476,14 @@ function App({
         </div>
       </main>
       {native && (
+        <FileActions.Provider value={{
+          root: project.path,
+          add: path => {
+            setDockMax(false);
+            if (innerWidth <= 1040) setDock(false);
+            input.current?.insertFile(path);
+          },
+        }}>
         <DockPanel
           dockOpen={dock}
           state={dockState}
@@ -4550,6 +4523,7 @@ function App({
             setDock(false);
           }}
         />
+        </FileActions.Provider>
       )}
       </div>
       </div>

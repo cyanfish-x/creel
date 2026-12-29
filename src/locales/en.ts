@@ -1239,6 +1239,7 @@ export const en = {
       rebaseHint: "During rebase, top/ours is the target branch and bottom/theirs is the commit being replayed.",
     },
     contextMenu: {
+      addToChat: "Add to Chat",
       copyRelativePath: "Copy Relative Path",
       copyAbsolutePath: "Copy Absolute Path",
       revealInExplorer: "Reveal in File Explorer",

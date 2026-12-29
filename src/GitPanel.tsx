@@ -1,3 +1,4 @@
+import {FileContextMenu,type FileTarget} from "./FileContextMenu";
 import {useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode} from "react";
 import {extractErrorCode,formatError} from "./errors";
 import {useStrings} from "./i18n";
@@ -5,12 +6,11 @@ import type {Strings} from "./locales/en";
 import {Icon} from "./Icon";
 import {Patch,GitHistory,GitStashes} from "./GitHistory";
 import {ConflictView} from "./GitConflict";
-import {git,groups,counts,fileName,buildTree,joinRepoPath,parseStashTitle,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
+import {git,groups,counts,fileName,buildTree,parseStashTitle,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
 
 type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
-type CtxMenu={x:number;y:number;path:string};
 type BusyOp="sync"|"fetch"|"push"|"pull"|"commit"|"amend"|"undo"|"stash"|"stashPop"|"stashApply"|"stashDrop"|"check"|"branches"|"commitRead"|"other"|"";
 const BUSY_OP_MAP:Partial<Record<Operation,Exclude<BusyOp,"">>>={
  sync:"sync",
@@ -59,7 +59,7 @@ function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  {p.accept&&<div className="gRow gConfirm"><button onClick={close}>{s.common.cancel}</button><button disabled={p.field!==undefined&&!value.trim()} className={p.danger?"danger":"yes"} onClick={()=>{close();p.accept?.(value)}}>{p.label}</button></div>}
  </dialog>
 }
-function ChangeList({project,files,kind,tree=false,revision,busy=false,act,discard,onContextMenu}:{project:number;files:Change[];kind:"merge"|"staged"|"work";tree?:boolean;revision:string;busy?:boolean;act:(op:Operation,params?:Params)=>void;discard:(files:Change[],all:boolean)=>void;onContextMenu:(e:ReactMouseEvent,path:string)=>void}){
+function ChangeList({project,files,kind,tree=false,revision,busy=false,act,discard,onContextMenu}:{project:number;files:Change[];kind:"merge"|"staged"|"work";tree?:boolean;revision:string;busy?:boolean;act:(op:Operation,params?:Params)=>void;discard:(files:Change[],all:boolean)=>void;onContextMenu:(e:ReactMouseEvent,file:Change)=>void}){
  const s=useStrings();
  const [open,toggle]=useState(true);
  const [path,select]=useState("");
@@ -76,7 +76,7 @@ function ChangeList({project,files,kind,tree=false,revision,busy=false,act,disca
   const locked=f.submodule||f.path.endsWith("/");
   const canStage=!locked;
   return <div key={f.path}>
-  <div className="gRow gFile" onContextMenu={e=>onContextMenu(e,f.path)}>
+  <div className="gRow gFile" onContextMenu={e=>onContextMenu(e,f)}>
   <button className="gEntry" style={depth?{paddingLeft:10+depth*14}:undefined} title={f.original?f.original+" → "+f.path:f.path} aria-expanded={path===f.path} onClick={()=>select(path===f.path?"":f.path)}>
   <Icon name="file"/><span className="clip">{fileName(f.path)}</span><b className={"push "+(merge||code==="D"||locked?"negative":"AU".includes(code)?"positive":"")}>{code}</b></button>
   {!staged&&!merge&&!locked&&<button className="gDiscard" title={code==="U"?s.git.moveToTrash:s.git.discardChanges} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
@@ -134,7 +134,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  const [topHeight,setTopHeight]=useState(38);
  const [tree,setTree]=useState(()=>localStorage.getItem("gitView")==="tree");
  const [prompt,ask]=useState<Prompt>();
- const [ctxMenu,setCtxMenu]=useState<CtxMenu|null>(null);
+ const [ctxMenu,setCtxMenu]=useState<FileTarget|null>(null);
  const [msg,edit]=useState(drafts.get(project)??"");
  const [revision,bump]=useState(0);
  const seq=useRef(0),running=useRef(false),reading=useRef(false);
@@ -182,36 +182,24 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  useEffect(()=>{
    function key(e:KeyboardEvent){
     if(e.key!=="Escape"||prompt)return;
-    if(ctxMenu)setCtxMenu(null);
-    else if(menu)toggleMenu(false);
+    if(menu)toggleMenu(false);
     else if(innerWidth<=1040)close()
    }
    function outside(e:PointerEvent){
     const target=e.target as Element|null;
     if(!target?.closest(".gMenu,.gMore"))toggleMenu(false);
-    if(!target?.closest(".gContextMenu"))setCtxMenu(null);
    }
-   function dismissCtx(){setCtxMenu(null)}
    document.addEventListener("keydown",key);document.addEventListener("pointerdown",outside);
-   window.addEventListener("blur",dismissCtx);
-   window.addEventListener("scroll",dismissCtx,true);
    return ()=>{
     document.removeEventListener("keydown",key);document.removeEventListener("pointerdown",outside);
-    window.removeEventListener("blur",dismissCtx);
-    window.removeEventListener("scroll",dismissCtx,true);
    }
- },[menu,ctxMenu,prompt,close]);
- function openFileMenu(e:ReactMouseEvent,filePath:string){
+ },[menu,prompt,close]);
+ function openFileMenu(e:ReactMouseEvent,file:Change){
   e.preventDefault();
   e.stopPropagation();
   toggleMenu(false);
-  const x=Math.max(8,Math.min(e.clientX,window.innerWidth-196));
-  const y=Math.max(8,Math.min(e.clientY,window.innerHeight-124));
-  setCtxMenu({x,y,path:filePath});
- }
- function copyFilePath(text:string){
-  setCtxMenu(null);
-  navigator.clipboard.writeText(text).then(()=>notify(strings.git.contextMenu.copiedPath),()=>notify(strings.gitHistory.clipboardDenied));
+  setCtxMenu({left:e.clientX,top:e.clientY,path:file.path,isDir:file.submodule,
+    deleted:file.work==="D" || (file.index==="D" && !file.conflict)});
  }
  function revealFileInExplorer(filePath:string){
   setCtxMenu(null);
@@ -459,12 +447,8 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  return <div className="gRoot" ref={panel}>
  {error&&<div className="gError" role="alert"><button title={strings.git.closeAlert} onClick={()=>fail("")}>×</button>{error}</div>}
  <div className={"gBody"+(draggingPane?" gResizing":"")} ref={bodyRef} inert={!!busyOp}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
- {ctxMenu&&status&&<div className="gContextMenu" role="menu" style={{left:ctxMenu.x,top:ctxMenu.y}}>
-  <button role="menuitem" onClick={()=>copyFilePath(ctxMenu.path)}><Icon name="copy"/>{strings.git.contextMenu.copyRelativePath}</button>
-  <button role="menuitem" onClick={()=>copyFilePath(joinRepoPath(status.root,ctxMenu.path))}><Icon name="copy"/>{strings.git.contextMenu.copyAbsolutePath}</button>
-  <hr/>
-  <button role="menuitem" onClick={()=>revealFileInExplorer(ctxMenu.path)}><Icon name="external"/>{strings.git.contextMenu.revealInExplorer}</button>
- </div>}
+ {ctxMenu&&status&&<FileContextMenu target={ctxMenu} root={status.root}
+   onClose={()=>setCtxMenu(null)} onReveal={revealFileInExplorer} notify={notify}/>}
  {prompt&&<Modal prompt={prompt} close={()=>ask(undefined)}/>}
  {notice&&<div role="status" className="gToast">{notice}</div>}
  </div>

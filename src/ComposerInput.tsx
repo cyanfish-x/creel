@@ -54,6 +54,7 @@ import "./mention.css";
 
 export type ComposerInputHandle = {
   focus: () => void;
+  insertFile: (path: string) => void;
   trigger: (prefix: "@" | "/") => void;
 };
 
@@ -357,11 +358,11 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     const slashList = slash ? filterSlashCommands(commands, slash.query) : [];
     slashListRef.current = slashList;
 
-    function pickFile(relPath: string) {
+    function pickFile(relPath: string, cur: { from: number; to: number } | null = mentionRef.current) {
       const view = viewRef.current;
-      const cur = mentionRef.current;
       if (!view || !cur) return;
-      const token = formatMentionToken(relPath);
+      const prev = cur.from && view.state.doc.sliceString(cur.from - 1, cur.from);
+      const token = (prev && !/\s/.test(prev) ? " " : "") + formatMentionToken(relPath);
       const after = view.state.doc.sliceString(cur.to, cur.to + 1);
       const insert = after && /\s/.test(after) ? token : `${token} `;
       const nextPos = cur.from + insert.length;
@@ -405,6 +406,10 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
       () => ({
         focus() {
           viewRef.current?.focus();
+        },
+        insertFile(path) {
+          const selection = viewRef.current?.state.selection.main;
+          if (selection) pickFile(path, selection);
         },
         trigger(prefix: "@" | "/") {
           const view = viewRef.current;

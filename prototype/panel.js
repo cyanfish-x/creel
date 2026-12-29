@@ -17,6 +17,7 @@ const tools={
  files:{label:'文件',symbol:'folder',render:tree},
  git:{label:'Git',symbol:'git',render:gitPanel.render}
 }
+function overlay(s){return pane.clientWidth-24 < (s.file?460:320)}
 function tree(s){
  function rows(dir,level){
   if(!s.opened.has(dir))return ''
@@ -29,7 +30,8 @@ function tree(s){
    return `<button class="entry ${s.file===path?'chosen':''}" style="padding-left:${7+level*16+(idx<0?0:19)}px" data-path="${path}">${symbol}<span>${name}</span>${mark(s,path)}</button>`+(idx<0?rows(path,level+1):'')
   }).join('')
  }
- return `<div class="section"><button data-path="">${icon(s.opened.has('')?'down':'right')}${projects[current.p]}</button><button class="push" title="折叠所有目录" id="collapse">${icon('collapse')}</button></div>${rows('',0)}${s.file?'<hr><div class="section">文件预览</div>'+preview(s.file):''}`
+ const floating=overlay(s),visible=floating?s.floatOpen:!s.treeHidden
+ return `<div class="section"><button class="push" id="toggleTree" aria-pressed="${!!visible}" title="目录树">☰</button></div><div class="fileLayout ${floating?'floating':''} ${visible?'':'closed'}"><div class="fileList"><div class="section"><button data-path="">${icon(s.opened.has('')?'down':'right')}${projects[current.p]}</button><button class="push" title="折叠所有目录" id="collapse">${icon('collapse')}</button></div>${rows('',0)}</div><div class="filePreview">${s.file?preview(s.file):'打开文件　Ctrl+P'}</div></div>`
 }
 function mark(s,f){return s.changes.has(f)?'<b class="push '+(s.changes.get(f)==='A'?'green':'')+'">'+s.changes.get(f)+'</b>':''}
 function preview(f){
@@ -44,7 +46,7 @@ function draw(){
  }).join('')
  $('branch').hidden=active==='git'
  $('branch').innerHTML=icon('git')+'<span class="branchName">'+esc(s.branch)+'</span><span class="push">模拟仓库 · '+s.changes.size+' 个更改</span>'
- const scrolls=['.gitWork','.historyList'].map(selector=>[selector,pane.querySelector(selector)?.scrollTop])
+ const scrolls=['.gitWork','.historyList','.fileList'].map(selector=>[selector,pane.querySelector(selector)?.scrollTop])
  pane.innerHTML=tools[active].render(s)
  if(last===current.p)for(const [selector,top] of scrolls){
   const list=pane.querySelector(selector)
@@ -60,8 +62,17 @@ $('more').onclick=()=>{
  $('picker').innerHTML=Object.entries(tools).map(([id,t])=>'<button data-tool="'+id+'">'+icon(t.symbol)+t.label+(id===active?icon('check'):'')+'</button>').join('')+'<button disabled>'+icon('term')+'终端 <small class="push">计划中</small></button>'
  $('picker').hidden=!$('picker').hidden
 }
+function dismissTree(){
+ if(active!=='files'||!state().floatOpen)return false
+ state().floatOpen=false;draw();return true
+}
+new ResizeObserver(()=>{
+ const layout=pane.querySelector('.fileLayout')
+ if(layout&&layout.classList.contains('floating')!==overlay(state())){state().floatOpen=false;draw()}
+}).observe(pane)
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#toggleTree,.fileList'))dismissTree()})
 document.addEventListener('click',e=>{if(!e.target.closest('#more'))$('picker').hidden=true})
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.querySelector('dialog[open]'))return;else if(!$('picker').hidden)$('picker').hidden=true;else if(innerWidth<=1040)show(false)}})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(dismissTree())return;if(document.querySelector('dialog[open]'))return;else if(!$('picker').hidden)$('picker').hidden=true;else if(innerWidth<=1040)show(false)}})
 dock.oninput=e=>{
  if(e.target.id!=='message')return
  const s=state();s.msg=e.target.value;gitPanel.updateCommit(s)
@@ -71,9 +82,10 @@ dock.onclick=e=>{
  if(!b)return
  const s=state(),d=b.dataset
  if(d.tool){active=d.tool;opened.add(active)}
+ else if(b.id==='toggleTree'){if(overlay(s))s.floatOpen=!s.floatOpen;else s.treeHidden=!s.treeHidden}
  else if(b.id==='dismiss'){opened.delete(active);active=[...opened][0]}
  else if(d.path!=null){
-  if(s.files.includes(d.path))s.file=s.file===d.path?null:d.path
+  if(s.files.includes(d.path)){s.file=d.path;s.floatOpen=false}
   else if(s.opened.has(d.path))s.opened.delete(d.path)
   else s.opened.add(d.path)
  }else if(b.id==='collapse')s.opened=new Set([''])

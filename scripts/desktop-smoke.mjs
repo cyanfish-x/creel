@@ -16,7 +16,8 @@ try {
   page.on("console", m => {
     if (m.type() === "error") errors.push(m.text() + " " + m.location().url);
   });
-  await page.locator(".onboarding-close").click();
+  // The first-run dialog waits for all CLI probes before opening.
+  await page.locator(".onboarding-close").click({timeout: 30000});
   const second = join(CREEL_VERIFY_DIR, "second-project");
   mkdirSync(second);
   await page.evaluate(folder => {
@@ -46,6 +47,11 @@ try {
     const thumb = page.locator(".attThumbBtn");
     await thumb.click();
     await page.locator(".imgLightbox img").evaluate(img => img.decode());
+    await page.locator(".imgLightbox img").click({button:"right"});
+    await page.locator(".imageContextMenu.elevated").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".imageContextMenu").waitFor({state:"hidden"});
+    assert(await page.locator(".imgLightbox").isVisible());
     await page.keyboard.press("Escape");
     await page.locator(".imgLightbox").waitFor({state:"hidden"});
     await thumb.hover();
@@ -114,13 +120,114 @@ try {
   assert.equal(await page.locator('.themeModes button[aria-pressed="true"]').innerText(), next);
   await page.locator(".settings-close").click();
   assert.equal(await editor.innerText(), "未发送的草稿");
+  await page.locator(".folderRow").first().click({button:"right"});
+  await page.locator(".threadMenu").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".threadMenu").waitFor({state:"hidden"});
   await page.locator(".overviewTrigger").click();
   await page.locator(".overviewNavItem").first().click();
-  await page.locator(".gRoot").getByText("sample.txt", {exact:true}).first().waitFor();
+  const gitSample = page.locator(".gFile").getByText("sample.txt", {exact:true}).first();
+  await gitSample.click({button:"right"});
+  await page.locator(".fileContextMenu").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".fileContextMenu").waitFor({state:"hidden"});
   await page.locator(".overviewTrigger").click();
   await page.locator(".overviewNavItem").nth(1).click();
-  await page.locator(".fvTreeList").getByText("sample.txt").click();
+  const sample = page.locator(".fvTreeList").getByText("sample.txt");
+  const toggleTree = page.locator(".fvTreeToggle");
+  const tree = page.locator(".fvBody > .fvTree");
+  async function showTree() {
+    if (await toggleTree.getAttribute("aria-pressed") === "false") await toggleTree.click();
+    await sample.waitFor();
+    await tree.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  }
+  await showTree();
+  await page.locator(".fvTreeRow[title='sample.txt'] .treeIcon").waitFor();
+  const directory = page.locator(".fvTreeRow[aria-expanded]").first();
+  await directory.click({button:"right"});
+  await page.locator(".fileContextMenu").waitFor();
+  assert.equal(await page.locator(".fileContextMenu button").count(), 3);
+  await page.keyboard.press("Escape");
+  await sample.click({button:"right"});
+  const fileMenu = page.locator(".fileContextMenu");
+  await fileMenu.waitFor();
+  assert.equal(await fileMenu.locator("button").count(), 4);
+  assert(await fileMenu.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  // Capture the app's writes without replacing the user's clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      configurable: true, value: async value => { window.copiedPath = value; },
+    });
+  });
+  for (const [index, expected] of [[1, "sample.txt"], [2, join(cwd, "sample.txt")]]) {
+    await fileMenu.locator("button").nth(index).click();
+    assert.equal(await page.evaluate(() => window.copiedPath), expected);
+    await sample.click({button:"right"});
+  }
+  await page.evaluate(() => { delete navigator.clipboard.writeText; });
+  const focusedItem = () => fileMenu.evaluate(el =>
+    [...el.querySelectorAll("button")].indexOf(document.activeElement));
+  assert.equal(await focusedItem(), 0);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focusedItem(), 3);
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await focusedItem(), 0);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await editor.locator(".mentionPill").getByText("sample.txt").waitFor();
+  assert((await editor.innerText()).includes("未发送的草稿"));
+  await fileMenu.waitFor({state:"hidden"});
+  await showTree();
+  await sample.click();
   await page.getByText("creel-preview-check", {exact:true}).first().waitFor();
+  await page.locator(".fvBody.treeOverlay").waitFor();
+  const viewer = page.locator(".fvViewer");
+  const width = await viewer.evaluate(el => el.clientWidth);
+  await showTree();
+  await tree.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  assert.equal(await viewer.evaluate(el => el.clientWidth), width);
+  assert((await tree.boundingBox()).width <= width * 0.8 + 1);
+  await sample.click({button:"right"});
+  await fileMenu.waitFor();
+  await page.keyboard.press("Escape");
+  assert(await sample.evaluate(el => el.closest("button") === document.activeElement));
+  await fileMenu.waitFor({state:"hidden"});
+  assert.equal(await toggleTree.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Escape");
+  await tree.waitFor({state:"hidden"});
+  await showTree();
+  await viewer.click({position:{x:5,y:10}});
+  await tree.waitFor({state:"hidden"});
+  await showTree();
+  await page.locator(".fvTreeRow.active").click();
+  await tree.waitFor({state:"hidden"});
+  await page.locator(".dockMaxToggle").click();
+  const treeGrip = page.locator(".fvTreeGrip");
+  await treeGrip.waitFor();
+  await page.waitForFunction(() =>
+    [".gitDock", ".fvTree"].every(selector => !document.querySelector(selector).getAnimations().length));
+  const initialWidth = await tree.evaluate(el => el.offsetWidth);
+  for (const event of ["pointercancel", "lostpointercapture"]) {
+    await treeGrip.hover();
+    const box = await treeGrip.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(box.x - 45, box.y + 20);
+    await page.waitForFunction(w => document.querySelector(".fvTree").offsetWidth > w, initialWidth);
+    await treeGrip.dispatchEvent(event);
+    await page.mouse.up();
+    await page.waitForFunction(w => document.querySelector(".fvTree").offsetWidth === w, initialWidth);
+  }
+  await toggleTree.click();
+  await tree.waitFor({state:"hidden"});
+  await page.getByText("creel-preview-check", {exact:true}).first().waitFor();
+  await page.locator(".dockChatTab").click();
+  await page.locator(".fvBody.treeOverlay").waitFor();
+  await page.locator(".dockMaxToggle").click();
+  await page.locator(".fvBody:not(.treeOverlay)").waitFor();
+  assert.equal(await toggleTree.getAttribute("aria-pressed"), "false");
+  await toggleTree.click();
+  await treeGrip.waitFor();
+  await page.locator(".dockChatTab").click();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: 1000, height: 720, deviceScaleFactor: 1, mobile: false,
@@ -173,6 +280,10 @@ try {
   }
   finish("third");
   await page.locator("button.send:disabled").waitFor();
+  await page.locator(".thread").first().click({button:"right"});
+  await page.locator(".threadMenu").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".threadMenu").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
   console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览、队列权限切换通过");
 } finally {

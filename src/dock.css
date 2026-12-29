@@ -463,18 +463,11 @@
 }
 
 .fvBody {
-  --fv-tree-w: 192px;
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   overflow: hidden;
-}
-
-@container dock (min-width: 640px) {
-  .fvBody {
-    --fv-tree-w: 216px;
-  }
 }
 
 .fvViewer {
@@ -723,7 +716,7 @@
   font-size: var(--fs-12_5);
 }
 
-/* 文件树始终与预览区左右并排分容器，收放时从右侧平滑推拉 */
+/* 宽面板下文件树与预览区左右并排分容器，收放时从右侧平滑推拉 */
 .fvTree {
   position: relative;
   flex: 0 0 var(--fv-tree-w);
@@ -831,6 +824,8 @@
 }
 
 .fvEmptyOpenBtn {
+  width: max-content;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1122,4 +1117,37 @@
 }
 .dvTruncated button:hover {
   background: var(--soft);
+}
+
+.fvBody.treeOverlay {
+  overflow: clip;
+  min-width: 0;
+}
+.fvBody.treeOverlay > .fvTree {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 8;
+  width: var(--fv-tree-w);
+  box-shadow: -6px 0 18px rgb(0 0 0 / 10%);
+}
+.fvBody.treeOverlay:not(.treeOpen) > .fvTree {
+  opacity: 1;
+  transform: translateX(100%);
+}
+.fvBody.treeOverlay > .fvTree .fvTreeInner {
+  transform: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fvBody.treeOverlay > .fvTree {
+    transition: transform var(--transition-duration) var(--transition-ease),
+      visibility 0s linear;
+  }
+  .fvBody.treeOverlay:not(.treeOpen) > .fvTree {
+    transition-delay: 0s, var(--transition-duration);
+  }
+}
+@container dock (width < 600px) {
+  .fvBar { gap: 3px; padding-inline: 4px; }
+  .fvActions { gap: 2px; }
 }

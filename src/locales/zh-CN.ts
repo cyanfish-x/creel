@@ -1090,6 +1090,7 @@ export const zhCN: Strings = {
       rebaseHint: "变基中：当前区段为目标分支（ours），传入区段为正在重放的提交（theirs）。",
     },
     contextMenu: {
+      addToChat: "添加到聊天",
       copyRelativePath: "复制相对路径",
       copyAbsolutePath: "复制绝对路径",
       revealInExplorer: "在资源管理器中显示",

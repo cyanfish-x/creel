@@ -15,17 +15,9 @@ export type ActionToastState = {
   error?: boolean;
 };
 
-type PositionPointFn = (
-  clientX: number,
-  clientY: number,
-  menuWidth?: number,
-  menuHeight?: number,
-) => { top: number; left: number };
-
 type Options = {
   projectId: number;
   stringsRef: RefObject<Strings>;
-  positionMenuFromPoint: PositionPointFn;
   onBeforeOpenMenu: () => void;
   onOpenFilePreview: (path: string, line?: number, displayName?: string) => void;
 };
@@ -33,7 +25,6 @@ type Options = {
 export function useImageActions({
   projectId,
   stringsRef,
-  positionMenuFromPoint,
   onBeforeOpenMenu,
   onOpenFilePreview,
 }: Options) {
@@ -72,11 +63,11 @@ export function useImageActions({
       onBeforeOpenMenu();
       setImageMenu({
         image,
-        ...positionMenuFromPoint(e.clientX, e.clientY, 200, 148),
+        left: e.clientX, top: e.clientY,
         elevated,
       });
     },
-    [onBeforeOpenMenu, positionMenuFromPoint],
+    [onBeforeOpenMenu],
   );
 
   const handleCopyImage = useCallback(
