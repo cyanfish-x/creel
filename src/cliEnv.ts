@@ -234,7 +234,7 @@ export function formatCliDetail(
   const code = env.detailCode as CliDetailCode | undefined;
   if (code && Object.prototype.hasOwnProperty.call(strings.cliDetailCodes, code)) {
     const label = strings.cliDetailCodes[code];
-    return env.detail && code !== "cli_not_found" && code !== "manual_path_missing" && code !== "script_unsupported"
+    return env.detail && code !== "agy_desktop_only" && code !== "cli_not_found" && code !== "manual_path_missing" && code !== "script_unsupported"
       ? `${label}: ${env.detail}`
       : label;
   }
@@ -271,6 +271,8 @@ const INSTALL_DETAIL_CODES = new Set<CliInstallMessageCode>([
 ]);
 
 const UPDATE_DETAIL_CODES = new Set<CliUpdateMessageCode>([
+  "update_path_changed",
+  "update_version_mismatch",
   "update_exited",
   "update_failed",
 ]);

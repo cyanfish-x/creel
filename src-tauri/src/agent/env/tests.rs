@@ -348,7 +348,14 @@ use tokio::sync::mpsc;
             "version": "1.2.3", "checkedAt": 1
         })).unwrap();
         let target = ("selected".to_owned(), "1.2.3".to_owned());
+        let verified_update = |env: &CliEnvStatus, target: Option<&(String, String)>|
+            verification_error(CliTaskKind::Update, env, target).is_none();
         assert!(verified_update(&env, Some(&target)));
+        env.version = Some("1.2.4".into());
+        assert_eq!(verification_error(CliTaskKind::Update, &env, Some(&target)), Some("update_version_mismatch"));
+        env.agent = "agy".into();
+        assert!(verified_update(&env, Some(&target)));
+        env.agent = "codex".into();
         env.version = Some("1.2.2".into());
         assert!(!verified_update(&env, Some(&target)));
         env.version = Some("1.2.3".into());
@@ -356,4 +363,10 @@ use tokio::sync::mpsc;
         assert!(!verified_update(&env, Some(&target)));
         env.status = "error".into();
         assert!(!verified_update(&env, None));
+        assert_eq!(verification_error(CliTaskKind::Install, &env, None), Some("install_unverified"));
+        env.status = "not_logged_in".into();
+        assert_eq!(verification_error(CliTaskKind::Install, &env, None), None);
+        assert_eq!(verification_error(CliTaskKind::Update, &env, Some(&target)), Some("update_path_changed"));
+        env.version = None;
+        assert_eq!(verification_error(CliTaskKind::Update, &env, None), Some("update_unverified"));
     }

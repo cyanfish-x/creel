@@ -1,3 +1,4 @@
+import { onboardingAgentSummary } from "../src/onboarding";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -5,6 +6,7 @@ import {
   areBothCliUnavailable,
   cliInlineNotice,
   compareCliVersions,
+  formatCliDetail,
   formatInstallMessage,
   formatLoginMessage,
   formatUpdateMessage,
@@ -603,4 +605,13 @@ describe("SettingsDialog CLI section", () => {
     expect(upToDateHtml).not.toContain(`>${en.cli.update}<`);
     expect(upToDateHtml).not.toContain('class="update-dot"');
   });
+});
+
+test("desktop presence explains the CLI requirement without exposing raw probe errors", () => {
+  const env = { agent: "agy", status: "not_found", source: "auto", checkedAt: 1,
+    detailCode: "agy_desktop_only", detail: "raw probe error" } as const;
+  expect(formatCliDetail(env)).toBe(en.cliDetailCodes.agy_desktop_only);
+  expect(onboardingAgentSummary(env)).toBe(en.cliDetailCodes.agy_desktop_only);
+  expect(formatUpdateMessage({ phase: "failed", messageCode: "update_version_mismatch",
+    message: "1.2.2 / 1.2.3" })).toContain("1.2.2 / 1.2.3");
 });

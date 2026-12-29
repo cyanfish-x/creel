@@ -17,7 +17,12 @@ try {
     if (m.type() === "error") errors.push(m.text() + " " + m.location().url);
   });
   // The first-run dialog waits for all CLI probes before opening.
-  await page.locator(".onboarding-close").click({timeout: 30000});
+  await page.locator(".onboarding-close").waitFor({timeout: 30000});
+  const desktopInstalled = existsSync(join(process.env.LOCALAPPDATA, "Programs/Antigravity/Antigravity.exe"));
+  if (desktopInstalled) {
+    assert.match(await page.locator('[data-onboarding-agent="agy"]').innerText(), /Antigravity CLI/);
+  }
+  await page.locator(".onboarding-close").click();
   const second = join(CREEL_VERIFY_DIR, "second-project");
   mkdirSync(second);
   await page.evaluate(folder => {
@@ -83,6 +88,9 @@ try {
 
   await page.locator(".sidebar-foot button").first().click();
   const settings = page.locator(".settings-dialog");
+  await settings.getByText("AI 助手", {exact:true}).first().click();
+  if (desktopInstalled) await settings.getByText(/已检测到桌面端/).waitFor();
+  await settings.getByText(/会话来源 · CLI/).first().waitFor();
   await settings.getByText("Token 统计", {exact:true}).first().click();
   const source = settings.locator('button[aria-label="数据来源筛选"]');
   await source.click();

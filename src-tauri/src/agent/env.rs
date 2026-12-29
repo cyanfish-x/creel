@@ -40,7 +40,7 @@ fn codex_npm_root(path: &std::path::Path) -> Option<&std::path::Path> {
     None
 }
 
-fn codex_version(version: &str) -> Option<[u64; 3]> {
+fn numeric_version(version: &str) -> Option<[u64; 3]> {
     let mut parts = version.split('.');
     let mut numbers = [0; 3];
     for number in &mut numbers {
@@ -54,7 +54,7 @@ fn codex_version(version: &str) -> Option<[u64; 3]> {
 }
 
 fn npm_update(root: &std::path::Path, version: &str) -> Result<(std::path::PathBuf, Vec<String>), String> {
-    if codex_version(version).is_none() {
+    if numeric_version(version).is_none() {
         return Err("Invalid Codex version".into());
     }
     Ok((root.join("node.exe"), vec![
@@ -288,7 +288,11 @@ pub async fn probe_agent_with_timeouts(
                 version: None,
                 auth_method: None,
                 auth_summary: None,
-                detail_code: Some("cli_not_found".into()),
+                detail_code: Some(if agent == "agy" && agy_desktop_installed() {
+                    "agy_desktop_only"
+                } else {
+                    "cli_not_found"
+                }.into()),
                 detail: Some(compact_text(&redact_sensitive(plain), 160)),
                 can_update: false,
                 checked_at,
@@ -638,12 +642,31 @@ struct TaskCodes {
     failed: &'static str,
 }
 
-fn verified_update(env: &CliEnvStatus, target: Option<&(String, String)>) -> bool {
-    matches!(env.status.as_str(), "ready" | "not_logged_in")
-        && env.version.is_some()
-        && target.is_none_or(|(path, version)| {
-            env.path.as_ref() == Some(path) && env.version.as_ref() == Some(version)
-        })
+fn agy_desktop_installed() -> bool {
+    cfg!(windows) && std::env::var_os("LOCALAPPDATA").is_some_and(|base| {
+        std::path::PathBuf::from(base).join("Programs/Antigravity/Antigravity.exe").is_file()
+    })
+}
+
+fn verification_error(
+    kind: CliTaskKind, env: &CliEnvStatus,
+    target: Option<&(String, String)>,
+) -> Option<&'static str> {
+    if kind == CliTaskKind::Login {
+        return None;
+    }
+    let usable = matches!(env.status.as_str(), "ready" | "not_logged_in");
+    let Some((path, version)) = env.path.as_deref().zip(env.version.as_deref()).filter(|_| usable) else {
+        return Some(if kind == CliTaskKind::Install { "install_unverified" } else { "update_unverified" });
+    };
+    let (expected_path, expected) = target?;
+    if path != expected_path {
+        return Some("update_path_changed");
+    }
+    // agy update 自行选择最新版，可能已超过缓存清单中的版本。
+    let newer = env.agent == "agy" && numeric_version(version)
+        .zip(numeric_version(expected)).is_some_and(|(a, b)| a > b);
+    (version != expected && !newer).then_some("update_version_mismatch")
 }
 
 struct ActiveTask {
@@ -743,9 +766,9 @@ impl CliTaskRegistry {
                         .filter(|pkg| pkg["name"] == "@openai/codex");
                     let current = package.as_ref()
                         .and_then(|pkg| pkg["version"].as_str())
-                        .and_then(codex_version)
+                        .and_then(numeric_version)
                         .ok_or("Cannot confirm installed Codex version")?;
-                    if codex_version(version).is_none_or(|next| next <= current) {
+                    if numeric_version(version).is_none_or(|next| next <= current) {
                         return Err("Codex version changed. Check again.".into());
                     }
                     let (exe, args) = npm_update(root, version)?;
@@ -821,10 +844,17 @@ impl CliTaskRegistry {
                 CliProcessOutcome::Completed { .. } => {
                     let manual = config.cli_path(&agent_owned);
                     let env = probe_agent(&agent_owned, manual.as_deref(), proxy.as_deref()).await;
-                    if kind == CliTaskKind::Update && !verified_update(&env, target.as_ref()) {
+                    if let Some(code) = verification_error(
+                        kind, &env, target.as_ref(),
+                    ) {
+                        let message = target.as_ref().and_then(|(path, version)| match code {
+                            "update_path_changed" => Some(format!("{path} → {}", env.path.as_deref()?)),
+                            "update_version_mismatch" => Some(format!("{} / {version}", env.version.as_deref()?)),
+                            _ => None,
+                        });
                         emit(json!({
                             "agent": agent_owned, "phase": "failed", "env": env,
-                            "messageCode": "update_unverified",
+                            "messageCode": code, "message": message,
                         }));
                     } else {
                         emit(json!({

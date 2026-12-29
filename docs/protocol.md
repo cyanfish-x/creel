@@ -108,6 +108,10 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 
 升级时用本机 `codex app-server generate-json-schema --out <临时目录>` 对照 v2 的 ItemStartedNotification、ItemCompletedNotification 和增量字段。2026-12-25 核对本机 Codex `ReasoningThreadItem` 含 `id`、`summary: string[]`、`content: string[]`（无 `durationMs`/`text`），增量含 `summaryPartAdded`、`summaryTextDelta`、`textDelta`；适配器已按 `kind: "reasoning"` 归一化实时流与历史回放（摘要优先、双通道隔离，无文本不渲染空块）。思考事件、断流、同类工具聚合与正文快照纠正另有离线测试。没有收到思考事件时保持生成中，不以等待时间推断思考。
 
+### Antigravity 桌面端与 CLI 依赖
+
+Windows 桌面端 2.43.1 的安装目录未发现 agy.exe，language_server.exe --help 未列出 ACP 入口。Creel 使用独立的 agy acp 访问两种会话来源。自动查找 CLI 失败时，默认目录下的 Antigravity.exe 仅用于提示补装，不能证明可对话。若官方提供内置 ACP 入口，再复测登录、续聊和更新归属。agy update 可能超过缓存清单版本，复检需保持路径一致，允许更高的三段数字版本。
+
 ### Antigravity 桌面端目录写入与隔离实测
 
 2026-12-26，Windows x64，Antigravity CLI 1.6.4、Codex CLI 0.179.0，在官方 `Antigravity.exe`（含 `language_server`）与 Codex Desktop（内嵌路径 `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`）均处于运行状态时，使用一次性临时空目录执行探针测试。

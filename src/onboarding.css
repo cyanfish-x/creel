@@ -188,7 +188,7 @@
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 .onboarding-path {
   font-family: var(--font-mono);

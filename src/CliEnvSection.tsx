@@ -541,7 +541,7 @@ export function CliEnvSection({
                             ·
                           </span>
                           <span title={strings.cli.profilesLabel}>
-                            {profileLabels.join(" / ")}
+                            {strings.cli.profilesLabel} · {profileLabels.join(" / ")}
                           </span>
                         </>
                       )}

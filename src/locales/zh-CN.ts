@@ -342,6 +342,7 @@ export const zhCN: Strings = {
     auth_check_failed: "登录状态检查失败",
     manual_path_missing: "手动指定的可执行文件不存在",
     script_unsupported: "不支持直接执行脚本文件，请选择真实的 .exe 可执行文件",
+    agy_desktop_only: "已检测到桌面端，需安装 Antigravity CLI 才能在 Creel 中对话。",
     cli_not_found: "未在 PATH 中检测到 CLI 可执行文件",
     login_unsupported: "当前版本不支持一键登录，请更新 CLI",
   },
@@ -353,6 +354,8 @@ export const zhCN: Strings = {
     login_unsupported: "当前版本不支持一键登录，请更新 CLI",
   },
   cliUpdateMessages: {
+    update_path_changed: "CLI 路径已变化，请在运行配置中核对更新前后的路径",
+    update_version_mismatch: "请在运行配置中核对 CLI 路径。当前版本 / 目标版本",
     update_unverified: "未能确认当前路径已更新到目标版本，请重新检测并核对路径。",
     update_cancelled: "已取消更新",
     update_timeout: "更新超时，请重试或复制命令手动更新",
@@ -363,6 +366,7 @@ export const zhCN: Strings = {
     install_cancelled: "已取消安装",
     install_timeout: "安装超时，请重试或复制命令手动安装",
     install_exited: "安装进程未完成即退出",
+    install_unverified: "安装后仍未检测到 CLI 版本，请重新检测或在运行配置中选择可执行文件。",
     install_failed: "安装失败，请重试或复制命令手动安装",
   },
   permissionModes: {

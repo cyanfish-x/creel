@@ -99,6 +99,18 @@ export function useCliEnv({
     };
   }, [native, refreshCliUpdates]);
 
+  const applyRecheck = useCallback((results: CliEnvStatus[]) => {
+    setCliEnv((prev) => applyCliEnvUpdates(prev, results));
+    for (const { agent, path, version } of results) {
+      if (path && version) {
+        setCliInstall((prev) => prev[agent]?.phase === "failed"
+          ? reduceInstallEvent(prev, { agent, phase: "cancelled" }) : prev);
+      }
+      setCliUpdate((prev) => prev[agent]?.phase === "failed"
+        ? reduceUpdateEvent(prev, { agent, phase: "cancelled" }) : prev);
+    }
+  }, []);
+
   const refreshCliEnv = useCallback(
     async (target?: Agent, forceUpdates = false) => {
       if (!native) return;
@@ -107,14 +119,14 @@ export function useCliEnv({
       void refreshCliUpdates(forceUpdates);
       try {
         const results = await checkCliEnv(target);
-        setCliEnv((prev) => applyCliEnvUpdates(prev, results));
+        applyRecheck(results);
       } catch (err) {
         setCliError(formatError(err, stringsRef.current.errors));
       } finally {
         if (cliCheckSeq.current === seq) setCliChecking(false);
       }
     },
-    [native, refreshCliUpdates, stringsRef],
+    [native, refreshCliUpdates, stringsRef, applyRecheck],
   );
 
   const handlePickCli = useCallback(
@@ -130,13 +142,13 @@ export function useCliEnv({
           currentPath,
         );
         if (!updated) return;
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
+        applyRecheck([updated]);
         if (updated.status === "ready") onAgentReadyRef.current(target);
       } catch (err) {
         setCliError(formatError(err, stringsRef.current.errors));
       }
     },
-    [stringsRef],
+    [stringsRef, applyRecheck],
   );
 
   const handleClearCli = useCallback(
@@ -144,13 +156,13 @@ export function useCliEnv({
       setCliError("");
       try {
         const updated = await clearCliExecutable(target);
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [updated]));
+        applyRecheck([updated]);
         if (updated.status === "ready") onAgentReadyRef.current(target);
       } catch (err) {
         setCliError(formatError(err, stringsRef.current.errors));
       }
     },
-    [stringsRef],
+    [stringsRef, applyRecheck],
   );
 
   const handleStartCliLogin = useCallback(

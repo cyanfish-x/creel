@@ -87,6 +87,7 @@ export type CliDetailCode =
   | "auth_check_failed"
   | "manual_path_missing"
   | "script_unsupported"
+  | "agy_desktop_only"
   | "cli_not_found"
   | "login_unsupported";
 
@@ -101,12 +102,15 @@ export type CliInstallMessageCode =
   | "install_cancelled"
   | "install_timeout"
   | "install_exited"
+  | "install_unverified"
   | "install_failed";
 
 export type CliUpdateMessageCode =
   | "update_cancelled"
   | "update_timeout"
   | "update_exited"
+  | "update_path_changed"
+  | "update_version_mismatch"
   | "update_unverified"
   | "update_failed";
 
@@ -477,6 +481,7 @@ export const en = {
     manual_path_missing: "Manually configured executable not found",
     script_unsupported:
       "Script files cannot be launched directly; choose a real .exe executable",
+    agy_desktop_only: "Desktop detected. Install Antigravity CLI to chat in Creel.",
     cli_not_found: "CLI executable not found in PATH",
     login_unsupported:
       "This CLI version does not support one-click sign-in; please update",
@@ -491,6 +496,8 @@ export const en = {
       "This CLI version does not support one-click sign-in; please update",
   } satisfies Record<CliLoginMessageCode, string>,
   cliUpdateMessages: {
+    update_path_changed: "CLI path changed. Check the previous and current paths in runtime settings",
+    update_version_mismatch: "Check the CLI path in runtime settings. Current / target version",
     update_unverified: "Could not verify the target version at the selected path. Recheck the CLI path.",
     update_cancelled: "Update cancelled",
     update_timeout: "Update timed out. Retry or run the command manually.",
@@ -503,6 +510,7 @@ export const en = {
     install_timeout:
       "Installation timed out. Retry or run the command manually.",
     install_exited: "Installation process exited before completion",
+    install_unverified: "Could not detect the installed CLI version. Recheck or select the executable in settings.",
     install_failed:
       "Installation failed. Retry or copy the command to install manually.",
   } satisfies Record<CliInstallMessageCode, string>,

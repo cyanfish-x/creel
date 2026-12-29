@@ -80,7 +80,9 @@ export function onboardingAgentSummary(
         ? `${strings.onboarding.notLoggedIn} · v${env.version}`
         : strings.onboarding.notLoggedIn;
     case "not_found":
-      return strings.onboarding.notFound;
+      return env.detailCode === "agy_desktop_only"
+        ? strings.cliDetailCodes.agy_desktop_only
+        : strings.onboarding.notFound;
     case "invalid_path":
       return strings.onboarding.invalidPath;
     case "error":
