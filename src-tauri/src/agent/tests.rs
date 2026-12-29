@@ -2291,9 +2291,19 @@ fn session_sources_codex_pagination_and_desktop_fallback() {
     std::fs::create_dir_all(&bin_dir).unwrap();
     let exe_name = format!("codex{}", std::env::consts::EXE_SUFFIX);
     let exe_path = bin_dir.join(&exe_name);
-    std::fs::write(&exe_path, b"fake").unwrap();
+    let mut header = [0; 4096];
+    header[..2].copy_from_slice(b"MZ");
+    header[60] = 128;
+    header[128..130].copy_from_slice(b"PE");
+    header[134] = 1;
+    std::fs::write(&exe_path, header).unwrap();
 
     let resolved = resolve_executable_with("codex", None, None, Some(root.as_os_str())).unwrap();
+    let old = bin_dir.parent().unwrap().join("old").join(&exe_name);
+    let manual = old.to_str().unwrap();
+    let followed = resolve_executable_with("codex", Some(manual), None, Some(root.as_os_str())).unwrap();
+    assert_eq!(followed.path, exe_path);
+    assert!(resolve_executable_with("codex", Some(&format!("fixed:{manual}")), None, Some(root.as_os_str())).is_err());
     assert_eq!(resolved.path, exe_path);
     assert_eq!(resolved.source, CliSource::Auto);
 

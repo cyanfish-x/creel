@@ -3,6 +3,8 @@ import type { Agent } from "./chat";
 import { getRegisteredAgents } from "./agents";
 import {
   agentDisplayName,
+  canStartUpdate,
+  type CliLatestVersionMap,
   formatInstallMessage,
   formatLoginMessage,
   formatUpdateMessage,
@@ -30,6 +32,7 @@ export function OnboardingDialog({
   open,
   logoSrc,
   cliEnv,
+  cliLatestVersions,
   cliChecking,
   cliLogin,
   cliUpdate = {},
@@ -56,6 +59,7 @@ export function OnboardingDialog({
   open: boolean;
   logoSrc: string;
   cliEnv: CliEnvMap;
+  cliLatestVersions?: CliLatestVersionMap;
   cliChecking: boolean;
   cliLogin: Partial<Record<Agent, CliLoginState>>;
   cliUpdate?: Partial<Record<Agent, CliUpdateState>>;
@@ -196,7 +200,7 @@ export function OnboardingDialog({
                 const isUpdating = updateState?.phase === "running";
                 const isInstalling = installState?.phase === "running";
                 const canUpdate =
-                  env.status !== "checking" && Boolean(env.canUpdate);
+                  canStartUpdate(env, cliLatestVersions?.[a]);
                 const updateCmd = updateCommand(a);
                 const isLoginUnsupported =
                   env.status === "error" && env.detailCode === "login_unsupported";

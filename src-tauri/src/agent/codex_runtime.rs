@@ -41,25 +41,9 @@ pub(super) fn codex_npm_vendor_path(base: &Path) -> PathBuf {
     path
 }
 
-#[cfg(any(windows, test))]
-fn codex_desktop_executable(local_app_data: &Path) -> Option<PathBuf> {
-    let bin_root = local_app_data.join("OpenAI").join("Codex").join("bin");
-    let entries = std::fs::read_dir(&bin_root).ok()?;
-    let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let candidate = entry
-            .path()
-            .join(format!("codex{}", std_env::consts::EXE_SUFFIX));
-        if candidate.is_file() {
-            let mtime = std::fs::metadata(&candidate)
-                .and_then(|m| m.modified())
-                .unwrap_or(std::time::UNIX_EPOCH);
-            candidates.push((mtime, candidate));
-        }
-    }
-    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    candidates.into_iter().next().map(|(_, path)| path)
-}
+mod desktop;
+pub(crate) use desktop::{is_desktop_path, same_path, FIXED};
+use desktop::codex_desktop_executable;
 
 /// 校验用户手动选择的 Codex 可执行文件；Windows 上尝试将 npm `codex.cmd` 映射为真实 vendor `codex.exe`。
 pub fn resolve_manual_selection(selected: &Path) -> Result<PathBuf> {
@@ -93,14 +77,25 @@ pub fn resolve_executable_with(
     local_app_data: Option<&OsStr>,
 ) -> std::result::Result<ResolvedCli, ResolveError> {
     if let Some(raw) = manual_path.map(str::trim).filter(|s| !s.is_empty()) {
-        let candidate = Path::new(raw);
+        let fixed = raw.strip_prefix(FIXED);
+        let candidate = Path::new(fixed.unwrap_or(raw));
+        if let Some(root) = local_app_data.map(Path::new)
+            .filter(|root| fixed.is_none() && is_desktop_path(root, candidate))
+        {
+            return codex_desktop_executable(root)
+                .map(|path| ResolvedCli { path, source: CliSource::Manual })
+                .ok_or_else(|| ResolveError::InvalidPath {
+                    path: Some(raw.into()),
+                    message: "[CREEL_ERR:CLI_MANUAL_PATH_INVALID] Codex Desktop CLI unavailable".into(),
+                });
+        }
         return resolve_manual_selection(candidate)
             .map(|path| ResolvedCli {
                 path,
                 source: CliSource::Manual,
             })
             .map_err(|message| ResolveError::InvalidPath {
-                path: Some(raw.to_owned()),
+                path: Some(candidate.display().to_string()),
                 message,
             });
     }

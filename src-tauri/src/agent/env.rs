@@ -46,34 +46,36 @@ pub enum InstallChannel {
     Desktop,
     Npm,
     Standalone,
-    SelfManaged,
     External,
 }
 
-fn install_channel(agent: &str, path: &std::path::Path, local: Option<&std::path::Path>) -> InstallChannel {
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateMethod {
+    Desktop,
+    Npm,
+    Cli,
+    External,
+}
+
+fn runtime_policy(agent: &str, path: &std::path::Path, local: Option<&std::path::Path>) -> (InstallChannel, UpdateMethod) {
     use InstallChannel::*;
     match agent {
-        "zcode-desktop" => Desktop,
-        "agy" => SelfManaged,
-        "codex" if codex_npm_root(path).is_some() => Npm,
-        "codex" => {
-            let Some(root) = local else { return External };
-            let matches = |candidate: &std::path::Path| {
-                path.components().count() == candidate.components().count()
-                    && path.iter().zip(candidate.iter()).all(|(a, b)| a.eq_ignore_ascii_case(b))
-            };
-            if path.parent().and_then(|p| p.file_name()).is_some_and(|hash|
-                matches(&root.join("OpenAI/Codex/bin").join(hash).join("codex.exe"))
-            ) {
-                Desktop
-            } else if matches(&root.join("Programs/OpenAI/Codex/bin/codex.exe")) {
-                Standalone
-            } else {
-                External
-            }
-        }
-        _ => External,
+        "zcode-desktop" => (Desktop, UpdateMethod::Desktop),
+        "codex" if codex_npm_root(path).is_some() => (Npm, UpdateMethod::Npm),
+        "codex" if local.is_some_and(|root| super::codex_runtime::is_desktop_path(root, path)) =>
+            (Desktop, UpdateMethod::Desktop),
+        "codex" if local.is_some_and(|root| super::codex_runtime::same_path(
+            path, &root.join("Programs/OpenAI/Codex/bin/codex.exe")
+        )) => (Standalone, UpdateMethod::External),
+        _ if can_self_update(agent) => (Standalone, UpdateMethod::Cli),
+        _ => (External, UpdateMethod::External),
     }
+}
+
+fn selected_policy(agent: &str, path: &std::path::Path) -> (InstallChannel, UpdateMethod) {
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    runtime_policy(agent, path, local.as_deref())
 }
 
 fn numeric_version(version: &str) -> Option<[u64; 3]> {
@@ -194,6 +196,10 @@ pub struct CliEnvStatus {
     pub can_update: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_channel: Option<InstallChannel>,
+    #[serde(default)]
+    pub update_method: Option<UpdateMethod>,
+    #[serde(default)]
+    pub fixed_desktop: bool,
     pub checked_at: i64,
 }
 
@@ -279,7 +285,7 @@ pub async fn probe_agent_with_timeouts(
                 auth_summary: Some("ACP".into()),
                 detail_code: None,
                 detail: None,
-                install_channel: None,
+                install_channel: None, update_method: None, fixed_desktop: false,
                 can_update: false,
                 checked_at,
             },
@@ -293,7 +299,7 @@ pub async fn probe_agent_with_timeouts(
                 auth_summary: None,
                 detail_code: Some("cli_not_found".into()),
                 detail: Some("Executable not found".into()),
-                install_channel: None,
+                install_channel: None, update_method: None, fixed_desktop: false,
                 can_update: false,
                 checked_at,
             },
@@ -314,7 +320,7 @@ pub async fn probe_agent_with_timeouts(
                 auth_summary: None,
                 detail_code,
                 detail: Some(compact_text(&redact_sensitive(plain), 160)),
-                install_channel: None,
+                install_channel: None, update_method: None, fixed_desktop: false,
                 can_update: false,
                 checked_at,
             };
@@ -335,17 +341,18 @@ pub async fn probe_agent_with_timeouts(
                     "cli_not_found"
                 }.into()),
                 detail: Some(compact_text(&redact_sensitive(plain), 160)),
-                install_channel: None,
+                install_channel: None, update_method: None, fixed_desktop: false,
                 can_update: false,
                 checked_at,
             };
         }
     };
 
-    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
-    let channel = install_channel(agent, &resolved.path, local.as_deref());
+    let (channel, method) = selected_policy(agent, &resolved.path);
     let install_channel = Some(channel);
-    let can_update = channel == InstallChannel::Npm || can_self_update(agent);
+    let update_method = Some(method);
+    let fixed_desktop = channel == InstallChannel::Desktop && manual_path.is_some_and(|p| p.starts_with(super::codex_runtime::FIXED));
+    let can_update = matches!(method, UpdateMethod::Npm | UpdateMethod::Cli);
     let path_str = resolved.path.display().to_string();
     let version_check = async {
         let adapter = crate::adapters::registry().get(agent).ok_or("Unknown agent")?;
@@ -369,7 +376,7 @@ pub async fn probe_agent_with_timeouts(
                     &redact_sensitive(&format!("Version check failed: {err}")),
                     160,
                 )),
-                install_channel,
+                install_channel, update_method, fixed_desktop,
                 can_update,
                 checked_at,
             };
@@ -393,7 +400,7 @@ pub async fn probe_agent_with_timeouts(
             auth_summary: None,
             detail_code: Some("version_check_failed".into()),
             detail: Some(compact_text(&redact_sensitive(reason), 160)),
-            install_channel,
+            install_channel, update_method, fixed_desktop,
             can_update,
             checked_at,
         };
@@ -409,7 +416,7 @@ pub async fn probe_agent_with_timeouts(
         return CliEnvStatus {
             agent: agent.into(), source: resolved.source, path: Some(path_str), checked_at,
             status: "ready".into(), version, detail: None, detail_code: None,
-            auth_method: Some("unverified".into()), auth_summary: None, install_channel, can_update,
+            auth_method: Some("unverified".into()), auth_summary: None, install_channel, update_method, fixed_desktop, can_update,
         };
     }
     let (auth_ok, auth_out, auth_err) =
@@ -429,7 +436,7 @@ pub async fn probe_agent_with_timeouts(
                         &redact_sensitive(&format!("Sign-in status check failed: {err}")),
                         160,
                     )),
-                    install_channel,
+                    install_channel, update_method, fixed_desktop,
                     can_update,
                     checked_at,
                 };
@@ -453,7 +460,7 @@ pub async fn probe_agent_with_timeouts(
             auth_summary: None,
             detail_code: Some("login_unsupported".into()),
             detail: Some(compact_text(&redact_sensitive(reason), 160)),
-            install_channel,
+            install_channel, update_method, fixed_desktop,
             can_update,
             checked_at,
         };
@@ -471,7 +478,7 @@ pub async fn probe_agent_with_timeouts(
         auth_summary,
         detail_code: None,
         detail,
-        install_channel,
+        install_channel, update_method, fixed_desktop,
         can_update,
         checked_at,
     }
@@ -540,17 +547,15 @@ async fn fetch_json_field(
 }
 
 pub async fn check_latest_versions(
-    codex_path: Option<&str>,
+    agents: &[String],
     force: bool,
     proxy_url: Option<&str>,
 ) -> std::collections::HashMap<String, CliLatestVersion> {
     let now = now_ms();
-    let check_npm = super::locate_cli("codex", codex_path).await
-        .is_ok_and(|cli| codex_npm_root(&cli.path).is_some());
     let specs: Vec<(String, crate::adapters::LatestVersionSpec)> = crate::adapters::registry()
         .all()
         .into_iter()
-        .filter(|a| a.id() != "codex" || check_npm)
+        .filter(|a| agents.iter().any(|id| id == a.id()))
         .filter_map(|a| a.latest_version_spec().map(|s| (a.id().to_owned(), s)))
         .collect();
     let mut out = std::collections::HashMap::new();
@@ -704,7 +709,7 @@ fn agy_desktop_installed() -> bool {
 
 fn verification_error(
     kind: CliTaskKind, env: &CliEnvStatus,
-    target: Option<&(String, String)>,
+    target: Option<&(String, Option<String>)>,
 ) -> Option<&'static str> {
     if kind == CliTaskKind::Login {
         return None;
@@ -717,6 +722,7 @@ fn verification_error(
     if path != expected_path {
         return Some("update_path_changed");
     }
+    let expected = expected.as_ref()?;
     // agy update 自行选择最新版，可能已超过缓存清单中的版本。
     let newer = env.agent == "agy" && numeric_version(version)
         .zip(numeric_version(expected)).is_some_and(|(a, b)| a > b);
@@ -788,7 +794,7 @@ impl CliTaskRegistry {
         agent: &str,
         kind: CliTaskKind,
         config: LocalConfigStore,
-        target: Option<(String, String)>,
+        target: Option<(String, Option<String>)>,
         emit: impl Fn(Value) -> () + Send + Sync + 'static,
     ) -> Result<bool, String> {
         if !crate::adapters::registry().contains(agent) {
@@ -804,16 +810,17 @@ impl CliTaskRegistry {
             CliTaskKind::Update => {
                 let resolved = resolve_executable(agent, config.cli_path(agent).as_deref())
                     .map_err(|e| e.message().to_owned())?;
-                if let Some((path, version)) = &target {
-                    if resolved.path != std::path::Path::new(path)
-                        || !latest_version_cache().lock().unwrap().get(agent).is_some_and(|v| v.latest_version == *version)
-                    {
-                        return Err("CLI path or version changed. Check again.".into());
-                    }
+                let (path, version) = target.as_ref().ok_or("Missing CLI path")?;
+                if resolved.path != std::path::Path::new(path) || version.as_ref().is_some_and(|expected| {
+                    !latest_version_cache().lock().unwrap().get(agent)
+                        .is_some_and(|v| v.latest_version == *expected)
+                }) {
+                    return Err("CLI path or version changed. Check again.".into());
                 }
-                if agent == "codex" {
+                let method = selected_policy(agent, &resolved.path).1;
+                if method == UpdateMethod::Npm {
                     let root = codex_npm_root(&resolved.path).ok_or("Unknown Codex installation")?;
-                    let (_, version) = target.as_ref().ok_or("Check for updates first")?;
+                    let version = version.as_deref().ok_or("Check for updates first")?;
                     // 用户可能在提示出现后从外部升级，避免用旧提示覆盖新安装。
                     let package = std::fs::read(root.join("node_modules/@openai/codex/package.json"))
                         .ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -827,7 +834,7 @@ impl CliTaskRegistry {
                     }
                     let (exe, args) = npm_update(root, version)?;
                     (exe, args, UPDATE_TIMEOUT)
-                } else if can_self_update(agent) {
+                } else if method == UpdateMethod::Cli {
                     (resolved.path, vec!["update".to_owned()], UPDATE_TIMEOUT)
                 } else {
                     return Err("This CLI does not support in-app update".into());
@@ -903,7 +910,7 @@ impl CliTaskRegistry {
                     ) {
                         let message = target.as_ref().and_then(|(path, version)| match code {
                             "update_path_changed" => Some(format!("{path} → {}", env.path.as_deref()?)),
-                            "update_version_mismatch" => Some(format!("{} / {version}", env.version.as_deref()?)),
+                            "update_version_mismatch" => Some(format!("{} / {}", env.version.as_deref()?, version.as_deref()?)),
                             _ => None,
                         });
                         emit(json!({

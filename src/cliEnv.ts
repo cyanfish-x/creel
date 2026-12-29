@@ -40,7 +40,9 @@ export type CliEnvStatus = {
   detailCode?: CliDetailCode | string;
   detail?: string;
   canUpdate?: boolean;
-  installChannel?: "desktop" | "npm" | "standalone" | "selfManaged" | "external";
+  installChannel?: "desktop" | "npm" | "standalone" | "external";
+  updateMethod?: "desktop" | "npm" | "cli" | "external";
+  fixedDesktop?: boolean;
   checkedAt: number;
 };
 
@@ -85,21 +87,52 @@ export function compareCliVersions(
   return 0;
 }
 
+export function canStartUpdate(env: CliEnvState, latest?: CliLatestVersion): boolean {
+  if (env.status === "checking" || !env.path || !env.canUpdate) return false;
+  if (env.updateMethod === "cli") return true;
+  if (env.updateMethod !== "npm" || !latest || latest.failed) return false;
+  const numeric = /^\d+\.\d+\.\d+$/;
+  return numeric.test(env.version ?? "") && numeric.test(latest.latestVersion)
+    && compareCliVersions(env.version, latest.latestVersion) === -1;
+}
+
+// 同一渠道的并发请求合并。串行执行，避免旧请求晚到覆盖后端用于更新校验的缓存。
+export function createVersionChecks(
+  fetchVersions: typeof checkCliUpdates,
+  publish: (versions: CliLatestVersionMap) => void,
+) {
+  let current = "";
+  let pending: { key: string; force: boolean; done: Promise<void> } | undefined;
+  return (env: CliEnvMap, force = false) => {
+    const eligible = Object.values(env).filter((item): item is CliEnvStatus =>
+      item.status !== "checking" && !!item.canUpdate && !!item.path);
+    const key = JSON.stringify(eligible.map(e => [e.agent, e.path, e.updateMethod]));
+    if (pending?.key === key && (!force || pending.force)) return pending.done;
+    if (current !== key) publish({});
+    current = key;
+    const done = Promise.resolve(pending?.done).then(async () => {
+      if (pending?.done !== done || !eligible.length) return;
+      const ids = eligible.map(e => e.agent);
+      const result = await fetchVersions(ids, force).catch(() => ({} as CliLatestVersionMap));
+      if (pending?.done !== done) return;
+      const next: CliLatestVersionMap = {};
+      for (const id of ids) next[id] = result[id] ?? { latestVersion: "", checkedAt: 0, failed: true };
+      publish(next);
+    }).finally(() => {
+      if (pending?.done === done) pending = undefined;
+    });
+    pending = { key, force, done };
+    return done;
+  };
+}
+
 export function hasCliUpdate(
   env: CliEnvState | undefined,
   latestVersions?: CliLatestVersionMap,
 ): boolean {
   if (!env || env.status === "checking" || !env.canUpdate || !env.version) return false;
-  const latest = latestVersions?.[env.agent]?.latestVersion;
-  return compareCliVersions(env.version, latest) === -1;
-}
-
-export function mergeCliChecks(previous: CliLatestVersionMap, results: CliLatestVersionMap) {
-  const next = { ...results };
-  for (const id of ["codex", "agy"]) {
-    if (!results[id]) next[id] = { latestVersion: "", checkedAt: previous[id]?.checkedAt ?? 0, failed: true };
-  }
-  return next;
+  const latest = latestVersions?.[env.agent];
+  return canStartUpdate(env, latest) && compareCliVersions(env.version, latest?.latestVersion) === -1;
 }
 
 export function hasAnyCliUpdate(
@@ -436,9 +469,9 @@ export async function checkCliEnv(agent?: Agent): Promise<CliEnvStatus[]> {
 }
 
 export async function checkCliUpdates(
-  force = false,
+  agents: Agent[], force = false,
 ): Promise<CliLatestVersionMap> {
-  return invoke<CliLatestVersionMap>("check_cli_updates", { force });
+  return invoke<CliLatestVersionMap>("check_cli_updates", { agents, force });
 }
 
 export async function pickCliExecutable(
@@ -455,6 +488,7 @@ export async function pickCliExecutable(
   return invoke<CliEnvStatus | null>("pick_cli_executable", {
     agent,
     title,
+    desktopPrompt: strings.dialogs.desktopPrompt,
     filterName: strings.dialogs.executableFilter,
     currentPath,
   });

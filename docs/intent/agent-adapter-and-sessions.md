@@ -103,7 +103,7 @@ export type AgentCapabilities = {
 1. **Codex 列表分页**：`history::list` 支持透传或自动拉取多页 `nextCursor`（例如首屏拉取至上限如 100 条，同时提供 `load_more_sessions` 命令按需继续翻页），解决旧会话消失在 25 条之后的问题。
 2. **历史模型与档位回填**：[main.tsx](../../src/main.tsx) 的 `loadHistory` 消费后端已返回的 `LoadedSession.model` 与 `LoadedSession.effort`，同步写入该会话的当前模型选择（校验存在于当前 catalog；若已下线则仅作只读展示并在发送前提示）。
 3. **Agy 桌面端 Skills 补全**：`skills::discover_agy_skills` 补充扫描 `~/.gemini/antigravity/skills` 与 `~/.gemini/antigravity/builtin/skills`（按目标 Profile 对齐优先级）。
-4. **Codex Desktop 二进制自动发现**：Windows 自动探测在 `PATH` 与 npm vendor 之后，补充检查 `%LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe`（按修改时间取最新）作为兜底，支持只装了 Codex Desktop 未单独装 CLI 的用户开箱即用。
+4. **Codex Desktop 二进制自动发现**：Windows 自动探测在 `PATH` 与 npm vendor 之后，补充检查 `%LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe`（[优先匹配注册包](../protocol.md#cli-安装渠道与更新)）作为兜底，支持只装了 Codex Desktop 未单独装 CLI 的用户开箱即用。
 
 ---
 

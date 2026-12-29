@@ -11,7 +11,9 @@ import {
   formatLoginMessage,
   formatUpdateMessage,
   hasAnyCliUpdate,
-  mergeCliChecks,
+  createVersionChecks,
+  canStartUpdate,
+  type CliLatestVersionMap,
   hasCliUpdate,
   initialCliEnvMap,
   installAltCommand,
@@ -314,6 +316,7 @@ describe("SettingsDialog CLI section", () => {
         detailCode: "login_unsupported",
         detail: 'Error: unexpected argument "login".',
         canUpdate: true,
+        updateMethod: "cli",
         checkedAt: 2,
       },
     };
@@ -521,6 +524,7 @@ describe("SettingsDialog CLI section", () => {
         version: "0.179.0",
         authSummary: "Signed in (ChatGPT)",
         canUpdate: true,
+        updateMethod: "npm",
         installChannel: "npm",
         checkedAt: 10,
       },
@@ -532,6 +536,7 @@ describe("SettingsDialog CLI section", () => {
         version: "1.6.3",
         authSummary: "Signed in (Google OAuth)",
         canUpdate: true,
+        updateMethod: "cli",
         checkedAt: 11,
       },
     };
@@ -565,12 +570,6 @@ describe("SettingsDialog CLI section", () => {
 
     expect(html).toContain("https://github.com/openai/codex/releases");
     expect(html).toContain("https://antigravity.google/docs/changelog/?tab=cli");
-    const partial = mergeCliChecks(latest, { agy: latest.agy });
-    expect(partial.codex?.failed).toBe(true);
-    expect(partial.codex?.checkedAt).toBe(latest.codex.checkedAt);
-    expect(hasCliUpdate(cliEnv.codex, partial)).toBe(false);
-    expect(hasCliUpdate(cliEnv.agy, partial)).toBe(true);
-    expect(mergeCliChecks(partial, latest).codex?.failed).toBeUndefined();
     expect(html).toContain(en.cli.updateToVersion("0.180.0"));
     expect(html).not.toContain(en.cli.updateAvailableBadge("1.6.4"));
     expect(html).toContain(en.cli.runtime);
@@ -630,4 +629,39 @@ test("desktop presence explains the CLI requirement without exposing raw probe e
   expect(onboardingAgentSummary(env)).toBe(en.cliDetailCodes.agy_desktop_only);
   expect(formatUpdateMessage({ phase: "failed", messageCode: "update_version_mismatch",
     message: "1.2.2 / 1.2.3" })).toContain("1.2.2 / 1.2.3");
+});
+
+test("only a newer pinned npm release enables Codex update in either entry point", () => {
+  const env = { agent: "codex", status: "error", source: "auto", path: "codex.exe", checkedAt: 0,
+    version: "1.0.0", canUpdate: true, updateMethod: "npm", detailCode: "login_unsupported" } as const;
+  expect(canStartUpdate(env)).toBe(false);
+  for (const latestVersion of ["1.0.0", "1.1", "1.2.0-beta", "0.9.0"]) {
+    expect(canStartUpdate(env, { latestVersion, checkedAt: 1 })).toBe(false);
+  }
+  expect(canStartUpdate(env, { latestVersion: "1.1.0", checkedAt: 1 })).toBe(true);
+  expect(canStartUpdate({ ...env, agent: "agy", updateMethod: "cli" })).toBe(true);
+});
+
+test("version checks coalesce, drop stale replies and refresh when switching back to npm", async () => {
+  const env = { ...initialCliEnvMap(), codex: { agent: "codex", path: "npm", status: "ready",
+    source: "manual", canUpdate: true, updateMethod: "npm", checkedAt: 0 } } as const;
+  const desktop = { ...env, codex: { ...env.codex, path: "desktop", canUpdate: false, updateMethod: "desktop" } } as const;
+  const calls: string[][] = [];
+  const published: CliLatestVersionMap[] = [];
+  let finish!: (value: CliLatestVersionMap) => void;
+  const check = createVersionChecks(async ids => {
+    calls.push(ids);
+    if (calls.length === 1) return new Promise<CliLatestVersionMap>(resolve => { finish = resolve; });
+    return { codex: { latestVersion: "3", checkedAt: 3 } };
+  }, value => published.push(value));
+  const first = check(env);
+  expect(check(env)).toBe(first);
+  await Promise.resolve();
+  const switched = check(desktop);
+  finish({ codex: { latestVersion: "2", checkedAt: 2 } });
+  await switched;
+  expect(published.every(value => !value.codex)).toBe(true);
+  await check(env);
+  expect(calls).toEqual([["codex"], ["codex"]]);
+  expect(published.at(-1)?.codex?.latestVersion).toBe("3");
 });

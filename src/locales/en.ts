@@ -563,6 +563,7 @@ export const en = {
     truncatedTail: "… (tail preserved)",
   },
   dialogs: {
+    desktopPrompt: "Follow Codex Desktop updates? Select Yes to find the bundled executable automatically or No to keep this exact path.",
     pickCodexExe: "Select Codex executable",
     pickAgyExe: "Select Antigravity (agy) executable",
     executableFilter: "Executable files",
@@ -623,7 +624,8 @@ export const en = {
     profileCli: "CLI",
     profileDesktop: "Desktop",
     channels: {
-      desktop: "Bundled with the desktop app. Update through the app.",
+      desktop: "Bundled CLI · Managed by the desktop app",
+      fixedDesktop: "Bundled CLI · Fixed file path",
       npm: "npm · Update via npm in Creel",
       standalone: "Standalone CLI · Update through the official installer",
       selfManaged: "Standalone CLI · Update in Creel",

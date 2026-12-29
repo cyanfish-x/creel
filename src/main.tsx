@@ -4843,6 +4843,7 @@ function App({
         onCleanupStorage={(mode) => void handleCleanupStorage(mode)}
       />
       <OnboardingDialog
+        cliLatestVersions={cliLatestVersions}
         open={onboardingOpen}
         logoSrc={logo}
         cliEnv={cliEnv}

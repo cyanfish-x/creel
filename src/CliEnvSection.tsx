@@ -6,6 +6,7 @@ import { CustomAgentsSection } from "./CustomAgentsSection";
 import {
   agentDisplayName,
   compareCliVersions,
+  canStartUpdate,
   formatAuthSummary,
   formatCliDetail,
   formatInstallMessage,
@@ -241,7 +242,7 @@ export function CliEnvSection({
             !isChecking && env.version && latestVersion
               ? compareCliVersions(env.version, latestVersion)
               : null;
-          const hasUpdate = versionCmp === -1;
+          const hasUpdate = versionCmp === -1 && canStartUpdate(env, check);
           const isUpToDate = versionCmp !== null && versionCmp >= 0;
           const profileLabels =
             d.profiles.length > 1
@@ -252,7 +253,7 @@ export function CliEnvSection({
                 ))]
               : [];
           // 单一真值：以后端探测返回的 canUpdate 为准，updateCommand 仅用于展示命令字符串。
-          const canUpdate = !isChecking && Boolean(env.canUpdate) && (a !== "codex" || hasUpdate);
+          const canUpdate = canStartUpdate(env, check);
           const updateCmd = a === "codex" && latestVersion && /^\d+\.\d+\.\d+$/.test(latestVersion)
             ? "npm install -g @openai/codex@" + latestVersion
             : updateCommand(a);
@@ -585,7 +586,7 @@ export function CliEnvSection({
                       {!isChecking && env.installChannel && (
                         <div className="agent-runtime-row">
                           <dt>{strings.cli.channel}</dt>
-                          <dd>{strings.cli.channels[env.installChannel]}</dd>
+                          <dd>{strings.cli.channels[env.fixedDesktop ? "fixedDesktop" : env.updateMethod === "cli" ? "selfManaged" : env.installChannel]}</dd>
                         </div>
                       )}
                       <div className="agent-runtime-row">

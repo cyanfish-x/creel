@@ -110,7 +110,11 @@ Windows x64 开发窗口，临时空目录。Codex 列出 9 个模型，从 GPT-
 
 ### CLI 安装渠道与更新
 
-自动发现和手动选择都按最终可执行文件判断。Windows 下 Codex 的 OpenAI/Codex/bin/散列目录（相对 LOCALAPPDATA）和 ZCode Desktop 随桌面端更新。Codex 的 Programs/OpenAI/Codex/bin 属于独立安装。仅完整 npm 布局使用 npm 清单和指定版本更新，未识别路径沿用原安装渠道。切换路径时即使有旧清单，设置页和全局更新提示也需按当前 canUpdate 过滤。安装目录或官方更新入口变化时复测。
+自动发现和手动选择都按最终程序判断安装渠道和更新方式。Codex Desktop 和 ZCode Desktop 由桌面端管理，Creel 不触发客户端升级，也不替换运行中的进程。Codex 的 Programs/OpenAI/Codex/bin 属于独立安装。仅完整 npm 布局使用 npm 清单和指定版本更新，其他路径沿用原渠道。Agy 可自行查新，缺少目标版本时仍须核对更新前后路径。
+
+Windows 商店版 Codex 26.1218.6710.0 的 app/resources/codex.exe 与本机解包副本 SHA-256 相同，直接启动包内程序被系统拒绝。解析时从当前用户注册包读取文件长度与前 4096 字节，优先选择匹配的解包副本，跳过文件头异常或节数据被截断的候选。没有匹配时按修改时间兜底。此匹配只用于选版本，不能验证文件完整性。包身份、目录或可执行格式改变时重测。
+
+手动选择桌面端程序可跟随桌面端或固定文件。原有散列目录路径默认跟随桌面端，不受 PATH 新增 CLI 影响。明确固定时在 cliPaths.codex 中保存 fixed: 前缀，文件失效时提示重新定位。普通手动路径保持固定。
 
 ### Antigravity 桌面端与 CLI 依赖
 

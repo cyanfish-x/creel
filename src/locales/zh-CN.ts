@@ -417,6 +417,7 @@ export const zhCN: Strings = {
     truncatedTail: "…（仅保留末尾）",
   },
   dialogs: {
+    desktopPrompt: "是否跟随 Codex 桌面端更新？选择“是”将自动查找桌面端提供的程序，选择“否”将固定当前文件路径。",
     pickCodexExe: "选择 Codex 可执行文件",
     pickAgyExe: "选择 Antigravity (agy) 可执行文件",
     executableFilter: "可执行文件",
@@ -476,7 +477,8 @@ export const zhCN: Strings = {
     profileCli: "CLI",
     profileDesktop: "桌面端",
     channels: {
-      desktop: "桌面端内置，随桌面端更新",
+      desktop: "桌面端内置，由桌面端管理",
+      fixedDesktop: "桌面端内置，已固定文件路径",
       npm: "npm，由 Creel 调用 npm 更新",
       standalone: "独立 CLI，请通过官方安装渠道更新",
       selfManaged: "独立 CLI，可在 Creel 中更新",

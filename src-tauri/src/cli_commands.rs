@@ -45,11 +45,12 @@ pub async fn check_cli_env(
 #[tauri::command]
 pub async fn check_cli_updates(
     local_config: State<'_, config::LocalConfigStore>,
+    agents: Vec<String>,
     force: Option<bool>,
 ) -> Result<std::collections::HashMap<String, agent::env::CliLatestVersion>, String> {
     let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
     Ok(agent::env::check_latest_versions(
-        local_config.cli_path("codex").as_deref(), force.unwrap_or(false), proxy.as_deref(),
+        &agents, force.unwrap_or(false), proxy.as_deref(),
     ).await)
 }
 
@@ -64,6 +65,7 @@ pub async fn pick_cli_executable(
     title: Option<String>,
     filter_name: Option<String>,
     current_path: Option<String>,
+    desktop_prompt: Option<String>,
 ) -> Result<Option<agent::env::CliEnvStatus>, String> {
     let Some(adapter) = adapters::registry().get(&agent) else {
         return Err("Unknown agent".into());
@@ -101,7 +103,21 @@ pub async fn pick_cli_executable(
         return Ok(None);
     };
     let resolved = agent::resolve_manual_selection(&agent, file.path())?;
-    let path_str = resolved.display().to_string();
+    let mut path_str = resolved.display().to_string();
+    if agent == "codex" && std::env::var_os("LOCALAPPDATA").is_some_and(|root|
+        agent::codex_runtime::is_desktop_path(std::path::Path::new(&root), &resolved))
+    {
+        match rfd::AsyncMessageDialog::new()
+            .set_title(dialog_title)
+            .set_description(desktop_prompt.as_deref().unwrap_or("Follow Codex Desktop updates?"))
+            .set_buttons(rfd::MessageButtons::YesNoCancel)
+            .show().await
+        {
+            rfd::MessageDialogResult::Yes => {}
+            rfd::MessageDialogResult::No => path_str.insert_str(0, agent::codex_runtime::FIXED),
+            _ => return Ok(None),
+        }
+    }
     local_config.set_cli_path(&agent, Some(path_str.clone()))?;
     clear_agent_caches(
         state.inner(),
@@ -145,7 +161,7 @@ fn start_cli_task(
     tasks: &agent::env::CliTaskRegistry,
     agent: &str,
     kind: agent::env::CliTaskKind,
-    target: Option<(String, String)>,
+    target: Option<(String, Option<String>)>,
     event_name: &'static str,
 ) -> Result<Value, String> {
     let handle = app.clone();
@@ -214,7 +230,7 @@ pub fn start_cli_update(
         tasks.inner(),
         &agent,
         agent::env::CliTaskKind::Update,
-        path.zip(version),
+        Some((path.ok_or("Missing CLI path")?, version)),
         "cli-update-state",
     )
 }

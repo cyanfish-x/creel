@@ -2,6 +2,8 @@
 
 在仓库根目录按 [README](../README.md) 配好 Bun、Cargo、Windows 编译工具并安装依赖。提交前跑 `bun run verify`。任一步失败都会中止，修复后重跑整条命令。首次编译可能下载依赖，测试本身不启动 CLI、不读取账户。
 
+Windows 商店版 Codex 已安装且启动过时，可运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml installed_codex_desktop_matches_registered_package -- --ignored`，只读核对注册包与桌面端解包程序。
+
 ## 离线覆盖率
 
 需要量化回归缺口时运行 `bun run coverage`，首次使用先通过 `rustup component add llvm-tools-preview` 安装当前工具链的 LLVM 工具。命令会重新运行 Bun 测试及插桩的 Rust 测试，不替代日常类型检查。结果保存在本地 `coverage/`，不参与提交。

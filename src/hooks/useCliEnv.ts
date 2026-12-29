@@ -7,7 +7,8 @@ import {
   cancelCliUpdate,
   checkCliEnv,
   checkCliUpdates,
-  mergeCliChecks,
+  createVersionChecks,
+  canStartUpdate,
   clearCliExecutable,
   getProxyConfig,
   initialCliEnvMap,
@@ -63,20 +64,16 @@ export function useCliEnv({
   const [proxyError, setProxyError] = useState("");
   const [cliError, setCliError] = useState("");
   const cliCheckSeq = useRef(0);
+  const checkingCount = useRef(0);
   const cliEnvRef = useRef(cliEnv);
-  cliEnvRef.current = cliEnv;
+  const revisions = useRef(new Map<Agent, number>());
   const onAgentReadyRef = useRef(onAgentReady);
   onAgentReadyRef.current = onAgentReady;
 
-  const pendingCheck = useRef<Promise<void> | null>(null);
+  const [checkVersions] = useState(() => createVersionChecks(checkCliUpdates, setCliLatestVersions));
   const refreshCliUpdates = useCallback((force = false) => {
-    if (!native || pendingCheck.current) return pendingCheck.current;
-    pendingCheck.current = checkCliUpdates(force)
-      .catch(() => ({}))
-      .then((result) => setCliLatestVersions((prev) => mergeCliChecks(prev, result)))
-      .finally(() => { pendingCheck.current = null; });
-    return pendingCheck.current;
-  }, [native]);
+    if (native) return checkVersions(cliEnvRef.current, force);
+  }, [native, checkVersions]);
 
   useEffect(() => {
     if (!native) return;
@@ -99,19 +96,16 @@ export function useCliEnv({
     };
   }, [native, refreshCliUpdates]);
 
-  const npmEnabled = cliEnv.codex?.status !== "checking" && cliEnv.codex?.canUpdate;
-  useEffect(() => {
-    if (!npmEnabled) return;
-    // 切换路径时，旧渠道的检查可能尚未结束。
-    let active = true;
-    void Promise.resolve(pendingCheck.current).then(() => {
-      if (active) void refreshCliUpdates();
-    });
-    return () => { active = false; };
-  }, [npmEnabled, refreshCliUpdates]);
+  const applyEnvironment = useCallback((results: CliEnvStatus[], force = false) => {
+    if (!results.length) return;
+    for (const { agent } of results) revisions.current.set(agent, ++cliCheckSeq.current);
+    cliEnvRef.current = applyCliEnvUpdates(cliEnvRef.current, results);
+    setCliEnv(cliEnvRef.current);
+    void refreshCliUpdates(force);
+  }, [refreshCliUpdates]);
 
-  const applyRecheck = useCallback((results: CliEnvStatus[]) => {
-    setCliEnv((prev) => applyCliEnvUpdates(prev, results));
+  const applyRecheck = useCallback((results: CliEnvStatus[], force = false) => {
+    applyEnvironment(results, force);
     for (const { agent, path, version } of results) {
       if (path && version) {
         setCliInstall((prev) => prev[agent]?.phase === "failed"
@@ -120,24 +114,27 @@ export function useCliEnv({
       setCliUpdate((prev) => prev[agent]?.phase === "failed"
         ? reduceUpdateEvent(prev, { agent, phase: "cancelled" }) : prev);
     }
-  }, []);
+  }, [applyEnvironment]);
 
   const refreshCliEnv = useCallback(
     async (target?: Agent, forceUpdates = false) => {
       if (!native) return;
       const seq = ++cliCheckSeq.current;
       setCliChecking(true);
-      void refreshCliUpdates(forceUpdates);
+      for (const id of target ? [target] : Object.keys(cliEnvRef.current)) {
+        revisions.current.set(id, seq);
+      }
+      checkingCount.current++;
       try {
         const results = await checkCliEnv(target);
-        applyRecheck(results);
+        applyRecheck(results.filter(r => (revisions.current.get(r.agent) ?? seq) === seq), forceUpdates);
       } catch (err) {
         setCliError(formatError(err, stringsRef.current.errors));
       } finally {
-        if (cliCheckSeq.current === seq) setCliChecking(false);
+        if (--checkingCount.current === 0) setCliChecking(false);
       }
     },
-    [native, refreshCliUpdates, stringsRef, applyRecheck],
+    [native, stringsRef, applyRecheck],
   );
 
   const handlePickCli = useCallback(
@@ -214,7 +211,9 @@ export function useCliEnv({
         const env = cliEnv[target];
         if (!env || env.status === "checking") return;
         // running 和终态都来自同一事件流，避免迟到的 IPC 回执覆盖进度。
-        await startCliUpdate(target, env.path, cliLatestVersions[target]?.latestVersion || undefined);
+        const latest = cliLatestVersions[target];
+        if (!canStartUpdate(env, latest)) return;
+        await startCliUpdate(target, env.path, latest?.latestVersion || undefined);
       } catch (err) {
         if (err === "cli_task_busy") return;
         const message = err === "agent_busy"
@@ -313,7 +312,7 @@ export function useCliEnv({
       env?: CliEnvStatus;
     }) => {
       if (event.env) {
-        setCliEnv((prev) => applyCliEnvUpdates(prev, [event.env!]));
+        applyEnvironment([event.env]);
       }
       if (event.phase === "completed") {
         onAgentReadyRef.current(event.agent);
@@ -342,7 +341,7 @@ export function useCliEnv({
       void unlistenUpdate.then((u) => u());
       void unlistenInstall.then((u) => u());
     };
-  }, [native]);
+  }, [native, applyEnvironment]);
 
   return {
     cliEnv,
