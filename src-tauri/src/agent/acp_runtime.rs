@@ -11,6 +11,7 @@ use std::{
     collections::{HashMap, HashSet},
     env as std_env,
     ffi::OsStr,
+    future::Future,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -232,29 +233,61 @@ enum ReqKind<'a> {
     Prompt,
 }
 
-pub(crate) async fn run_agy_pooled(
+trait AcpStreamIo {
+    type Writer: AsyncWrite + Unpin;
+    type Reader: AsyncBufRead + Unpin;
+    fn io_mut(&mut self) -> (&mut Self::Writer, &mut Lines<Self::Reader>);
+    fn next_id(&mut self) -> u64;
+    fn advance_id_to(&mut self, next: u64);
+}
+
+impl AcpStreamIo for acp_pool::AcpWorker {
+    type Writer = tokio::process::ChildStdin;
+    type Reader = BufReader<tokio::process::ChildStdout>;
+    fn io_mut(&mut self) -> (&mut Self::Writer, &mut Lines<Self::Reader>) {
+        (&mut self.input, &mut self.lines)
+    }
+    fn next_id(&mut self) -> u64 {
+        acp_pool::AcpWorker::next_id(self)
+    }
+    fn advance_id_to(&mut self, next: u64) {
+        acp_pool::AcpWorker::advance_id_to(self, next);
+    }
+}
+
+async fn run_pooled_retry<W, Acq, AcqFut, Rel>(
+    name: &str,
     cwd: &Path,
-    app_data_dir: Option<&str>,
-    skip_permissions: bool,
-    manual_path: Option<&str>,
     native: Option<&str>,
     prompt: (&str, &Value),
     images: &[PreparedImage],
+    require_model_config: bool,
     mut stop: oneshot::Receiver<()>,
     mut approvals: mpsc::Receiver<(String, String)>,
     on_sent: impl FnOnce(&str),
     mut emit: impl Fn(Value) -> Result<()>,
-) -> Result<RunOutcome> {
+    mut acquire: Acq,
+    mut release: Rel,
+) -> Result<RunOutcome>
+where
+    W: AcpStreamIo,
+    Acq: FnMut(usize) -> AcqFut,
+    AcqFut: Future<Output = Result<(W, bool)>>,
+    Rel: FnMut(W, Option<String>),
+{
     let mut on_sent = Some(on_sent);
-    let key = acp_pool::AgyPoolKey::for_agy(app_data_dir, skip_permissions, manual_path);
     for attempt in 0..2 {
-        if !matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
+        if matches!(stop.try_recv(), Ok(())) {
             return Ok(RunOutcome::Stopped);
         }
-        let (mut worker, from_pool) = if attempt == 0 {
-            acp_pool::acquire_agy(cwd, app_data_dir, skip_permissions, manual_path).await?
-        } else {
-            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
+        let (mut worker, from_pool) = tokio::select! {
+            res = &mut stop => {
+                if res.is_ok() {
+                    return Ok(RunOutcome::Stopped);
+                }
+                acquire(attempt).await?
+            }
+            res = acquire(attempt) => res?,
         };
         let mut seq = worker.next_id();
         let mut alloc_id = |_kind: ReqKind<'_>| {
@@ -270,33 +303,32 @@ pub(crate) async fn run_agy_pooled(
                 cb(sid);
             }
         });
-        let outcome = exchange_stream(
-            "agy",
-            cwd,
-            native,
-            prompt,
-            images,
-            true,
-            &mut alloc_id,
-            &mut stop,
-            &mut approvals,
-            &mut handle_sent,
-            &mut emit,
-            &mut sent,
-            &mut worker.input,
-            &mut worker.lines,
-        )
-        .await;
+        let outcome = {
+            let (input, lines) = worker.io_mut();
+            exchange_stream(
+                name,
+                cwd,
+                native,
+                prompt,
+                images,
+                true,
+                require_model_config,
+                &mut alloc_id,
+                &mut stop,
+                &mut approvals,
+                &mut handle_sent,
+                &mut emit,
+                &mut sent,
+                input,
+                lines,
+            )
+            .await
+        };
         worker.advance_id_to(seq);
         match outcome {
             Ok(RunOutcome::Completed) => {
-                let healthy = match committed_session.as_deref().or(native) {
-                    Some(sid) => worker.close_session(sid).await,
-                    None => true,
-                };
-                if healthy {
-                    acp_pool::release_agy(worker);
-                }
+                let sid = committed_session.or_else(|| native.map(str::to_owned));
+                release(worker, sid);
                 return Ok(RunOutcome::Completed);
             }
             Ok(RunOutcome::Stopped) => {
@@ -304,13 +336,13 @@ pub(crate) async fn run_agy_pooled(
                 return Ok(RunOutcome::Stopped);
             }
             Err(err) => {
-                let stop_pending =
-                    matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+                drop(worker);
+                if !sent && matches!(stop.try_recv(), Ok(())) {
+                    return Ok(RunOutcome::Stopped);
+                }
                 let retryable = attempt == 0
                     && !sent
-                    && stop_pending
                     && (from_pool || err.starts_with(MODEL_CONFIG_UNAVAILABLE_PREFIX));
-                drop(worker);
                 if retryable {
                     continue;
                 }
@@ -318,7 +350,49 @@ pub(crate) async fn run_agy_pooled(
             }
         }
     }
-    Err(model_config_unavailable("agy"))
+    Err(model_config_unavailable(name))
+}
+
+pub(crate) async fn run_agy_pooled(
+    cwd: &Path,
+    app_data_dir: Option<&str>,
+    skip_permissions: bool,
+    manual_path: Option<&str>,
+    native: Option<&str>,
+    prompt: (&str, &Value),
+    images: &[PreparedImage],
+    stop: oneshot::Receiver<()>,
+    approvals: mpsc::Receiver<(String, String)>,
+    on_sent: impl FnOnce(&str),
+    emit: impl Fn(Value) -> Result<()>,
+) -> Result<RunOutcome> {
+    let key = acp_pool::AgyPoolKey::for_agy(app_data_dir, skip_permissions, manual_path);
+    run_pooled_retry(
+        "agy",
+        cwd,
+        native,
+        prompt,
+        images,
+        true,
+        stop,
+        approvals,
+        on_sent,
+        emit,
+        |attempt| {
+            let key = key.clone();
+            async move {
+                if attempt == 0 {
+                    acp_pool::acquire_agy(cwd, app_data_dir, skip_permissions, manual_path).await
+                } else {
+                    acp_pool::acquire_fresh_agy(cwd, key)
+                        .await
+                        .map(|w| (w, false))
+                }
+            }
+        },
+        acp_pool::release_agy_after_close,
+    )
+    .await
 }
 
 pub(super) async fn exchange_with_images(
@@ -351,6 +425,7 @@ pub(super) async fn exchange_with_images(
         prompt,
         images,
         false,
+        false,
         &mut legacy_ids,
         &mut stop,
         &mut approvals,
@@ -361,6 +436,32 @@ pub(super) async fn exchange_with_images(
         &mut lines,
     )
     .await
+}
+
+#[cfg(test)]
+struct TestStreamIo<W, R> {
+    input: W,
+    lines: Lines<R>,
+    next_id: u64,
+}
+
+#[cfg(test)]
+impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> AcpStreamIo for TestStreamIo<W, R> {
+    type Writer = W;
+    type Reader = R;
+    fn io_mut(&mut self) -> (&mut Self::Writer, &mut Lines<Self::Reader>) {
+        (&mut self.input, &mut self.lines)
+    }
+    fn next_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+    fn advance_id_to(&mut self, next: u64) {
+        if next > self.next_id {
+            self.next_id = next;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -394,6 +495,7 @@ pub(super) async fn exchange_reused_for_test(
         prompt,
         &[],
         true,
+        true,
         &mut alloc_id,
         &mut stop,
         &mut approvals,
@@ -410,6 +512,60 @@ pub(super) async fn exchange_reused_for_test(
     (outcome, sent, seq)
 }
 
+#[cfg(test)]
+pub(super) async fn run_pooled_retry_for_test<W, R, Acq, AcqFut>(
+    name: &str,
+    cwd: &Path,
+    native: Option<&str>,
+    prompt: (&str, &Value),
+    stop: oneshot::Receiver<()>,
+    emit: impl Fn(Value) -> Result<()>,
+    mut acquire: Acq,
+) -> (Result<RunOutcome>, Option<String>, Vec<(u64, Option<String>)>)
+where
+    W: AsyncWrite + Unpin,
+    R: AsyncBufRead + Unpin,
+    Acq: FnMut(usize) -> AcqFut,
+    AcqFut: Future<Output = Result<(W, R, u64, bool)>>,
+{
+    let (_atx, approvals) = mpsc::channel(4);
+    let mut committed: Option<String> = None;
+    let mut released = Vec::new();
+    let res = run_pooled_retry(
+        name,
+        cwd,
+        native,
+        prompt,
+        &[],
+        true,
+        stop,
+        approvals,
+        |sid| {
+            committed = Some(sid.to_owned());
+        },
+        emit,
+        |attempt| {
+            let fut = acquire(attempt);
+            async move {
+                let (input, reader, next_id, from_pool) = fut.await?;
+                Ok((
+                    TestStreamIo {
+                        input,
+                        lines: reader.lines(),
+                        next_id,
+                    },
+                    from_pool,
+                ))
+            }
+        },
+        |worker, sid| {
+            released.push((worker.next_id, sid));
+        },
+    )
+    .await;
+    (res, committed, released)
+}
+
 async fn exchange_stream<F, E>(
     name: &str,
     cwd: &Path,
@@ -417,6 +573,7 @@ async fn exchange_stream<F, E>(
     prompt: (&str, &Value),
     images: &[PreparedImage],
     already_initialized: bool,
+    require_model_config: bool,
     next_id: &mut impl FnMut(ReqKind<'_>) -> u64,
     stop: &mut oneshot::Receiver<()>,
     approvals: &mut mpsc::Receiver<(String, String)>,
@@ -551,6 +708,9 @@ where
                         .as_str()
                         .ok_or("Missing native session ID")?;
                     let session_has_model_config = models::has_model_config(result);
+                    if require_model_config && !session_has_model_config {
+                        break Err(model_config_unavailable(name));
+                    }
                     let mut alloc_config_id = |key: &str| next_id(ReqKind::Config(key));
                     let apply_res = tokio::select! {
                         _=&mut *stop=>break Ok(RunOutcome::Stopped),

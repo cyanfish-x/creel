@@ -980,13 +980,7 @@ async fn list_agy_dir(
     app_data_dir: &str,
     manual_path: Option<&str>,
 ) -> Result<Vec<Value>> {
-    let key = acp_pool::AgyPoolKey::for_agy(Some(app_data_dir), false, manual_path);
-    for attempt in 0..2 {
-        let (mut worker, from_pool) = if attempt == 0 {
-            acp_pool::acquire_agy(cwd, Some(app_data_dir), false, manual_path).await?
-        } else {
-            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
-        };
+    acp_pool::run_with_agy(cwd, Some(app_data_dir), false, manual_path, |mut worker| async move {
         let req_id = worker.next_id();
         let outcome = timeout(
             Duration::from_secs(20),
@@ -997,23 +991,18 @@ async fn list_agy_dir(
                 |_| {},
             ),
         )
-        .await
-        .map_err(|_| "Timed out loading session list".to_owned());
-        match outcome {
-            Ok(Ok(res)) => {
-                acp_pool::release_agy(worker);
-                return Ok(parse_agy_list_with_source(&res, app_data_dir));
-            }
-            Ok(Err(err)) | Err(err) => {
-                drop(worker);
-                if attempt == 0 && from_pool {
-                    continue;
-                }
-                return Err(err);
-            }
-        }
-    }
-    Err("Failed to load session list".into())
+        .await;
+        let res = match outcome {
+            Ok(Ok(res)) => Ok(acp_pool::WorkerOk::keep(parse_agy_list_with_source(
+                &res,
+                app_data_dir,
+            ))),
+            Ok(Err(err)) => Err(acp_pool::WorkerErr::transport(err)),
+            Err(_) => Err(acp_pool::WorkerErr::transport("Timed out loading session list")),
+        };
+        (worker, res)
+    })
+    .await
 }
 
 fn parse_generic_acp_list(agent_name: &str, result: &Value) -> Vec<Value> {
@@ -1202,14 +1191,7 @@ async fn load_agy_pooled(
     let id = native_id.to_owned();
     let times_task = include_agy_transcript_times
         .then(|| tokio::task::spawn_blocking(move || load_agy_transcript_times(&id)));
-    let key = acp_pool::AgyPoolKey::for_agy(app_data_dir, false, manual_path);
-    let mut loaded_opt = None;
-    for attempt in 0..2 {
-        let (mut worker, from_pool) = if attempt == 0 {
-            acp_pool::acquire_agy(cwd, app_data_dir, false, manual_path).await?
-        } else {
-            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
-        };
+    let mut loaded = acp_pool::run_with_agy(cwd, app_data_dir, false, manual_path, |mut worker| async move {
         let req_id = worker.next_id();
         let mut replay = AgyReplay::new();
         let outcome = timeout(
@@ -1222,26 +1204,18 @@ async fn load_agy_pooled(
                 |u| replay.push(u),
             ),
         )
-        .await
-        .map_err(|_| "加载会话历史超时".to_owned());
-        match outcome {
-            Ok(Ok(res)) => {
-                if worker.close_session(native_id).await {
-                    acp_pool::release_agy(worker);
-                }
-                loaded_opt = Some(replay.finish(&res));
-                break;
-            }
-            Ok(Err(err)) | Err(err) => {
-                drop(worker);
-                if attempt == 0 && from_pool {
-                    continue;
-                }
-                return Err(err);
-            }
-        }
-    }
-    let mut loaded = loaded_opt.ok_or_else(|| "加载会话历史失败".to_owned())?;
+        .await;
+        let res = match outcome {
+            Ok(Ok(res)) => Ok(acp_pool::WorkerOk::keep_after_close(
+                replay.finish(&res),
+                Some(native_id.to_owned()),
+            )),
+            Ok(Err(err)) => Err(acp_pool::WorkerErr::transport(err)),
+            Err(_) => Err(acp_pool::WorkerErr::transport("加载会话历史超时")),
+        };
+        (worker, res)
+    })
+    .await?;
     if let Some(task) = times_task {
         let times = task.await.unwrap_or_default();
         apply_agy_transcript_times(&mut loaded, &times);
@@ -1257,16 +1231,14 @@ pub(crate) async fn fork_session(
         return Err("Invalid fork position".into());
     }
     if agent == "agy" {
-        let key = acp_pool::AgyPoolKey::for_agy(dir, false, path);
-        for attempt in 0..2 {
-            let (mut worker, from_pool) = if attempt == 0 {
-                acp_pool::acquire_agy(cwd, dir, false, path).await?
-            } else {
-                (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
-            };
+        return acp_pool::run_with_agy(cwd, dir, false, path, |mut worker| async move {
             if worker.init_result["agentCapabilities"]["sessionCapabilities"]["fork"].is_null() {
-                acp_pool::release_agy(worker);
-                return Err("ACP session/fork unsupported".into());
+                return (
+                    worker,
+                    Ok(acp_pool::WorkerOk::keep(Err(
+                        "ACP session/fork unsupported".to_owned(),
+                    ))),
+                );
             }
             let req_id = worker.next_id();
             let outcome = timeout(
@@ -1278,34 +1250,23 @@ pub(crate) async fn fork_session(
                     |_| {},
                 ),
             )
-            .await
-            .map_err(|_| "Fork timed out".to_owned());
-            match outcome {
+            .await;
+            let res = match outcome {
                 Ok(Ok(res)) => {
-                    let new_id = res["sessionId"]
+                    let parsed = res["sessionId"]
                         .as_str()
                         .filter(|s| !s.is_empty() && *s != id)
                         .map(str::to_owned)
                         .ok_or_else(|| "Invalid fork response".to_owned());
-                    let healthy = match new_id.as_deref() {
-                        Ok(fid) => worker.close_session(fid).await,
-                        Err(_) => true,
-                    };
-                    if healthy {
-                        acp_pool::release_agy(worker);
-                    }
-                    return new_id;
+                    let close_id = parsed.as_ref().ok().cloned();
+                    Ok(acp_pool::WorkerOk::keep_after_close(parsed, close_id))
                 }
-                Ok(Err(err)) | Err(err) => {
-                    drop(worker);
-                    if attempt == 0 && from_pool {
-                        continue;
-                    }
-                    return Err(err);
-                }
-            }
-        }
-        return Err("Fork timed out".into());
+                Ok(Err(err)) => Err(acp_pool::WorkerErr::transport(err)),
+                Err(_) => Err(acp_pool::WorkerErr::transport("Fork timed out")),
+            };
+            (worker, res)
+        })
+        .await?;
     }
     if agent != "codex" {
         return Err("Fork unsupported".into());
@@ -1421,13 +1382,7 @@ async fn cache_agy_texts_dir(
     if sessions.is_empty() {
         return Ok(HashMap::new());
     }
-    let key = acp_pool::AgyPoolKey::for_agy(Some(app_data_dir), false, manual_path);
-    for attempt in 0..2 {
-        let (mut worker, from_pool) = if attempt == 0 {
-            acp_pool::acquire_agy(cwd, Some(app_data_dir), false, manual_path).await?
-        } else {
-            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
-        };
+    acp_pool::run_with_agy(cwd, Some(app_data_dir), false, manual_path, |mut worker| async move {
         let query = async {
             let mut texts = HashMap::new();
             let mut healthy = true;
@@ -1475,30 +1430,15 @@ async fn cache_agy_texts_dir(
             }
             Ok((texts, healthy))
         };
-        match timeout(Duration::from_secs(20), query).await {
-            Ok(Ok((texts, healthy))) => {
-                if healthy {
-                    acp_pool::release_agy(worker);
-                }
-                return Ok(texts);
-            }
-            Ok(Err(err)) => {
-                drop(worker);
-                if attempt == 0 && from_pool {
-                    continue;
-                }
-                return Err(err);
-            }
-            Err(_) => {
-                drop(worker);
-                if attempt == 0 && from_pool {
-                    continue;
-                }
-                return Err("缓存 Agy 会话内容超时".into());
-            }
-        }
-    }
-    Err("缓存 Agy 会话内容超时".into())
+        let res = match timeout(Duration::from_secs(20), query).await {
+            Ok(Ok((texts, true))) => Ok(acp_pool::WorkerOk::keep(texts)),
+            Ok(Ok((texts, false))) => Ok(acp_pool::WorkerOk::discard(texts)),
+            Ok(Err(err)) => Err(acp_pool::WorkerErr::transport(err)),
+            Err(_) => Err(acp_pool::WorkerErr::transport("缓存 Agy 会话内容超时")),
+        };
+        (worker, res)
+    })
+    .await
 }
 
 pub async fn cache_agy_texts(

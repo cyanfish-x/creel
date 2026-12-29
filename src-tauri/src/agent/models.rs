@@ -629,67 +629,41 @@ pub(crate) async fn catalog_agy(
         builtin_agy_modes: true,
         require_models: true,
     };
-    let key = acp_pool::AgyPoolKey::for_agy(None, false, manual_path);
-    for attempt in 0..2 {
-        let (mut worker, from_pool) = if attempt == 0 {
-            acp_pool::acquire_agy(cwd, None, false, manual_path).await?
-        } else {
-            (acp_pool::acquire_fresh_agy(cwd, key.clone()).await?, false)
-        };
-        let mut req_id = worker.next_id();
-        let mut alloc_id = || {
-            let id = req_id;
-            req_id += 1;
-            id
-        };
-        let outcome = timeout(
-            Duration::from_secs(25),
-            query_acp_catalog_stream(
-                cwd,
-                model.clone(),
-                opts,
-                true,
-                &mut worker.input,
-                &mut worker.lines,
-                &mut alloc_id,
-            ),
-        )
-        .await
-        .map_err(|_| "Timed out loading models".to_owned());
-
-        worker.advance_id_to(req_id);
-
-        match outcome {
-            Ok(Ok((catalog, sid))) => {
-                let healthy = match sid.as_deref() {
-                    Some(id) => worker.close_session(id).await,
-                    None => true,
-                };
-                if healthy {
-                    acp_pool::release_agy(worker);
+    acp_pool::run_with_agy(cwd, None, false, manual_path, |mut worker| {
+        let model = model.clone();
+        async move {
+            let mut req_id = worker.next_id();
+            let mut alloc_id = || {
+                let id = req_id;
+                req_id += 1;
+                id
+            };
+            let outcome = timeout(
+                Duration::from_secs(25),
+                query_acp_catalog_stream(
+                    cwd,
+                    model,
+                    opts,
+                    true,
+                    &mut worker.input,
+                    &mut worker.lines,
+                    &mut alloc_id,
+                ),
+            )
+            .await;
+            worker.advance_id_to(req_id);
+            let res = match outcome {
+                Ok(Ok((catalog, sid))) => Ok(acp_pool::WorkerOk::keep_after_close(catalog, sid)),
+                Ok(Err(err)) if err.starts_with(acp_runtime::MODEL_CONFIG_UNAVAILABLE_PREFIX) => {
+                    Err(acp_pool::WorkerErr::retryable(err))
                 }
-                return Ok(catalog);
-            }
-            Ok(Err(err)) => {
-                let retryable = attempt == 0
-                    && (from_pool
-                        || err.starts_with(acp_runtime::MODEL_CONFIG_UNAVAILABLE_PREFIX));
-                drop(worker);
-                if retryable {
-                    continue;
-                }
-                return Err(err);
-            }
-            Err(err) => {
-                drop(worker);
-                if attempt == 0 && from_pool {
-                    continue;
-                }
-                return Err(err);
-            }
+                Ok(Err(err)) => Err(acp_pool::WorkerErr::transport(err)),
+                Err(_) => Err(acp_pool::WorkerErr::transport("Timed out loading models")),
+            };
+            (worker, res)
         }
-    }
-    Err(acp_runtime::model_config_unavailable("agy"))
+    })
+    .await
 }
 
 pub(crate) async fn catalog_acp(

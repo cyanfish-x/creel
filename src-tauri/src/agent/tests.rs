@@ -2876,3 +2876,155 @@ async fn pre_prompt_failure_does_not_commit_empty_native_session() {
     assert!(codex_native.is_none());
     assert!(!String::from_utf8(codex_out).unwrap().contains("turn/start"));
 }
+
+#[tokio::test]
+async fn agy_pooled_retry_recovers_from_missing_config_even_without_choice_model() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    // choice 不指定 model/effort 时，若 attempt 0 的 session/new 缺少 configOptions（冷启动中毒），
+    // 也必须立即识别为 CLI_MODEL_CONFIG_UNAVAILABLE、跳过 prompt、丢弃中毒进程并在 attempt 1 自动恢复。
+    let attempt0_frames = [json!({"id":2,"result":{"sessionId":"poisoned-sid"}})];
+    let attempt1_frames = [
+        json!({
+            "id":2,
+            "result":{
+                "sessionId":"healthy-sid",
+                "configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon"}]}]
+            }
+        }),
+        json!({"method":"session/update","params":{"sessionId":"healthy-sid","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"recovered"}}}}),
+        json!({"id":3,"result":{"stopReason":"end_turn"}}),
+    ];
+    let in0 = attempt0_frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let in1 = attempt1_frames
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_clone = attempts.clone();
+    let (_tx, rx) = oneshot::channel();
+    let events = std::sync::Mutex::new(Vec::<Value>::new());
+
+    let (res, committed, released) = acp_runtime::run_pooled_retry_for_test(
+        "agy",
+        Path::new("demo"),
+        None,
+        ("hello", &json!({})),
+        rx,
+        |ev| {
+            events.lock().unwrap().push(ev);
+            Ok(())
+        },
+        move |attempt| {
+            let attempts = attempts_clone.clone();
+            let payload = if attempt == 0 {
+                in0.clone()
+            } else {
+                in1.clone()
+            };
+            async move {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                Ok((
+                    Vec::<u8>::new(),
+                    std::io::Cursor::new(payload.into_bytes()),
+                    2u64,
+                    false,
+                ))
+            }
+        },
+    )
+    .await;
+
+    assert_eq!(res.unwrap(), RunOutcome::Completed);
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(committed.as_deref(), Some("healthy-sid"));
+    assert_eq!(released, vec![(4, Some("healthy-sid".to_owned()))]);
+    let deltas: Vec<String> = events
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e["delta"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(deltas, vec!["recovered"]);
+}
+
+#[tokio::test]
+async fn agy_pooled_retry_honors_stop_during_acquire_and_on_error() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    // 1. acquire 等待期间收到停止信号，应立即返回 Stopped 而不阻塞。
+    let (tx1, rx1) = oneshot::channel();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let _ = tx1.send(());
+    });
+    let (res1, committed1, released1) = tokio::time::timeout(
+        Duration::from_secs(2),
+        acp_runtime::run_pooled_retry_for_test(
+            "agy",
+            Path::new("demo"),
+            None,
+            ("hello", &json!({})),
+            rx1,
+            |_| Ok(()),
+            |_attempt| async move {
+                std::future::pending::<
+                    Result<(Vec<u8>, std::io::Cursor<Vec<u8>>, u64, bool)>,
+                >()
+                .await
+            },
+        ),
+    )
+    .await
+    .expect("stop during acquire must not hang");
+    assert_eq!(res1.unwrap(), RunOutcome::Stopped);
+    assert!(committed1.is_none());
+    assert!(released1.is_empty());
+
+    // 2. attempt 0 断连的同时已有停止信号，应直接返回 Stopped 且不再发起 attempt 1 重试。
+    let (tx2, rx2) = oneshot::channel();
+    let tx2 = Arc::new(std::sync::Mutex::new(Some(tx2)));
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_clone = attempts.clone();
+    let (res2, committed2, released2) = acp_runtime::run_pooled_retry_for_test(
+        "agy",
+        Path::new("demo"),
+        None,
+        ("hello", &json!({})),
+        rx2,
+        |_| Ok(()),
+        move |_attempt| {
+            let tx2 = tx2.clone();
+            let attempts = attempts_clone.clone();
+            async move {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                // 模拟借出旧进程后立刻遇到 EOF，同时用户点了停止。
+                if let Some(sender) = tx2.lock().unwrap().take() {
+                    let _ = sender.send(());
+                }
+                Ok((
+                    Vec::<u8>::new(),
+                    std::io::Cursor::new(Vec::<u8>::new()),
+                    2u64,
+                    true,
+                ))
+            }
+        },
+    )
+    .await;
+    assert_eq!(res2.unwrap(), RunOutcome::Stopped);
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    assert!(committed2.is_none());
+    assert!(released2.is_empty());
+}

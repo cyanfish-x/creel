@@ -121,6 +121,7 @@ pub fn normalize_proxy_url(raw: &str) -> Result<String, String> {
     Ok(with_scheme)
 }
 
+#[cfg(test)]
 fn parse_reg_dword(val: &str) -> Option<u32> {
     let trimmed = val.trim();
     if let Some(hex) = trimmed
@@ -134,32 +135,14 @@ fn parse_reg_dword(val: &str) -> Option<u32> {
 }
 
 #[cfg(any(windows, test))]
-pub fn parse_windows_system_proxy(reg_output: &str) -> Option<String> {
-    let mut enabled = false;
-    let mut server: Option<String> = None;
-
-    for line in reg_output.lines() {
-        let trimmed = line.trim();
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("proxyenable") {
-            if let Some(idx) = trimmed.find("REG_DWORD") {
-                let val = trimmed[idx + "REG_DWORD".len()..].trim();
-                enabled = parse_reg_dword(val).is_some_and(|n| n != 0);
-            }
-        } else if lower.starts_with("proxyserver") {
-            if let Some(idx) = trimmed.find("REG_SZ") {
-                let val = trimmed[idx + "REG_SZ".len()..].trim();
-                if !val.is_empty() {
-                    server = Some(val.to_owned());
-                }
-            }
-        }
-    }
-
+fn resolve_windows_proxy_server(enabled: bool, server: Option<&str>) -> Option<String> {
     if !enabled {
         return None;
     }
-    let raw = server?;
+    let raw = server?.trim();
+    if raw.is_empty() {
+        return None;
+    }
     let chosen = if raw.contains('=') {
         let mut https_val = None;
         let mut http_val = None;
@@ -189,29 +172,47 @@ pub fn parse_windows_system_proxy(reg_output: &str) -> Option<String> {
         }
         https_val.or(http_val).or(socks_val)?
     } else {
-        raw
+        raw.to_owned()
     };
     normalize_proxy_url(&chosen).ok()
 }
 
+#[cfg(test)]
+pub fn parse_windows_system_proxy(reg_output: &str) -> Option<String> {
+    let mut enabled = false;
+    let mut server: Option<String> = None;
+
+    for line in reg_output.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("proxyenable") {
+            if let Some(idx) = trimmed.find("REG_DWORD") {
+                let val = trimmed[idx + "REG_DWORD".len()..].trim();
+                enabled = parse_reg_dword(val).is_some_and(|n| n != 0);
+            }
+        } else if lower.starts_with("proxyserver") {
+            if let Some(idx) = trimmed.find("REG_SZ") {
+                let val = trimmed[idx + "REG_SZ".len()..].trim();
+                if !val.is_empty() {
+                    server = Some(val.to_owned());
+                }
+            }
+        }
+    }
+
+    resolve_windows_proxy_server(enabled, server.as_deref())
+}
+
 #[cfg(windows)]
 pub fn read_windows_system_proxy() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
-    let output = std::process::Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
+    let key = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
         .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    parse_windows_system_proxy(&text)
+    let enabled = key.get_value::<u32, _>("ProxyEnable").unwrap_or(0) != 0;
+    let server = key.get_value::<String, _>("ProxyServer").ok();
+    resolve_windows_proxy_server(enabled, server.as_deref())
 }
 
 #[cfg(not(windows))]

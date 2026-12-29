@@ -850,12 +850,14 @@ impl CliTaskRegistry {
         };
 
         let (task_id, cancel_rx) = self.begin(agent, kind)?;
+        let pool_pause = (agent == "agy").then(super::acp_pool::pause_and_clear);
         let agent_owned = agent.to_owned();
         let registry = self.clone();
         let codes = kind.codes();
         emit(json!({ "agent": agent_owned, "phase": "running" }));
 
         tauri::async_runtime::spawn(async move {
+            let _pool_pause = pool_pause;
             let mut unsupported_login_line: Option<String> = None;
             let mut last_emitted: Option<(String, bool)> = None;
             let outcome = run_cli_process(

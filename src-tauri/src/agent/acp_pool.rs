@@ -2,9 +2,10 @@ use super::{acp_runtime, approval, write, Result, AGY_CLI_DIR};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    future::Future,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Mutex as StdMutex, OnceLock,
     },
     time::{Duration, Instant},
@@ -12,10 +13,11 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout},
+    task::AbortHandle,
     time::timeout,
 };
 
-const MAX_IDLE_PER_KEY: usize = 2;
+const MAX_IDLE_PER_KEY: usize = 1;
 const IDLE_TTL: Duration = Duration::from_secs(5 * 60);
 const REAP_INTERVAL: Duration = Duration::from_secs(60);
 const INIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -53,6 +55,7 @@ impl AgyPoolKey {
 
 pub(crate) struct AcpWorker {
     pub(crate) key: AgyPoolKey,
+    generation: u64,
     child: Child,
     pub(crate) input: ChildStdin,
     pub(crate) lines: Lines<BufReader<ChildStdout>>,
@@ -123,6 +126,62 @@ impl Drop for AcpWorker {
     }
 }
 
+/// 统一只读/短操作在复用池中的结果描述：控制会话关闭与归还策略。
+pub(crate) struct WorkerOk<T> {
+    pub value: T,
+    pub close_session: Option<String>,
+    pub reusable: bool,
+}
+
+impl<T> WorkerOk<T> {
+    pub(crate) fn keep(value: T) -> Self {
+        Self {
+            value,
+            close_session: None,
+            reusable: true,
+        }
+    }
+
+    pub(crate) fn keep_after_close(value: T, session_id: Option<String>) -> Self {
+        Self {
+            value,
+            close_session: session_id,
+            reusable: true,
+        }
+    }
+
+    pub(crate) fn discard(value: T) -> Self {
+        Self {
+            value,
+            close_session: None,
+            reusable: false,
+        }
+    }
+}
+
+pub(crate) struct WorkerErr {
+    pub message: String,
+    pub retry_on_fresh: bool,
+}
+
+impl WorkerErr {
+    /// 传输层/超时错误：仅当借自空闲池时丢弃并重开重试一次。
+    pub(crate) fn transport(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            retry_on_fresh: false,
+        }
+    }
+
+    /// 冷启动配置缺失等可自愈错误：即便刚启动也丢弃并用新进程重试一次。
+    pub(crate) fn retryable(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            retry_on_fresh: true,
+        }
+    }
+}
+
 fn worker_spawn_dir(fallback_cwd: &Path) -> PathBuf {
     let temp = std::env::temp_dir();
     if temp.is_dir() {
@@ -133,6 +192,7 @@ fn worker_spawn_dir(fallback_cwd: &Path) -> PathBuf {
 
 async fn initialize_worker(
     key: AgyPoolKey,
+    generation: u64,
     mut child: Child,
 ) -> Result<AcpWorker> {
     let mut input = child.stdin.take().ok_or("Missing ACP stdin")?;
@@ -168,6 +228,7 @@ async fn initialize_worker(
     match init_res {
         Ok(init_result) => Ok(AcpWorker {
             key,
+            generation,
             child,
             input,
             lines,
@@ -184,6 +245,10 @@ async fn initialize_worker(
 
 struct AgyPool {
     idle: StdMutex<HashMap<AgyPoolKey, Vec<AcpWorker>>>,
+    closing: StdMutex<HashMap<u64, AbortHandle>>,
+    next_closing_id: AtomicU64,
+    generation: AtomicU64,
+    paused: AtomicUsize,
     reaper_started: AtomicBool,
 }
 
@@ -191,8 +256,20 @@ impl AgyPool {
     fn new() -> Self {
         Self {
             idle: StdMutex::new(HashMap::new()),
+            closing: StdMutex::new(HashMap::new()),
+            next_closing_id: AtomicU64::new(1),
+            generation: AtomicU64::new(1),
+            paused: AtomicUsize::new(0),
             reaper_started: AtomicBool::new(false),
         }
+    }
+
+    fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire) > 0
+    }
+
+    fn current_generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     fn ensure_reaper(&self) {
@@ -214,16 +291,23 @@ impl AgyPool {
     }
 
     fn sweep_expired(&self) {
+        // 空池时直接返回，避免无意义读取系统代理。
+        if self.idle.lock().unwrap().is_empty() {
+            return;
+        }
         let now = Instant::now();
         let current_proxy = crate::config::current_effective_proxy();
+        let current_gen = self.current_generation();
+        let paused = self.is_paused();
         let mut stale = Vec::new();
         {
             let mut map = self.idle.lock().unwrap();
             map.retain(|key, workers| {
-                let proxy_ok = key.proxy == current_proxy;
+                let valid_bucket = !paused && key.proxy == current_proxy;
                 let mut kept = Vec::with_capacity(workers.len());
                 for mut w in workers.drain(..) {
-                    if proxy_ok
+                    if valid_bucket
+                        && w.generation == current_gen
                         && now.saturating_duration_since(w.last_used) < IDLE_TTL
                         && w.is_alive()
                     {
@@ -240,11 +324,15 @@ impl AgyPool {
     }
 
     fn pop_idle(&self, key: &AgyPoolKey) -> Option<AcpWorker> {
+        if self.is_paused() {
+            return None;
+        }
         self.sweep_expired();
+        let current_gen = self.current_generation();
         let mut map = self.idle.lock().unwrap();
         let list = map.get_mut(key)?;
         while let Some(mut worker) = list.pop() {
-            if worker.is_alive() {
+            if worker.generation == current_gen && worker.is_alive() {
                 if list.is_empty() {
                     map.remove(key);
                 }
@@ -256,6 +344,9 @@ impl AgyPool {
     }
 
     fn push_idle(&self, mut worker: AcpWorker) {
+        if self.is_paused() || worker.generation != self.current_generation() {
+            return;
+        }
         if !worker.is_alive() {
             return;
         }
@@ -266,6 +357,10 @@ impl AgyPool {
         let mut evicted = None;
         {
             let mut map = self.idle.lock().unwrap();
+            // 加锁后再核对一次代际与暂停态，防止与 clear_all / pause_and_clear 竞态入池。
+            if self.is_paused() || worker.generation != self.current_generation() {
+                return;
+            }
             let list = map.entry(worker.key.clone()).or_default();
             list.push(worker);
             if list.len() > MAX_IDLE_PER_KEY {
@@ -276,6 +371,14 @@ impl AgyPool {
     }
 
     fn clear_all(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let handles: Vec<AbortHandle> = {
+            let mut closing = self.closing.lock().unwrap();
+            closing.drain().map(|(_, h)| h).collect()
+        };
+        for h in handles {
+            h.abort();
+        }
         let drained: Vec<AcpWorker> = {
             let mut map = self.idle.lock().unwrap();
             map.drain().flat_map(|(_, v)| v).collect()
@@ -284,11 +387,59 @@ impl AgyPool {
             w.kill_now();
         }
     }
+
+    fn spawn_close_and_release(&self, mut worker: AcpWorker, session_id: Option<String>) {
+        if self.is_paused() || worker.generation != self.current_generation() {
+            drop(worker);
+            return;
+        }
+        let Some(sid) = session_id.filter(|s| !s.is_empty()) else {
+            self.push_idle(worker);
+            return;
+        };
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            drop(worker);
+            return;
+        };
+        let cid = self.next_closing_id.fetch_add(1, Ordering::Relaxed);
+        let gen = worker.generation;
+        let mut closing = self.closing.lock().unwrap();
+        if self.is_paused() || gen != self.current_generation() {
+            drop(closing);
+            drop(worker);
+            return;
+        }
+        let handle = rt.spawn(async move {
+            let healthy = worker.close_session(&sid).await;
+            pool().closing.lock().unwrap().remove(&cid);
+            if healthy {
+                pool().push_idle(worker);
+            }
+        });
+        closing.insert(cid, handle.abort_handle());
+    }
 }
 
 fn pool() -> &'static AgyPool {
     static POOL: OnceLock<AgyPool> = OnceLock::new();
     POOL.get_or_init(AgyPool::new)
+}
+
+/// 在 CLI 更新、登录、安装期间暂停 Agy 进程入池并立即销毁全部空闲进程（含在途关闭任务）。
+/// Drop 时恢复入池并再次递增代际，确保维护前启动的旧进程不会残留。
+pub(crate) struct AgyPoolPauseGuard;
+
+impl Drop for AgyPoolPauseGuard {
+    fn drop(&mut self) {
+        pool().paused.fetch_sub(1, Ordering::AcqRel);
+        pool().clear_all();
+    }
+}
+
+pub(crate) fn pause_and_clear() -> AgyPoolPauseGuard {
+    pool().paused.fetch_add(1, Ordering::AcqRel);
+    pool().clear_all();
+    AgyPoolPauseGuard
 }
 
 /// 从复用池获取一个已初始化的 Agy ACP 进程；返回 `(worker, from_pool)`。
@@ -309,6 +460,7 @@ pub(crate) async fn acquire_agy(
 /// 强制启动并初始化一个全新的 Agy ACP 进程（用于冷启动异常自愈重试）。
 pub(crate) async fn acquire_fresh_agy(cwd: &Path, key: AgyPoolKey) -> Result<AcpWorker> {
     pool().ensure_reaper();
+    let generation = pool().current_generation();
     let spawn_dir = worker_spawn_dir(cwd);
     let child = acp_runtime::spawn_cli(
         "agy",
@@ -317,17 +469,57 @@ pub(crate) async fn acquire_fresh_agy(cwd: &Path, key: AgyPoolKey) -> Result<Acp
         key.skip_permissions,
         key.manual_path.as_deref(),
     )?;
-    initialize_worker(key, child).await
+    initialize_worker(key, generation, child).await
 }
 
-/// 将健康进程归还到空闲复用池；异常或已退出的进程直接销毁。
-pub(crate) fn release_agy(worker: AcpWorker) {
-    pool().push_idle(worker);
+/// 异步关闭当前会话后归还健康进程，不阻塞调用方返回终态。
+pub(crate) fn release_agy_after_close(worker: AcpWorker, session_id: Option<String>) {
+    pool().spawn_close_and_release(worker, session_id);
 }
 
-/// 立即销毁全部空闲复用进程（应用退出、切换代理或修改 CLI 路径时调用）。
+/// 立即销毁全部空闲复用进程及在途后台关闭任务（应用退出、切换代理或修改 CLI 路径时调用）。
 pub(crate) fn clear_all() {
     pool().clear_all();
+}
+
+/// 统一的 Agy 复用池执行器：先尝试复用空闲进程，若旧进程断连或回调显式标记可重试，自动丢弃并用新进程重试一次。
+pub(crate) async fn run_with_agy<T, F, Fut>(
+    cwd: &Path,
+    app_data_dir: Option<&str>,
+    skip_permissions: bool,
+    manual_path: Option<&str>,
+    mut op: F,
+) -> Result<T>
+where
+    F: FnMut(AcpWorker) -> Fut,
+    Fut: Future<Output = (AcpWorker, std::result::Result<WorkerOk<T>, WorkerErr>)>,
+{
+    let key = AgyPoolKey::for_agy(app_data_dir, skip_permissions, manual_path);
+    for attempt in 0..2 {
+        let (worker, from_pool) = if attempt == 0 {
+            acquire_agy(cwd, app_data_dir, skip_permissions, manual_path).await?
+        } else {
+            (acquire_fresh_agy(cwd, key.clone()).await?, false)
+        };
+        let (worker, outcome) = op(worker).await;
+        match outcome {
+            Ok(done) => {
+                if done.reusable {
+                    release_agy_after_close(worker, done.close_session);
+                }
+                return Ok(done.value);
+            }
+            Err(err) => {
+                let retryable = attempt == 0 && (from_pool || err.retry_on_fresh);
+                drop(worker);
+                if retryable {
+                    continue;
+                }
+                return Err(err.message);
+            }
+        }
+    }
+    Err(acp_runtime::model_config_unavailable("agy"))
 }
 
 #[cfg(test)]
@@ -355,6 +547,25 @@ mod tests {
         assert!(dir.is_dir());
     }
 
+    #[test]
+    fn pause_guard_refcounts_and_bumps_generation() {
+        let g0 = pool().current_generation();
+        assert!(!pool().is_paused());
+        {
+            let _p1 = pause_and_clear();
+            assert!(pool().is_paused());
+            let g1 = pool().current_generation();
+            assert!(g1 > g0);
+            {
+                let _p2 = pause_and_clear();
+                assert!(pool().is_paused());
+            }
+            assert!(pool().is_paused(), "outer guard must remain paused");
+        }
+        assert!(!pool().is_paused());
+        assert!(pool().current_generation() > g0 + 2);
+    }
+
     #[tokio::test]
     #[ignore = "spawns local agy acp (read-only, no prompt)"]
     async fn live_agy_pool_reuses_worker_and_cleans_up() {
@@ -372,6 +583,9 @@ mod tests {
             "expected non-empty models"
         );
 
+        // 等待异步 session/close 归还完成再测复用命中。
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
         let t1 = Instant::now();
         let second = super::super::models::catalog_agy(&cwd, None, None)
             .await
@@ -387,6 +601,7 @@ mod tests {
             "expected reused worker to finish quickly, got {second_ms}ms (first={first_ms}ms)"
         );
 
+        tokio::time::sleep(Duration::from_millis(80)).await;
         let idle_before = pool().idle.lock().unwrap().values().map(Vec::len).sum::<usize>();
         assert!(idle_before >= 1, "worker should be pooled after clean call");
         clear_all();
