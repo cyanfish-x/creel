@@ -40,6 +40,42 @@ fn codex_npm_root(path: &std::path::Path) -> Option<&std::path::Path> {
     None
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum InstallChannel {
+    Desktop,
+    Npm,
+    Standalone,
+    SelfManaged,
+    External,
+}
+
+fn install_channel(agent: &str, path: &std::path::Path, local: Option<&std::path::Path>) -> InstallChannel {
+    use InstallChannel::*;
+    match agent {
+        "zcode-desktop" => Desktop,
+        "agy" => SelfManaged,
+        "codex" if codex_npm_root(path).is_some() => Npm,
+        "codex" => {
+            let Some(root) = local else { return External };
+            let matches = |candidate: &std::path::Path| {
+                path.components().count() == candidate.components().count()
+                    && path.iter().zip(candidate.iter()).all(|(a, b)| a.eq_ignore_ascii_case(b))
+            };
+            if path.parent().and_then(|p| p.file_name()).is_some_and(|hash|
+                matches(&root.join("OpenAI/Codex/bin").join(hash).join("codex.exe"))
+            ) {
+                Desktop
+            } else if matches(&root.join("Programs/OpenAI/Codex/bin/codex.exe")) {
+                Standalone
+            } else {
+                External
+            }
+        }
+        _ => External,
+    }
+}
+
 fn numeric_version(version: &str) -> Option<[u64; 3]> {
     let mut parts = version.split('.');
     let mut numbers = [0; 3];
@@ -156,6 +192,8 @@ pub struct CliEnvStatus {
     pub detail: Option<String>,
     #[serde(default)]
     pub can_update: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_channel: Option<InstallChannel>,
     pub checked_at: i64,
 }
 
@@ -241,6 +279,7 @@ pub async fn probe_agent_with_timeouts(
                 auth_summary: Some("ACP".into()),
                 detail_code: None,
                 detail: None,
+                install_channel: None,
                 can_update: false,
                 checked_at,
             },
@@ -254,6 +293,7 @@ pub async fn probe_agent_with_timeouts(
                 auth_summary: None,
                 detail_code: Some("cli_not_found".into()),
                 detail: Some("Executable not found".into()),
+                install_channel: None,
                 can_update: false,
                 checked_at,
             },
@@ -274,6 +314,7 @@ pub async fn probe_agent_with_timeouts(
                 auth_summary: None,
                 detail_code,
                 detail: Some(compact_text(&redact_sensitive(plain), 160)),
+                install_channel: None,
                 can_update: false,
                 checked_at,
             };
@@ -294,13 +335,17 @@ pub async fn probe_agent_with_timeouts(
                     "cli_not_found"
                 }.into()),
                 detail: Some(compact_text(&redact_sensitive(plain), 160)),
+                install_channel: None,
                 can_update: false,
                 checked_at,
             };
         }
     };
 
-    let can_update = can_self_update(agent) || (agent == "codex" && codex_npm_root(&resolved.path).is_some());
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    let channel = install_channel(agent, &resolved.path, local.as_deref());
+    let install_channel = Some(channel);
+    let can_update = channel == InstallChannel::Npm || can_self_update(agent);
     let path_str = resolved.path.display().to_string();
     let version_check = async {
         let adapter = crate::adapters::registry().get(agent).ok_or("Unknown agent")?;
@@ -324,6 +369,7 @@ pub async fn probe_agent_with_timeouts(
                     &redact_sensitive(&format!("Version check failed: {err}")),
                     160,
                 )),
+                install_channel,
                 can_update,
                 checked_at,
             };
@@ -347,6 +393,7 @@ pub async fn probe_agent_with_timeouts(
             auth_summary: None,
             detail_code: Some("version_check_failed".into()),
             detail: Some(compact_text(&redact_sensitive(reason), 160)),
+            install_channel,
             can_update,
             checked_at,
         };
@@ -362,7 +409,7 @@ pub async fn probe_agent_with_timeouts(
         return CliEnvStatus {
             agent: agent.into(), source: resolved.source, path: Some(path_str), checked_at,
             status: "ready".into(), version, detail: None, detail_code: None,
-            auth_method: Some("unverified".into()), auth_summary: None, can_update,
+            auth_method: Some("unverified".into()), auth_summary: None, install_channel, can_update,
         };
     }
     let (auth_ok, auth_out, auth_err) =
@@ -382,6 +429,7 @@ pub async fn probe_agent_with_timeouts(
                         &redact_sensitive(&format!("Sign-in status check failed: {err}")),
                         160,
                     )),
+                    install_channel,
                     can_update,
                     checked_at,
                 };
@@ -405,6 +453,7 @@ pub async fn probe_agent_with_timeouts(
             auth_summary: None,
             detail_code: Some("login_unsupported".into()),
             detail: Some(compact_text(&redact_sensitive(reason), 160)),
+            install_channel,
             can_update,
             checked_at,
         };
@@ -422,6 +471,7 @@ pub async fn probe_agent_with_timeouts(
         auth_summary,
         detail_code: None,
         detail,
+        install_channel,
         can_update,
         checked_at,
     }
@@ -490,13 +540,17 @@ async fn fetch_json_field(
 }
 
 pub async fn check_latest_versions(
+    codex_path: Option<&str>,
     force: bool,
     proxy_url: Option<&str>,
 ) -> std::collections::HashMap<String, CliLatestVersion> {
     let now = now_ms();
+    let check_npm = super::locate_cli("codex", codex_path).await
+        .is_ok_and(|cli| codex_npm_root(&cli.path).is_some());
     let specs: Vec<(String, crate::adapters::LatestVersionSpec)> = crate::adapters::registry()
         .all()
         .into_iter()
+        .filter(|a| a.id() != "codex" || check_npm)
         .filter_map(|a| a.latest_version_spec().map(|s| (a.id().to_owned(), s)))
         .collect();
     let mut out = std::collections::HashMap::new();

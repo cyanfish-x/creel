@@ -48,7 +48,9 @@ pub async fn check_cli_updates(
     force: Option<bool>,
 ) -> Result<std::collections::HashMap<String, agent::env::CliLatestVersion>, String> {
     let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
-    Ok(agent::env::check_latest_versions(force.unwrap_or(false), proxy.as_deref()).await)
+    Ok(agent::env::check_latest_versions(
+        local_config.cli_path("codex").as_deref(), force.unwrap_or(false), proxy.as_deref(),
+    ).await)
 }
 
 #[tauri::command]

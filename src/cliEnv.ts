@@ -40,6 +40,7 @@ export type CliEnvStatus = {
   detailCode?: CliDetailCode | string;
   detail?: string;
   canUpdate?: boolean;
+  installChannel?: "desktop" | "npm" | "standalone" | "selfManaged" | "external";
   checkedAt: number;
 };
 
@@ -88,7 +89,7 @@ export function hasCliUpdate(
   env: CliEnvState | undefined,
   latestVersions?: CliLatestVersionMap,
 ): boolean {
-  if (!env || env.status === "checking" || !env.version) return false;
+  if (!env || env.status === "checking" || !env.canUpdate || !env.version) return false;
   const latest = latestVersions?.[env.agent]?.latestVersion;
   return compareCliVersions(env.version, latest) === -1;
 }

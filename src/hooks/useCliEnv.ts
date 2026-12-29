@@ -99,6 +99,17 @@ export function useCliEnv({
     };
   }, [native, refreshCliUpdates]);
 
+  const npmEnabled = cliEnv.codex?.status !== "checking" && cliEnv.codex?.canUpdate;
+  useEffect(() => {
+    if (!npmEnabled) return;
+    // 切换路径时，旧渠道的检查可能尚未结束。
+    let active = true;
+    void Promise.resolve(pendingCheck.current).then(() => {
+      if (active) void refreshCliUpdates();
+    });
+    return () => { active = false; };
+  }, [npmEnabled, refreshCliUpdates]);
+
   const applyRecheck = useCallback((results: CliEnvStatus[]) => {
     setCliEnv((prev) => applyCliEnvUpdates(prev, results));
     for (const { agent, path, version } of results) {

@@ -520,7 +520,8 @@ describe("SettingsDialog CLI section", () => {
         path: "D:\\Tools\\codex.exe",
         version: "0.179.0",
         authSummary: "Signed in (ChatGPT)",
-        canUpdate: false,
+        canUpdate: true,
+        installChannel: "npm",
         checkedAt: 10,
       },
       agy: {
@@ -570,7 +571,7 @@ describe("SettingsDialog CLI section", () => {
     expect(hasCliUpdate(cliEnv.codex, partial)).toBe(false);
     expect(hasCliUpdate(cliEnv.agy, partial)).toBe(true);
     expect(mergeCliChecks(partial, latest).codex?.failed).toBeUndefined();
-    expect(html).toContain(en.cli.updateAvailableBadge("0.180.0"));
+    expect(html).toContain(en.cli.updateToVersion("0.180.0"));
     expect(html).not.toContain(en.cli.updateAvailableBadge("1.6.4"));
     expect(html).toContain(en.cli.runtime);
     expect(html).toContain(en.cli.moreActions);
@@ -581,8 +582,23 @@ describe("SettingsDialog CLI section", () => {
     expect(html).toContain(en.cli.updateToVersion("1.6.4"));
     expect(html).toContain(en.cli.profilesLabel);
     expect(html).toContain(`${en.cli.profileCli} / ${en.cli.profileDesktop}`);
-    expect(html).toContain("npm install -g @openai/codex");
+    expect(html).toContain(en.cli.channels.npm);
     expect(html).toContain('class="update-dot"');
+
+    for (const installChannel of ["desktop", "standalone", "external"] as const) {
+      const managed = { ...cliEnv.codex, installChannel, canUpdate: false };
+      const env = { ...cliEnv, codex: managed };
+      const versions = { codex: latest.codex, agy: { ...latest.agy, latestVersion: "1.6.3" } };
+      expect(hasAnyCliUpdate(env, versions)).toBe(false);
+      const managedHtml = renderToStaticMarkup(
+        <SettingsDialog open initialSection="cli" onClose={() => {}} settings={DEFAULT_SETTINGS}
+          onChange={() => {}} cliEnv={env} cliLatestVersions={versions} />,
+      );
+      expect(managedHtml).toContain(en.cli.channels[installChannel]);
+      expect(managedHtml).not.toContain("npm install");
+      expect(managedHtml).not.toContain("0.180.0");
+      expect(managedHtml).not.toContain('class="update-dot"');
+    }
 
     const upToDateHtml = renderToStaticMarkup(
       <SettingsDialog

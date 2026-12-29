@@ -91,6 +91,10 @@ try {
   await settings.getByText("AI 助手", {exact:true}).first().click();
   if (desktopInstalled) await settings.getByText(/已检测到桌面端/).waitFor();
   await settings.getByText(/会话来源 · CLI/).first().waitFor();
+  const codexRow = settings.locator('[data-cli-agent="codex"]');
+  await codexRow.locator(".agent-runtime-toggle").click();
+  await codexRow.getByText("其他来源，请通过原安装渠道更新").waitFor();
+  assert.doesNotMatch(await codexRow.innerText(), /npm install|有新版本/);
   await settings.getByText("Token 统计", {exact:true}).first().click();
   const source = settings.locator('button[aria-label="数据来源筛选"]');
   await source.click();

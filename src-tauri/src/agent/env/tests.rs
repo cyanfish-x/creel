@@ -332,6 +332,19 @@ use tokio::sync::mpsc;
     }
 
     #[test]
+    fn installation_channels_follow_the_selected_executable() {
+        use InstallChannel::*;
+        let local = std::path::Path::new("Local");
+        let channel = |agent, name: &str| install_channel(agent, &local.join(name), Some(local));
+        assert_eq!(channel("codex", "OpenAI/Codex/bin/old/Codex.exe"), Desktop);
+        assert_eq!(channel("codex", "Programs/OpenAI/Codex/bin/codex.exe"), Standalone);
+        assert_eq!(channel("codex", "Other/OpenAI/Codex/bin/hash/codex.exe"), External);
+        assert_eq!(channel("codex", "OpenAI/Codex/bin/codex.exe"), External);
+        assert_eq!(channel("agy", "agy.exe"), SelfManaged);
+        assert_eq!(channel("zcode-desktop", "ZCode.exe"), Desktop);
+    }
+
+    #[test]
     fn npm_update_pins_package_and_prefix() {
         let root = std::path::Path::new("Node installation");
         let (node, args) = npm_update(root, "0.180.0").unwrap();

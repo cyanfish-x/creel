@@ -233,9 +233,9 @@ export function CliEnvSection({
           const isLoggingIn = loginState?.phase === "running";
           const isUpdating = updateState?.phase === "running";
           const isInstalling = installState?.phase === "running";
-          const check = cliLatestVersions[a];
+          const check = !isChecking && env.canUpdate ? cliLatestVersions[a] : undefined;
           const latestVersion = check?.latestVersion;
-          const notes = a === "codex" ? "https://github.com/openai/codex/releases"
+          const notes = a === "codex" && !isChecking && env.canUpdate ? "https://github.com/openai/codex/releases"
             : a === "agy" ? "https://antigravity.google/docs/changelog/?tab=cli" : undefined;
           const versionCmp =
             !isChecking && env.version && latestVersion
@@ -256,8 +256,6 @@ export function CliEnvSection({
           const updateCmd = a === "codex" && latestVersion && /^\d+\.\d+\.\d+$/.test(latestVersion)
             ? "npm install -g @openai/codex@" + latestVersion
             : updateCommand(a);
-          const upgradeHintCmd =
-            !canUpdate && hasUpdate ? installAltCommand(a) ?? installCommand(a) : null;
           const isLoginUnsupported =
             !isChecking &&
             env.status === "error" &&
@@ -584,10 +582,10 @@ export function CliEnvSection({
                     hidden={!runtimeOpen}
                   >
                     <dl className="agent-runtime-grid">
-                      {a === "codex" && !isChecking && env.canUpdate && (
+                      {!isChecking && env.installChannel && (
                         <div className="agent-runtime-row">
                           <dt>{strings.cli.channel}</dt>
-                          <dd>npm</dd>
+                          <dd>{strings.cli.channels[env.installChannel]}</dd>
                         </div>
                       )}
                       <div className="agent-runtime-row">
@@ -732,35 +730,6 @@ export function CliEnvSection({
                           waitingText={strings.cli.waitingOutput}
                         />
                       )}
-
-                    {upgradeHintCmd && (
-                      <div className="cli-upgrade-hint">
-                        <span className="cli-fallback-alt-label">
-                          {strings.cli.updateViaCommand}
-                        </span>
-                        <div className="cli-fallback-cmd">
-                          <code>{upgradeHintCmd}</code>
-                          <button
-                            type="button"
-                            className="cli-btn cli-btn-sm"
-                            onClick={() =>
-                              copyText(upgradeHintCmd, () =>
-                                flashCopied(`upg:${a}`),
-                              )
-                            }
-                          >
-                            <Icon
-                              name={copiedKey === `upg:${a}` ? "check" : "copy"}
-                            />
-                            <span>
-                              {copiedKey === `upg:${a}`
-                                ? strings.common.copied
-                                : strings.cli.copyCommand}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
 
                     {showFallbackDetails && (
                       <details className="cli-fallback-details">

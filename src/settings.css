@@ -584,12 +584,6 @@
   color: var(--muted);
   font-size: var(--fs-12_5);
 }
-.cli-upgrade-hint {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 2px;
-}
 .cli-source-tag {
   flex: none;
   padding: 1px 6px;
