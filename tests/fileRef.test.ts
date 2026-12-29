@@ -145,3 +145,13 @@ describe("fileRef parsing and normalization", () => {
     expect(highlightText("fs.ts", "")).toEqual(["fs.ts"]);
   });
 });
+
+test("explicit file references round-trip without truncation or inferred line numbers", () => {
+  for (const path of ["src/a,b.ts", "src/a[1].ts", "foo(bar).ts", "a@b.ts", "hello.xyz",
+    "src/notes#L42", "notes", "dir/my file.ts", "src/it's.ts"]) {
+    const raw = formatMentionToken(path);
+    expect(splitMentions(raw)).toEqual([{ raw, ref: { path } }]);
+  }
+  expect(splitMentions("@someone")).toEqual(["@someone"]);
+  expect(splitMentions('@"../outside.xyz"')).toEqual(['@"../outside.xyz"']);
+});

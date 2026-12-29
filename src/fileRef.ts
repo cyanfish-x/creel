@@ -156,7 +156,7 @@ export function parseFileRef(
   let pathPart = body;
   let line: number | undefined;
 
-  const m = LINE_SUFFIX_RE.exec(body);
+  const m = raw.trim().startsWith('@"') ? null : LINE_SUFFIX_RE.exec(body);
   if (m && m[1]) {
     pathPart = m[1];
     const parsedLine = Number(m[2] ?? m[3]);
@@ -246,8 +246,9 @@ export function splitMentions(
       : rawToken.replace(/[.:]+$/, "");
     const tokenStart = match.index + prefix.length;
     const tokenEnd = tokenStart + token.length;
+    const quoted = token.startsWith('@"');
     const ref = parseFileRef(token, projectPath);
-    if (!ref || (!token.includes("/") && !token.includes("\\") && !KNOWN_EXT_RE.test(ref.path) && !KNOWN_BARE_FILES.has(ref.path.toLowerCase()))) {
+    if (!ref || (!quoted && !token.includes("/") && !token.includes("\\") && !KNOWN_EXT_RE.test(ref.path) && !KNOWN_BARE_FILES.has(ref.path.toLowerCase()))) {
       continue;
     }
     if (tokenStart > lastIndex) {
@@ -267,7 +268,11 @@ export function splitMentions(
  */
 export function formatMentionToken(relPath: string): string {
   const clean = toPosixSlashes(relPath).replace(/^\/+/, "");
-  return /\s/.test(clean) ? `@"${clean}"` : `@${clean}`;
+  const plain = `@${clean}`;
+  const parts = splitMentions(plain);
+  const first = parts[0];
+  if (parts.length === 1 && typeof first !== "string" && first.ref.path === clean) return plain;
+  return `@"${clean}"`;
 }
 
 /**
