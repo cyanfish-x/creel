@@ -73,7 +73,7 @@
 
 ## 从源码构建
 
-面向开发者或希望自行构建的用户。额外需要安装 **Bun 1.3.14**、**Rust stable（MSVC）**、**Visual Studio C++ 生成工具**与 **Windows SDK**。
+面向开发者或希望自行构建的用户。额外需要安装 **Bun 1.5.0**、**Rust stable（MSVC）**、**Visual Studio C++ 生成工具**与 **Windows SDK**。
 
 在 PowerShell 中运行（如果 Cargo 已在 `PATH` 中，可跳过第一行）：
 

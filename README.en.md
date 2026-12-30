@@ -69,7 +69,7 @@ Ask Codex to trace a request through your codebase while Antigravity checks whic
 
 ## Build from source
 
-For contributors or users who prefer building locally. You will also need **Bun 1.3.14**, **stable Rust (MSVC)**, **Visual Studio C++ Build Tools**, and the **Windows SDK**.
+For contributors or users who prefer building locally. You will also need **Bun 1.5.0**, **stable Rust (MSVC)**, **Visual Studio C++ Build Tools**, and the **Windows SDK**.
 
 Run in PowerShell (skip the first line if Cargo is already on your `PATH`):
 
