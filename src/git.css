@@ -46,7 +46,7 @@
   align-items: center;
   gap: 6px;
 }
-.clip {
+:is(.gitDock, .gConflictPatch) .clip {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -534,10 +534,10 @@
 .gFile b:not(.positive):not(.negative) {
   color: var(--warning);
 }
-.positive {
+:is(.gitDock, .gDialog, .gConflictPatch) .positive {
   color: var(--positive);
 }
-.negative {
+:is(.gitDock, .gDialog, .gConflictPatch) .negative {
   color: var(--negative);
 }
 .gDiscard {
@@ -985,18 +985,18 @@
   padding: 0 5px;
   flex: none;
 }
-.yes {
+:is(.gitDock, .gDialog, .gConflictPatch) .yes {
   background: var(--btn-primary-bg);
   color: var(--btn-primary-fg);
 }
-.yes:enabled:hover {
+:is(.gitDock, .gDialog, .gConflictPatch) .yes:enabled:hover {
   background: var(--btn-primary-hover);
 }
-.danger {
+.gDialog .gConfirm .danger {
   color: #fff;
   background: #bf413d;
 }
-.danger:enabled:hover {
+.gDialog .gConfirm .danger:enabled:hover {
   background: #aa302b;
 }
 .gToast {
