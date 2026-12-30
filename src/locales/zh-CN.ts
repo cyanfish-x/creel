@@ -87,6 +87,12 @@ export const zhCN: Strings = {
       languageDesc: "即时切换显示语言，无需重启，不会清空草稿。",
       languageAuto: (resolvedNativeName: string) =>
         `跟随系统（${resolvedNativeName}）`,
+      gitTitle: "Git",
+      autoFetchLabel: "自动获取远端更改",
+      autoFetchDesc: "仅更新远端引用和同步计数，不会自动拉取或合并本地分支。",
+      autoFetchUpstream: "仅当前上游远端（推荐）",
+      autoFetchAll: "所有远端",
+      autoFetchOff: "关闭",
     },
     about: {
       updateIdle: "点击右侧按钮检查是否有新版本。",
@@ -1053,6 +1059,10 @@ export const zhCN: Strings = {
     undoBodyTail: `，修改内容会保留在已暂存中。`,
     undoPushedWarn: "该提交可能已推送，撤销后历史会与远程分叉。",
     syncChanges: (diff: string) => `同步更改${diff ? ` (${diff})` : ""}`,
+    autoFetchOff: "自动获取已关闭",
+    autoFetchChecked: (when: string) => `上次检查：${when}`,
+    autoFetchFailed: (reason: string) => `自动获取失败：${reason}`,
+    justNow: "刚刚",
     publishAndTrack: "发布分支并关联上游",
     switchLocalFirst: "请先切换到本地分支",
     unpublished: "未发布",

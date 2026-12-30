@@ -1,16 +1,17 @@
 import {FileContextMenu,type FileTarget} from "./FileContextMenu";
 import {useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode} from "react";
 import {extractErrorCode,formatError} from "./errors";
-import {useStrings} from "./i18n";
+import {useStrings, useI18n} from "./i18n";
 import type {Strings} from "./locales/en";
 import {Icon} from "./Icon";
 import {Patch,GitHistory,GitStashes} from "./GitHistory";
 import {ConflictView} from "./GitConflict";
-import {git,groups,counts,fileName,buildTree,parseStashTitle,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
+import {git,groups,counts,fileName,buildTree,parseStashTitle,formatRelativeTime,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
 import "./git.css";
-import {fetchIfDue, manualFetch} from "./gitFetch";
+import {fetchIfDue,getFetchSnapshot,manualFetch,recordRemoteSync,resetFetchBackoff,upstreamRemoteName,type FetchReason} from "./gitFetch";
+import type {GitAutoFetchMode} from "./settings";
 
-type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
+type Props={project:number;activity:string;active?:boolean;autoFetchMode?:GitAutoFetchMode;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
 type Prompt={title:string;content:ReactNode;label?:string;danger?:boolean;accept?:(value:string)=>void;field?:string};
 type BusyOp="sync"|"fetch"|"push"|"pull"|"commit"|"amend"|"undo"|"stash"|"stashPop"|"stashApply"|"stashDrop"|"check"|"branches"|"commitRead"|"other"|"";
 const BUSY_OP_MAP:Partial<Record<Operation,Exclude<BusyOp,"">>>={
@@ -122,11 +123,12 @@ function BranchList({data,branch,choose,remove}:{data:Branches;branch:string;cho
  </>
 }
 
-export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,drafts,close}:Props){
- const strings=useStrings();
+export function GitPanel({project,activity,active=true,autoFetchMode="upstream",syncKey=0,onStatus,onDraftChange,drafts,close}:Props){
+ const {locale,strings}=useI18n();
  const [status,setStatus]=useState<Status>();
  const [error,fail]=useState(""),[notice,notify]=useState("");
  const [busyOp,setBusyOp]=useState<BusyOp>("");
+ const [fetchTick,setFetchTick]=useState(0);
  const [history,toggleHistory]=useState(false),[stashesOpen,toggleStashes]=useState(false),[menu,toggleMenu]=useState(false);
  const [stashHeight,setStashHeight]=useState(()=>readStoredHeight("gitStashHeight",180));
  const [historyHeight,setHistoryHeight]=useState(()=>readStoredHeight("gitHistoryHeight",240));
@@ -141,6 +143,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  const seq=useRef(0),running=useRef(false),reading=useRef(false);
  const panel=useRef<HTMLDivElement>(null),bodyRef=useRef<HTMLDivElement>(null),topRef=useRef<HTMLDivElement>(null);
  const dragOrigin=useRef(0),lastPaneHeight=useRef(0);
+ const wasActiveRef=useRef(active);
  const prefilledMergeRef=useRef({key:"",text:""});
  function draft(text:string){edit(text);drafts.set(project,text);onDraftChange?.(project,text)}
  useEffect(()=>{
@@ -168,17 +171,36 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  }
  useEffect(()=>{
    let disposed=false;
-   async function check(){
+   const becameActive=active&&!wasActiveRef.current;
+   wasActiveRef.current=active;
+   async function check(reason:FetchReason){
      const data=await refresh();
-     if(disposed||!data?.upstream||document.hidden||!panel.current?.offsetWidth)return;
-     if(await fetchIfDue(data.root,()=>git<void>(project,"autoFetch"))&&!disposed)await refresh();
+     if(disposed||!data||document.hidden||!active||!panel.current?.offsetWidth)return;
+     if(autoFetchMode==="off")return;
+     if(autoFetchMode==="upstream"&&!data.upstream)return;
+     const scope=autoFetchMode==="all"?"*":upstreamRemoteName(data.upstream);
+     const outcome=await fetchIfDue(
+       data.root,
+       scope,
+       reason,
+       ()=>git<{fetched?:boolean;skipped?:boolean}>(project,"autoFetch",{mode:autoFetchMode}),
+     );
+     if(!disposed){
+       if(outcome!=="throttled")setFetchTick(n=>n+1);
+       if(outcome==="fetched")await refresh();
+     }
    }
-   void check();
-   const focus=()=>{if(!document.hidden&&panel.current?.offsetWidth)void check()};
+   if(active)void check(becameActive?"visible":"mount");
+   const focus=()=>{if(!document.hidden&&active&&panel.current?.offsetWidth)void check("focus")};
+   const online=()=>{
+     resetFetchBackoff();
+     if(!document.hidden&&active&&panel.current?.offsetWidth)void check("online");
+   };
    window.addEventListener("focus",focus);
-   const timer=setInterval(()=>{if(document.hasFocus()&&panel.current?.offsetWidth)focus()},6000);
-   return ()=>{disposed=true;window.removeEventListener("focus",focus);clearInterval(timer)}
- },[activity,prompt,syncKey]);
+   window.addEventListener("online",online);
+   const timer=setInterval(()=>{if(document.hasFocus()&&active&&panel.current?.offsetWidth)void check("interval")},6000);
+   return ()=>{disposed=true;window.removeEventListener("focus",focus);window.removeEventListener("online",online);clearInterval(timer)}
+ },[activity,prompt,syncKey,active,autoFetchMode,project]);
  useEffect(()=>{
    if(!notice)return;
    const id=setTimeout(()=>notify(""),3000);
@@ -230,25 +252,41 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
  async function perform(op:Exclude<BusyOp,"">,action:()=>Promise<void>){
    if(running.current)return;
    running.current=true;setBusyOp(op);fail("");notify("");toggleMenu(false);setCtxMenu(null);ask(undefined);
-   try{if(op==="fetch"&&status)await manualFetch(status.root,action);else await action()}catch(e){
+   try{
+     if(op==="fetch"&&status){
+       await manualFetch(status.root,"*",action);
+     }else{
+       await action();
+     }
+   }catch(e){
      if(extractErrorCode(e).code!=="GIT_CONFLICT"){
        fail(formatError(e,strings.errors)||strings.git.opFailed)
      }
    }
-   finally{running.current=false;await refresh();setBusyOp("")}
+   finally{running.current=false;setFetchTick(n=>n+1);await refresh();setBusyOp("")}
  }
  const version=status?.version;
  function act(op:Operation,params:Params={},after?:"sync"|"push",onDone?:()=>void){
    const busyKey=BUSY_OP_MAP[op]??"other";
    void perform(busyKey,async()=>{
      await git(project,op,{...params,version});
+     if(status&&(op==="pull"||op==="sync"||op==="publish")){
+       const scope=autoFetchMode==="all"?"*":(upstreamRemoteName(status.upstream)||"*");
+       recordRemoteSync(status.root,scope);
+     }
      if(op==="commit"||op==="amend")draft("");
      if(op==="abort"&&prefilledMergeRef.current.text&&(drafts.get(project)??"")===prefilledMergeRef.current.text)draft("");
      onDone?.();
      if(after){
        const next=await git<Status>(project,"status");
        if(next.branch!==status?.branch)throw new Error(strings.git.committedBranchChanged);
-       try{await git(project,after,{version:next.version})}catch(e){
+       try{
+         await git(project,after,{version:next.version});
+         if(after==="sync"){
+           const scope=autoFetchMode==="all"?"*":(upstreamRemoteName(next.upstream)||"*");
+           recordRemoteSync(next.root,scope);
+         }
+       }catch(e){
          if(extractErrorCode(e).code==="GIT_CONFLICT")return;
          throw new Error(strings.git.committedRemoteFailed(formatError(e,strings.errors)))
        }
@@ -393,11 +431,26 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
   const diff=counts(s);
   const syncing=busyOp==="sync";
   const busyText=busyOp?strings.git.busy[busyOp]:"";
+  const fetchScope=autoFetchMode==="all"?"*":upstreamRemoteName(s.upstream);
+  const fetchSnap=fetchTick>=0&&s.upstream?getFetchSnapshot(s.root,fetchScope):null;
+  const syncTitle=s.upstream?(()=>{
+    const lines=[`${strings.git.syncChanges(diff)} · ${s.upstream}`];
+    if(autoFetchMode==="off"){
+      lines.push(strings.git.autoFetchOff);
+    }else if(fetchSnap?.lastError){
+      lines.push(strings.git.autoFetchFailed(fetchSnap.lastError));
+    }else if(fetchSnap?.lastCheckedAt){
+      const ageSec=Math.max(0,Math.round((Date.now()-fetchSnap.lastCheckedAt)/1000));
+      const when=ageSec<30?strings.git.justNow:formatRelativeTime(String(Math.floor(fetchSnap.lastCheckedAt/1000)),locale);
+      if(when)lines.push(strings.git.autoFetchChecked(when));
+    }
+    return lines.join("\n");
+  })():s.branch?strings.git.publishAndTrack:strings.git.switchLocalFirst;
   return <>
   <div className="gRow gTop" ref={topRef}>
    <div className="gSplit">
     <button className="gBranch" title={s.root+" · "+branch} onClick={()=>branchDialog("branches")}><Icon name="git"/><span className="clip">{branch}</span><Icon name="down"/></button>
-    <button className={"gSync"+(syncing?" pending":"")} disabled={!!busyOp||!s.branch||!s.oid} title={s.upstream?strings.git.syncChanges(diff)+" · "+s.upstream:s.branch?strings.git.publishAndTrack:strings.git.switchLocalFirst} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>{strings.git.unpublished}</span>)}</button>
+    <button className={"gSync"+(syncing?" pending":"")} disabled={!!busyOp||!s.branch||!s.oid} title={syncTitle} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>{strings.git.unpublished}</span>)}</button>
    </div>
    <div className="gActions">
     <button title={history?strings.git.hideHistory:strings.git.showHistory} aria-pressed={history} onClick={toggle}><Icon name="history"/></button>

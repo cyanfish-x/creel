@@ -183,3 +183,16 @@ test("tray close preference survives restart and rejects unknown modes", () => {
   storage.setItem(SETTINGS_KEY, JSON.stringify({ closeMode: "invalid" }));
   expect(loadSettings(storage).closeMode).toBeUndefined();
 });
+
+test("git auto-fetch preference survives restart and rejects unknown modes", () => {
+  const storage = memoryStorage();
+  for (const gitAutoFetch of ["off", "all", "upstream"] as const) {
+    saveSettings(
+      { ...loadSettings(storage), gitAutoFetch: gitAutoFetch === "upstream" ? undefined : gitAutoFetch },
+      storage,
+    );
+    expect(loadSettings(storage).gitAutoFetch ?? "upstream").toBe(gitAutoFetch);
+  }
+  storage.setItem(SETTINGS_KEY, JSON.stringify({ gitAutoFetch: "invalid" }));
+  expect(loadSettings(storage).gitAutoFetch).toBeUndefined();
+});

@@ -1,19 +1,90 @@
 import { expect, test } from "bun:test";
 import { buildTree, clampPaneHeight, counts, fileName, formatRelativeTime, groups, parseStashTitle, resolvePaneHeights, type Change, type Status } from "../src/git";
 
-import { fetchIfDue, manualFetch } from "../src/gitFetch";
+import {
+  clearFetchCache,
+  FAILURE_BACKOFF_MS,
+  fetchIfDue,
+  FOCUS_COOLDOWN_MS,
+  getFetchSnapshot,
+  manualFetch,
+  PERIODIC_INTERVAL_MS,
+  recordRemoteSync,
+  resetFetchBackoff,
+  upstreamRemoteName,
+} from "../src/gitFetch";
 
-test("auto fetch shares pending work per repo and throttles failures", async () => {
+test("auto fetch uses dual cooldowns, per-remote scopes, backoff, and manual override", async () => {
+  clearFetchCache();
+  expect(upstreamRemoteName("origin/main")).toBe("origin");
+  expect(upstreamRemoteName("upstream/feature/x")).toBe("upstream");
+
   let calls = 0;
   const run = async () => { calls++; };
-  await Promise.all([fetchIfDue("a", run), fetchIfDue("a", run), manualFetch("a", run)]);
+
+  // 并发自动获取合并为一次
+  const concurrent = await Promise.all([
+    fetchIfDue("/repo", "origin", "mount", run, 1000, 1000),
+    fetchIfDue("/repo", "origin", "focus", run, 1000, 1000),
+    fetchIfDue("/repo", "origin", "interval", run, 1000, 1000),
+  ]);
   expect(calls).toBe(1);
-  expect(await fetchIfDue("a", run)).toBe(false);
-  expect(await fetchIfDue("b", async () => { throw Error("offline"); })).toBe(false);
-  expect(await fetchIfDue("b", run)).toBe(false);
-  expect(calls).toBe(1);
-  await manualFetch("b", run);
+  expect(concurrent).toContain("fetched");
+  expect(concurrent).toContain("skipped");
+  expect(getFetchSnapshot("/repo", "origin").lastCheckedAt).toBe(1000);
+
+  // 聚焦冷却 30s，周期冷却 180s
+  expect(await fetchIfDue("/repo", "origin", "focus", run, 1000 + FOCUS_COOLDOWN_MS - 1, 2000)).toBe("throttled");
+  expect(await fetchIfDue("/repo", "origin", "interval", run, 1000 + FOCUS_COOLDOWN_MS + 1, 2000)).toBe("throttled");
+  expect(await fetchIfDue("/repo", "origin", "focus", run, 1000 + FOCUS_COOLDOWN_MS, 2000)).toBe("fetched");
   expect(calls).toBe(2);
+
+  // 达到 180s 周期后可再次轮询
+  expect(await fetchIfDue("/repo", "origin", "interval", run, 1000 + FOCUS_COOLDOWN_MS + PERIODIC_INTERVAL_MS, 3000)).toBe("fetched");
+  expect(calls).toBe(3);
+
+  // 不同远端互不阻塞
+  expect(await fetchIfDue("/repo", "upstream", "mount", run, 1000 + FOCUS_COOLDOWN_MS, 3000)).toBe("fetched");
+  expect(calls).toBe(4);
+
+  // 跳过并发不刷新冷却也不计失败
+  expect(await fetchIfDue("/repo", "other", "mount", async () => ({ skipped: true }), 100, 100)).toBe("skipped");
+  expect(getFetchSnapshot("/repo", "other").lastCheckedAt).toBeNull();
+  expect(await fetchIfDue("/repo", "other", "focus", run, 101, 101)).toBe("fetched");
+  expect(calls).toBe(5);
+
+  // 失败退避 30s -> 120s，记录错误原因，网络恢复可立即重试
+  expect(await fetchIfDue("/repo", "bad", "mount", async () => { throw Error("[CREEL_ERR:GIT_TIMEOUT] timed out"); }, 0, 5000)).toBe("error");
+  expect(getFetchSnapshot("/repo", "bad").lastError).toBe("timed out");
+  expect(await fetchIfDue("/repo", "bad", "focus", run, FAILURE_BACKOFF_MS[0] - 1, 5001)).toBe("throttled");
+  expect(await fetchIfDue("/repo", "bad", "focus", async () => { throw Error("offline"); }, FAILURE_BACKOFF_MS[0], 6000)).toBe("error");
+  expect(getFetchSnapshot("/repo", "bad").failures).toBe(2);
+  expect(await fetchIfDue("/repo", "bad", "focus", run, FAILURE_BACKOFF_MS[0] + FAILURE_BACKOFF_MS[1] - 1, 6001)).toBe("throttled");
+  expect(await fetchIfDue("/repo", "bad", "online", run, FAILURE_BACKOFF_MS[0] + 10, 6002)).toBe("fetched");
+  expect(getFetchSnapshot("/repo", "bad").failures).toBe(0);
+  expect(getFetchSnapshot("/repo", "bad").lastError).toBeNull();
+
+  // 手动 fetch 不等待挂起的后台 autoFetch，且成功后重置所有远端冷却
+  let releaseBg!: () => void;
+  const bg = fetchIfDue("/hang", "origin", "mount", () => new Promise<void>((r) => { releaseBg = r; }), 1000, 1000);
+  await Promise.resolve();
+  await manualFetch("/hang", "*", async () => { calls++; }, 2000, 2000);
+  expect(calls).toBe(7);
+  releaseBg();
+  await bg;
+  expect(getFetchSnapshot("/hang", "origin").lastCheckedAt).toBe(2000);
+  expect(await fetchIfDue("/hang", "origin", "focus", run, 2000 + FOCUS_COOLDOWN_MS - 1, 2001)).toBe("throttled");
+
+  // pull/sync 完成后 recordRemoteSync 也重置冷却与失败态
+  await fetchIfDue("/pull", "origin", "mount", async () => { throw Error("net"); }, 100, 100);
+  recordRemoteSync("/pull", "origin", 200, 200);
+  expect(getFetchSnapshot("/pull", "origin").failures).toBe(0);
+  expect(await fetchIfDue("/pull", "origin", "focus", run, 200 + FOCUS_COOLDOWN_MS - 1, 201)).toBe("throttled");
+
+  // resetFetchBackoff 清理失败退避
+  await fetchIfDue("/reset", "origin", "mount", async () => { throw Error("net"); }, 100, 100);
+  resetFetchBackoff("/reset");
+  expect(await fetchIfDue("/reset", "origin", "focus", run, 101, 101)).toBe("fetched");
 });
 
 function status(overrides: Partial<Status> = {}): Status {

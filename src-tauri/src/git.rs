@@ -5,16 +5,124 @@ use super::Shared;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::OnceLock,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
+    sync::{watch, Mutex},
     time::timeout,
 };
 
 type Result<T> = std::result::Result<T, String>;
 const STALE: &str = "[CREEL_ERR:GIT_STALE] Repository changed. Refresh and review again before committing.";
 const LIMIT: usize = 8 * 1024 * 1024;
+const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+const AUTO_FETCH_TIMEOUT: Duration = Duration::from_secs(25);
+
+#[derive(Default)]
+struct RemoteCoordinator {
+    manual_active: HashMap<PathBuf, usize>,
+    auto_cancel: HashMap<PathBuf, watch::Sender<bool>>,
+}
+
+fn remote_coordinator() -> &'static Mutex<RemoteCoordinator> {
+    static COORD: OnceLock<Mutex<RemoteCoordinator>> = OnceLock::new();
+    COORD.get_or_init(|| Mutex::new(RemoteCoordinator::default()))
+}
+
+struct AutoFetchGuard {
+    key: PathBuf,
+    tx: watch::Sender<bool>,
+}
+
+impl Drop for AutoFetchGuard {
+    fn drop(&mut self) {
+        let key = self.key.clone();
+        let tx = self.tx.clone();
+        if let Ok(mut coord) = remote_coordinator().try_lock() {
+            if coord
+                .auto_cancel
+                .get(&key)
+                .is_some_and(|cur| cur.same_channel(&tx))
+            {
+                coord.auto_cancel.remove(&key);
+            }
+        } else {
+            tokio::spawn(async move {
+                let mut coord = remote_coordinator().lock().await;
+                if coord
+                    .auto_cancel
+                    .get(&key)
+                    .is_some_and(|cur| cur.same_channel(&tx))
+                {
+                    coord.auto_cancel.remove(&key);
+                }
+            });
+        }
+    }
+}
+
+struct ManualRemoteGuard {
+    key: PathBuf,
+}
+
+impl ManualRemoteGuard {
+    async fn acquire(root: &Path) -> Self {
+        let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let tx = {
+            let mut coord = remote_coordinator().lock().await;
+            *coord.manual_active.entry(key.clone()).or_insert(0) += 1;
+            coord.auto_cancel.remove(&key)
+        };
+        if let Some(cancel) = tx {
+            let _ = cancel.send(true);
+            // 等待后台子进程被 drop/回收，避免并发争抢远端 ref 锁
+            let _ = timeout(Duration::from_secs(2), cancel.closed()).await;
+        }
+        Self { key }
+    }
+}
+
+impl Drop for ManualRemoteGuard {
+    fn drop(&mut self) {
+        let key = self.key.clone();
+        if let Ok(mut coord) = remote_coordinator().try_lock() {
+            if let Some(count) = coord.manual_active.get_mut(&key) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    coord.manual_active.remove(&key);
+                }
+            }
+        } else {
+            tokio::spawn(async move {
+                let mut coord = remote_coordinator().lock().await;
+                if let Some(count) = coord.manual_active.get_mut(&key) {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        coord.manual_active.remove(&key);
+                    }
+                }
+            });
+        }
+    }
+}
+
+async fn try_begin_auto_fetch(root: &Path) -> Option<(AutoFetchGuard, watch::Receiver<bool>)> {
+    let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut coord = remote_coordinator().lock().await;
+    if coord.manual_active.contains_key(&key) || coord.auto_cancel.contains_key(&key) {
+        return None;
+    }
+    let (tx, rx) = watch::channel(false);
+    coord.auto_cancel.insert(key.clone(), tx.clone());
+    Some((AutoFetchGuard { key, tx }, rx))
+}
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -172,9 +280,15 @@ impl Repo {
         Self { root: dir, git_dir }
     }
     async fn run(&self, args: &[&str], input: &[u8]) -> Result<String> {
-        self.run_git(args, input, false).await
+        self.run_git(args, input, false, GIT_TIMEOUT).await
     }
-    async fn run_git(&self, args: &[&str], input: &[u8], background: bool) -> Result<String> {
+    async fn run_git(
+        &self,
+        args: &[&str],
+        input: &[u8],
+        background: bool,
+        limit_duration: Duration,
+    ) -> Result<String> {
         let diff = args.contains(&"--patch");
         let max = if diff { 512 * 1024 } else { LIMIT };
         let mut cmd = Command::new("git");
@@ -268,9 +382,81 @@ impl Repo {
             }
             String::from_utf8(out).map_err(|_| "Git output contains unrecognized encoding.".into())
         };
-        timeout(Duration::from_secs(120), work)
+        timeout(limit_duration, work)
             .await
             .map_err(|_| "[CREEL_ERR:GIT_TIMEOUT] Git operation timed out. Check repository status and authentication.")?
+    }
+    async fn upstream_remote(&self, branch: &str) -> Result<Option<String>> {
+        if branch.is_empty() {
+            return Ok(None);
+        }
+        let local = format!("refs/heads/{branch}");
+        let raw = self
+            .git(&["for-each-ref", "--format=%(upstream:remotename)", &local])
+            .await?;
+        let remote = raw.trim();
+        if remote.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(remote.to_string()))
+        }
+    }
+    async fn auto_fetch(&self, mode: &str) -> Result<Value> {
+        let Some((_guard, mut cancel_rx)) = try_begin_auto_fetch(&self.root).await else {
+            return Ok(json!({"fetched": false, "skipped": true}));
+        };
+        let fetch_all = mode == "all";
+        let remote = if fetch_all {
+            None
+        } else {
+            let branch = self
+                .git(&["rev-parse", "--abbrev-ref", "HEAD"])
+                .await
+                .unwrap_or_default();
+            let branch = branch.trim();
+            if branch == "HEAD" || branch.is_empty() {
+                return Ok(json!({"fetched": false, "skipped": true}));
+            }
+            match self.upstream_remote(branch).await? {
+                Some(name) => Some(name),
+                None => return Ok(json!({"fetched": false, "skipped": true})),
+            }
+        };
+        let args: Vec<&str> = if let Some(ref r) = remote {
+            vec![
+                "fetch",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                "--no-prune",
+                "--quiet",
+                "--",
+                r.as_str(),
+            ]
+        } else {
+            vec![
+                "fetch",
+                "--all",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                "--no-prune",
+                "--quiet",
+            ]
+        };
+        let cancelled = async {
+            while !*cancel_rx.borrow() {
+                if cancel_rx.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = cancelled => Ok(json!({"fetched": false, "skipped": true})),
+            res = self.run_git(&args, &[], true, AUTO_FETCH_TIMEOUT) => {
+                res?;
+                Ok(json!({"fetched": true, "skipped": false}))
+            }
+        }
     }
     async fn git(&self, args: &[&str]) -> Result<String> {
         self.run(args, &[]).await
@@ -866,12 +1052,7 @@ pub async fn git(
         .clone();
     let repo = Repo::open(dir).await?;
     if request.op == "autoFetch" {
-        repo.run_git(
-            &["fetch", "--all", "--no-write-fetch-head", "--no-recurse-submodules", "--no-prune", "--quiet"],
-            &[],
-            true,
-        ).await?;
-        return Ok(Value::Null);
+        return repo.auto_fetch(&request.mode).await;
     }
     if matches!(
         request.op.as_str(),
@@ -879,6 +1060,14 @@ pub async fn git(
     ) {
         return repo.execute(&request).await;
     }
+    let _remote_guard = if matches!(
+        request.op.as_str(),
+        "fetch" | "pull" | "push" | "sync" | "publish"
+    ) {
+        Some(ManualRemoteGuard::acquire(&repo.root).await)
+    } else {
+        None
+    };
     static WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = WRITE.try_lock().map_err(|_| "Another Git operation is already running.")?;
     repo.execute(&request).await

@@ -802,3 +802,94 @@ async fn merge_message_strips_comments_and_commit_finishes_merge() {
         .unwrap();
     assert_eq!(parents.split_whitespace().count(), 3);
 }
+
+#[tokio::test]
+async fn auto_fetch_respects_upstream_mode_and_manual_guard() {
+    let (_tmp, repo) = init().await;
+    fs::write(repo.root.join("a.txt"), "one\n").unwrap();
+    run(&repo, "stage").await;
+    run(&repo, "commit").await;
+
+    // 无上游时 upstream 模式直接跳过
+    let skipped = repo.auto_fetch("upstream").await.unwrap();
+    assert_eq!(skipped["fetched"], false);
+    assert_eq!(skipped["skipped"], true);
+
+    // 建两个本地裸远端，验证 upstream 模式只拉当前上游，all 模式拉全部
+    let r1 = tempfile::tempdir().unwrap();
+    let r2 = tempfile::tempdir().unwrap();
+    let init_bare = |dir: &std::path::Path| {
+        let out = std::process::Command::new("git")
+            .args(["init", "--bare", "-q", "-b", "main"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    init_bare(r1.path());
+    init_bare(r2.path());
+
+    repo.git(&["remote", "add", "origin", r1.path().to_str().unwrap()])
+        .await
+        .unwrap();
+    repo.git(&["remote", "add", "backup", r2.path().to_str().unwrap()])
+        .await
+        .unwrap();
+    repo.git(&["push", "-u", "origin", "main"]).await.unwrap();
+    repo.git(&["push", "backup", "main"]).await.unwrap();
+
+    // 在两个远端分别新增提交
+    let push_new = |bare: &std::path::Path, file: &str| {
+        let work = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new("git")
+            .args(["clone", "-q", bare.to_str().unwrap(), work.path().to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        for args in [
+            vec!["config", "user.name", "Test"],
+            vec!["config", "user.email", "t@example.com"],
+        ] {
+            assert!(std::process::Command::new("git").args(args).current_dir(work.path()).status().unwrap().success());
+        }
+        fs::write(work.path().join(file), "x\n").unwrap();
+        for args in [
+            vec!["add", "."],
+            vec!["commit", "-qm", file],
+            vec!["push", "-q", "origin", "main"],
+        ] {
+            assert!(std::process::Command::new("git").args(args).current_dir(work.path()).status().unwrap().success());
+        }
+    };
+    push_new(r1.path(), "from_origin.txt");
+    push_new(r2.path(), "from_backup.txt");
+
+    let before_origin = repo.git(&["rev-parse", "refs/remotes/origin/main"]).await.unwrap();
+    let before_backup = repo.git(&["rev-parse", "refs/remotes/backup/main"]).await.unwrap();
+
+    // 手动远端锁持有时，后台 auto_fetch 直接跳过
+    let guard = ManualRemoteGuard::acquire(&repo.root).await;
+    let busy = repo.auto_fetch("upstream").await.unwrap();
+    assert_eq!(busy["skipped"], true);
+    drop(guard);
+
+    // upstream 模式仅更新 origin
+    let res = repo.auto_fetch("upstream").await.unwrap();
+    assert_eq!(res["fetched"], true);
+    assert_ne!(
+        repo.git(&["rev-parse", "refs/remotes/origin/main"]).await.unwrap(),
+        before_origin
+    );
+    assert_eq!(
+        repo.git(&["rev-parse", "refs/remotes/backup/main"]).await.unwrap(),
+        before_backup
+    );
+
+    // all 模式更新 backup
+    let res_all = repo.auto_fetch("all").await.unwrap();
+    assert_eq!(res_all["fetched"], true);
+    assert_ne!(
+        repo.git(&["rev-parse", "refs/remotes/backup/main"]).await.unwrap(),
+        before_backup
+    );
+}

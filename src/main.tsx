@@ -4506,6 +4506,7 @@ function App({
           gitDrafts={gitDrafts.current}
           gitStatus={gitStatus}
           gitSync={gitSync}
+          gitAutoFetch={settings.gitAutoFetch ?? "upstream"}
           onGitStatus={(pid, next) =>
             setGitStatus((prev) => ({ ...prev, [pid]: next }))
           }

@@ -225,6 +225,13 @@ export const en = {
         "Switch display language immediately without restarting or clearing drafts.",
       languageAuto: (resolvedNativeName: string) =>
         `Auto (System — ${resolvedNativeName})`,
+      gitTitle: "Git",
+      autoFetchLabel: "Auto-fetch remote changes",
+      autoFetchDesc:
+        "Updates remote refs and ahead/behind counts without pulling or merging.",
+      autoFetchUpstream: "Current upstream only (recommended)",
+      autoFetchAll: "All remotes",
+      autoFetchOff: "Off",
     },
     about: {
       updateIdle: "Check for newer signed releases.",
@@ -1206,6 +1213,10 @@ export const en = {
     undoBodyTail: `. Changes remain staged.`,
     undoPushedWarn: "This commit may already be pushed; undoing will diverge from remote.",
     syncChanges: (diff: string) => `Sync changes${diff ? ` (${diff})` : ""}`,
+    autoFetchOff: "Auto-fetch is off",
+    autoFetchChecked: (when: string) => `Last checked: ${when}`,
+    autoFetchFailed: (reason: string) => `Auto-fetch failed: ${reason}`,
+    justNow: "just now",
     publishAndTrack: "Publish branch and track upstream",
     switchLocalFirst: "Switch to a local branch first",
     unpublished: "Unpublished",
