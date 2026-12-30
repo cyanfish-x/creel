@@ -9,13 +9,13 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
     time::Duration,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
-    sync::{watch, Mutex},
+    sync::watch,
     time::timeout,
 };
 
@@ -36,6 +36,12 @@ fn remote_coordinator() -> &'static Mutex<RemoteCoordinator> {
     COORD.get_or_init(|| Mutex::new(RemoteCoordinator::default()))
 }
 
+fn lock_coordinator() -> std::sync::MutexGuard<'static, RemoteCoordinator> {
+    remote_coordinator()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 struct AutoFetchGuard {
     key: PathBuf,
     tx: watch::Sender<bool>,
@@ -43,27 +49,13 @@ struct AutoFetchGuard {
 
 impl Drop for AutoFetchGuard {
     fn drop(&mut self) {
-        let key = self.key.clone();
-        let tx = self.tx.clone();
-        if let Ok(mut coord) = remote_coordinator().try_lock() {
-            if coord
-                .auto_cancel
-                .get(&key)
-                .is_some_and(|cur| cur.same_channel(&tx))
-            {
-                coord.auto_cancel.remove(&key);
-            }
-        } else {
-            tokio::spawn(async move {
-                let mut coord = remote_coordinator().lock().await;
-                if coord
-                    .auto_cancel
-                    .get(&key)
-                    .is_some_and(|cur| cur.same_channel(&tx))
-                {
-                    coord.auto_cancel.remove(&key);
-                }
-            });
+        let mut coord = lock_coordinator();
+        if coord
+            .auto_cancel
+            .get(&self.key)
+            .is_some_and(|cur| cur.same_channel(&self.tx))
+        {
+            coord.auto_cancel.remove(&self.key);
         }
     }
 }
@@ -76,7 +68,7 @@ impl ManualRemoteGuard {
     async fn acquire(root: &Path) -> Self {
         let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let tx = {
-            let mut coord = remote_coordinator().lock().await;
+            let mut coord = lock_coordinator();
             *coord.manual_active.entry(key.clone()).or_insert(0) += 1;
             coord.auto_cancel.remove(&key)
         };
@@ -91,31 +83,19 @@ impl ManualRemoteGuard {
 
 impl Drop for ManualRemoteGuard {
     fn drop(&mut self) {
-        let key = self.key.clone();
-        if let Ok(mut coord) = remote_coordinator().try_lock() {
-            if let Some(count) = coord.manual_active.get_mut(&key) {
-                *count = count.saturating_sub(1);
-                if *count == 0 {
-                    coord.manual_active.remove(&key);
-                }
+        let mut coord = lock_coordinator();
+        if let Some(count) = coord.manual_active.get_mut(&self.key) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                coord.manual_active.remove(&self.key);
             }
-        } else {
-            tokio::spawn(async move {
-                let mut coord = remote_coordinator().lock().await;
-                if let Some(count) = coord.manual_active.get_mut(&key) {
-                    *count = count.saturating_sub(1);
-                    if *count == 0 {
-                        coord.manual_active.remove(&key);
-                    }
-                }
-            });
         }
     }
 }
 
-async fn try_begin_auto_fetch(root: &Path) -> Option<(AutoFetchGuard, watch::Receiver<bool>)> {
+fn try_begin_auto_fetch(root: &Path) -> Option<(AutoFetchGuard, watch::Receiver<bool>)> {
     let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let mut coord = remote_coordinator().lock().await;
+    let mut coord = lock_coordinator();
     if coord.manual_active.contains_key(&key) || coord.auto_cancel.contains_key(&key) {
         return None;
     }
@@ -402,7 +382,7 @@ impl Repo {
         }
     }
     async fn auto_fetch(&self, mode: &str) -> Result<Value> {
-        let Some((_guard, mut cancel_rx)) = try_begin_auto_fetch(&self.root).await else {
+        let Some((_guard, mut cancel_rx)) = try_begin_auto_fetch(&self.root) else {
             return Ok(json!({"fetched": false, "skipped": true}));
         };
         let fetch_all = mode == "all";
@@ -1060,6 +1040,8 @@ pub async fn git(
     ) {
         return repo.execute(&request).await;
     }
+    static WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = WRITE.try_lock().map_err(|_| "Another Git operation is already running.")?;
     let _remote_guard = if matches!(
         request.op.as_str(),
         "fetch" | "pull" | "push" | "sync" | "publish"
@@ -1068,8 +1050,6 @@ pub async fn git(
     } else {
         None
     };
-    static WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _guard = WRITE.try_lock().map_err(|_| "Another Git operation is already running.")?;
     repo.execute(&request).await
 }
 

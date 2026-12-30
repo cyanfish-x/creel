@@ -144,7 +144,12 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
  const panel=useRef<HTMLDivElement>(null),bodyRef=useRef<HTMLDivElement>(null),topRef=useRef<HTMLDivElement>(null);
  const dragOrigin=useRef(0),lastPaneHeight=useRef(0);
  const wasActiveRef=useRef(active);
+ const mountedRef=useRef(true);
  const prefilledMergeRef=useRef({key:"",text:""});
+ useEffect(()=>{
+   mountedRef.current=true;
+   return ()=>{mountedRef.current=false};
+ },[]);
  function draft(text:string){edit(text);drafts.set(project,text);onDraftChange?.(project,text)}
  useEffect(()=>{
    if(status?.operation!=="merge"){
@@ -185,10 +190,8 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
        reason,
        ()=>git<{fetched?:boolean;skipped?:boolean}>(project,"autoFetch",{mode:autoFetchMode}),
      );
-     if(!disposed){
-       if(outcome!=="throttled")setFetchTick(n=>n+1);
-       if(outcome==="fetched")await refresh();
-     }
+     if(mountedRef.current&&outcome!=="throttled")setFetchTick(n=>n+1);
+     if(!disposed&&outcome==="fetched")await refresh();
    }
    if(active)void check(becameActive?"visible":"mount");
    const focus=()=>{if(!document.hidden&&active&&panel.current?.offsetWidth)void check("focus")};
@@ -270,9 +273,11 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
    const busyKey=BUSY_OP_MAP[op]??"other";
    void perform(busyKey,async()=>{
      await git(project,op,{...params,version});
-     if(status&&(op==="pull"||op==="sync"||op==="publish")){
-       const scope=autoFetchMode==="all"?"*":(upstreamRemoteName(status.upstream)||"*");
-       recordRemoteSync(status.root,scope);
+     if(status&&(op==="pull"||op==="sync")){
+       const remote=upstreamRemoteName(status.upstream);
+       if(remote)recordRemoteSync(status.root,remote);
+     }else if(status&&op==="publish"&&params.remote){
+       recordRemoteSync(status.root,params.remote);
      }
      if(op==="commit"||op==="amend")draft("");
      if(op==="abort"&&prefilledMergeRef.current.text&&(drafts.get(project)??"")===prefilledMergeRef.current.text)draft("");
@@ -283,8 +288,8 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
        try{
          await git(project,after,{version:next.version});
          if(after==="sync"){
-           const scope=autoFetchMode==="all"?"*":(upstreamRemoteName(next.upstream)||"*");
-           recordRemoteSync(next.root,scope);
+           const remote=upstreamRemoteName(next.upstream);
+           if(remote)recordRemoteSync(next.root,remote);
          }
        }catch(e){
          if(extractErrorCode(e).code==="GIT_CONFLICT")return;
@@ -438,7 +443,7 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
     if(autoFetchMode==="off"){
       lines.push(strings.git.autoFetchOff);
     }else if(fetchSnap?.lastError){
-      lines.push(strings.git.autoFetchFailed(fetchSnap.lastError));
+      lines.push(strings.git.autoFetchFailed(formatError(fetchSnap.lastError,strings.errors)||fetchSnap.lastError));
     }else if(fetchSnap?.lastCheckedAt){
       const ageSec=Math.max(0,Math.round((Date.now()-fetchSnap.lastCheckedAt)/1000));
       const when=ageSec<30?strings.git.justNow:formatRelativeTime(String(Math.floor(fetchSnap.lastCheckedAt/1000)),locale);

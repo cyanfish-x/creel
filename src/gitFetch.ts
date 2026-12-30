@@ -51,9 +51,9 @@ export function upstreamRemoteName(upstream: string): string {
 
 function shortErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : String(err ?? "");
-  const cleaned = raw.replace(/^\[CREEL_ERR:[A-Z0-9_]+\]\s*/, "").replace(/\s+/g, " ").trim();
+  const cleaned = raw.replace(/\s+/g, " ").trim();
   if (!cleaned) return "Fetch failed";
-  return cleaned.length > 140 ? `${cleaned.slice(0, 139)}…` : cleaned;
+  return cleaned.length > 180 ? `${cleaned.slice(0, 179)}…` : cleaned;
 }
 
 function effectiveLastSuccess(root: string, entry: Entry): number | undefined {
@@ -155,8 +155,9 @@ export async function fetchIfDue(
         entry.lastCheckedAt = wallNow ?? Date.now();
         entry.lastError = null;
         entry.failures = 0;
+        return "fetched";
       }
-      return "fetched";
+      return "skipped";
     })
     .catch<FetchOutcome>((err) => {
       if (entry.generation === gen) {

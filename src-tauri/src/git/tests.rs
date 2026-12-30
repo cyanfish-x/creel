@@ -892,4 +892,24 @@ async fn auto_fetch_respects_upstream_mode_and_manual_guard() {
         repo.git(&["rev-parse", "refs/remotes/backup/main"]).await.unwrap(),
         before_backup
     );
+
+    // 验证手动远端锁会主动取消在飞的后台 auto_fetch 并清理协调器状态
+    let (auto_guard, mut cancel_rx) = try_begin_auto_fetch(&repo.root).expect("acquire auto");
+    let cancel_task = tokio::spawn(async move {
+        cancel_rx.changed().await.unwrap();
+        let signalled = *cancel_rx.borrow();
+        drop(cancel_rx);
+        drop(auto_guard);
+        signalled
+    });
+    let manual_guard = ManualRemoteGuard::acquire(&repo.root).await;
+    assert!(cancel_task.await.unwrap());
+    let key = std::fs::canonicalize(&repo.root).unwrap();
+    {
+        let coord = lock_coordinator();
+        assert!(!coord.auto_cancel.contains_key(&key));
+        assert_eq!(coord.manual_active.get(&key).copied(), Some(1));
+    }
+    drop(manual_guard);
+    assert!(!lock_coordinator().manual_active.contains_key(&key));
 }

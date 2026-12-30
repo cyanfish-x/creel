@@ -53,9 +53,9 @@ test("auto fetch uses dual cooldowns, per-remote scopes, backoff, and manual ove
   expect(await fetchIfDue("/repo", "other", "focus", run, 101, 101)).toBe("fetched");
   expect(calls).toBe(5);
 
-  // 失败退避 30s -> 120s，记录错误原因，网络恢复可立即重试
+  // 失败退避 30s -> 120s，保留错误码供界面本地化，网络恢复可立即重试
   expect(await fetchIfDue("/repo", "bad", "mount", async () => { throw Error("[CREEL_ERR:GIT_TIMEOUT] timed out"); }, 0, 5000)).toBe("error");
-  expect(getFetchSnapshot("/repo", "bad").lastError).toBe("timed out");
+  expect(getFetchSnapshot("/repo", "bad").lastError).toBe("[CREEL_ERR:GIT_TIMEOUT] timed out");
   expect(await fetchIfDue("/repo", "bad", "focus", run, FAILURE_BACKOFF_MS[0] - 1, 5001)).toBe("throttled");
   expect(await fetchIfDue("/repo", "bad", "focus", async () => { throw Error("offline"); }, FAILURE_BACKOFF_MS[0], 6000)).toBe("error");
   expect(getFetchSnapshot("/repo", "bad").failures).toBe(2);
@@ -71,7 +71,7 @@ test("auto fetch uses dual cooldowns, per-remote scopes, backoff, and manual ove
   await manualFetch("/hang", "*", async () => { calls++; }, 2000, 2000);
   expect(calls).toBe(7);
   releaseBg();
-  await bg;
+  expect(await bg).toBe("skipped");
   expect(getFetchSnapshot("/hang", "origin").lastCheckedAt).toBe(2000);
   expect(await fetchIfDue("/hang", "origin", "focus", run, 2000 + FOCUS_COOLDOWN_MS - 1, 2001)).toBe("throttled");
 
