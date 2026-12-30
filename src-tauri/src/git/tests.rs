@@ -852,3 +852,25 @@ fn git_command_applies_proxy_env_and_keeps_background_flags() {
         assert!(!direct_envs.contains_key(key));
     }
 }
+
+#[test]
+fn sanitize_git_error_redacts_proxy_credentials_before_truncation() {
+    let proxy = "http://user:supersecret@127.0.0.1:7890";
+    let raw = format!("fatal: unable to access proxy {proxy}: 407 Proxy Authentication Required");
+    let cleaned = sanitize_git_error(&raw, Some(proxy));
+    assert!(!cleaned.contains("supersecret"));
+    assert!(!cleaned.contains("user:"));
+    assert!(cleaned.contains("http://127.0.0.1:7890"));
+
+    // 即便凭据 URL 接近 1500 字符截断边界，也必须在截断前完成脱敏
+    let pad = "x".repeat(1480);
+    let near_limit = format!("{pad} {proxy}");
+    let cleaned_limit = sanitize_git_error(&near_limit, Some(proxy));
+    assert!(!cleaned_limit.contains("supersecret"));
+    assert!(!cleaned_limit.contains("user:"));
+
+    // 无凭据代理或未配置代理时保持原样
+    let plain = "fatal: repository not found";
+    assert_eq!(sanitize_git_error(plain, Some("http://127.0.0.1:7890")), plain);
+    assert_eq!(sanitize_git_error(plain, None), plain);
+}

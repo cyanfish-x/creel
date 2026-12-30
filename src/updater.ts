@@ -27,6 +27,13 @@ export function initialUpdateState(currentVersion = ""): UpdateState {
   return { status: "idle", currentVersion };
 }
 
+const UPDATER_SOCKS5_ERROR =
+  "App updater does not support SOCKS5 proxies; please configure an HTTP proxy URL (e.g. http://127.0.0.1:7890).";
+
+export function isUpdaterSocks5Error(message: string): boolean {
+  return message.includes(UPDATER_SOCKS5_ERROR);
+}
+
 export function isUpdaterConfigError(message: string): boolean {
   const lower = message.toLowerCase();
   return (
@@ -61,7 +68,13 @@ export function formatUpdateDescription(
       return aboutStrings.updateInstalling;
     case "error":
       return state.error
-        ? aboutStrings.updateError(isUpdaterConfigError(state.error) ? aboutStrings.updateNotConfigured : state.error)
+        ? aboutStrings.updateError(
+            isUpdaterConfigError(state.error)
+              ? aboutStrings.updateNotConfigured
+              : isUpdaterSocks5Error(state.error)
+                ? aboutStrings.updateSocks5Unsupported
+                : state.error,
+          )
         : aboutStrings.updateIdle;
     case "checking":
       return aboutStrings.updateChecking;
@@ -85,11 +98,34 @@ export function normalizeUpdaterProxy(proxy?: string | null): string | undefined
   if (!trimmed) return undefined;
   const lower = trimmed.toLowerCase();
   if (lower.startsWith("socks5://") || lower.startsWith("socks5h://")) {
-    throw new Error(
-      "App updater does not support SOCKS5 proxies; please configure an HTTP proxy URL (e.g. http://127.0.0.1:7890).",
-    );
+    throw new Error(UPDATER_SOCKS5_ERROR);
   }
   return trimmed;
+}
+
+export async function readUpdaterProxy(
+  loadProxy: () => Promise<ProxyConfigState> = getProxyConfig,
+  isDesktop = isTauri(),
+): Promise<string | undefined> {
+  if (!isDesktop) return undefined;
+  let rawProxy: string | undefined;
+  try {
+    const cfg = await loadProxy();
+    rawProxy = cfg.effectiveProxy ?? undefined;
+  } catch {
+    rawProxy = undefined;
+  }
+  return normalizeUpdaterProxy(rawProxy);
+}
+
+export async function runUpdateCheck(
+  proxy?: string,
+  runCheck: (options?: CheckOptions) => Promise<Update | null> = check,
+  isDesktop = isTauri(),
+): Promise<Update | null> {
+  if (!isDesktop) return null;
+  const normalized = normalizeUpdaterProxy(proxy);
+  return runCheck(normalized ? { timeout: 30_000, proxy: normalized } : { timeout: 30_000 });
 }
 
 export async function checkForUpdate(
@@ -98,15 +134,8 @@ export async function checkForUpdate(
   isDesktop = isTauri(),
 ): Promise<Update | null> {
   if (!isDesktop) return null;
-  let rawProxy: string | undefined;
-  try {
-    const cfg = await loadProxy();
-    rawProxy = cfg.effectiveProxy ?? undefined;
-  } catch {
-    rawProxy = undefined;
-  }
-  const proxy = normalizeUpdaterProxy(rawProxy);
-  return runCheck(proxy ? { timeout: 30_000, proxy } : { timeout: 30_000 });
+  const proxy = await readUpdaterProxy(loadProxy, isDesktop);
+  return runUpdateCheck(proxy, runCheck, isDesktop);
 }
 
 export async function installUpdateAndRelaunch(

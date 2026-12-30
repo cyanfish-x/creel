@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { CheckOptions, Update } from "@tauri-apps/plugin-updater";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { zhCN } from "../src/locales/zh-CN";
@@ -11,6 +12,7 @@ import {
   formatUpdateDescription,
   initialUpdateState,
   isUpdaterConfigError,
+  isUpdaterSocks5Error,
   normalizeUpdaterProxy,
   readCurrentVersion,
 } from "../src/updater";
@@ -83,17 +85,31 @@ describe("updater helpers", () => {
   });
 
   test("checkForUpdate passes configured HTTP proxy and omits empty proxy", async () => {
-    const calls: Array<unknown> = [];
-    const runCheck = async (options?: unknown) => {
+    const calls: Array<CheckOptions | undefined> = [];
+    const fakeUpdate = { version: "1.2.3" } as unknown as Update;
+    let proxyCalls = 0;
+    const runCheck = async (options?: CheckOptions) => {
       calls.push(options);
-      return null;
+      return calls.length === 1 ? fakeUpdate : null;
     };
 
-    await checkForUpdate(
+    const skipped = await checkForUpdate(
+      async () => {
+        proxyCalls++;
+        return { mode: "manual", url: "http://127.0.0.1:7890", effectiveProxy: "http://127.0.0.1:7890" };
+      },
+      runCheck,
+      false,
+    );
+    expect(skipped).toBeNull();
+    expect(proxyCalls).toBe(0);
+
+    const first = await checkForUpdate(
       async () => ({ mode: "manual", url: "http://127.0.0.1:7890", effectiveProxy: "http://127.0.0.1:7890" }),
       runCheck,
       true,
     );
+    expect(first).toBe(fakeUpdate);
     await checkForUpdate(
       async () => ({ mode: "inherit", effectiveProxy: null }),
       runCheck,
@@ -112,13 +128,24 @@ describe("updater helpers", () => {
       { timeout: 30_000 },
     ]);
 
-    await expect(
-      checkForUpdate(
+    let socksError = "";
+    try {
+      await checkForUpdate(
         async () => ({ mode: "manual", url: "socks5://127.0.0.1:1080", effectiveProxy: "socks5://127.0.0.1:1080" }),
         runCheck,
         true,
+      );
+    } catch (err) {
+      socksError = err instanceof Error ? err.message : String(err);
+    }
+    expect(isUpdaterSocks5Error(socksError)).toBe(true);
+    expect(
+      formatUpdateDescription(
+        { status: "error", currentVersion: "0.1.0", error: socksError },
+        true,
+        zhCN.settings.about,
       ),
-    ).rejects.toThrow("SOCKS5");
+    ).toBe(zhCN.settings.about.updateError(zhCN.settings.about.updateSocks5Unsupported));
   });
 });
 

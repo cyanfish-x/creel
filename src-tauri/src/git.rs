@@ -91,6 +91,21 @@ fn redact_url(url: &str) -> String {
     url.to_string()
 }
 
+fn sanitize_git_error(raw: &str, proxy_url: Option<&str>) -> String {
+    let trimmed = raw.trim();
+    let cleaned = if let Some(proxy) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+        let redacted = redact_url(proxy);
+        if redacted != proxy && trimmed.contains(proxy) {
+            std::borrow::Cow::Owned(trimmed.replace(proxy, &redacted))
+        } else {
+            std::borrow::Cow::Borrowed(trimmed)
+        }
+    } else {
+        std::borrow::Cow::Borrowed(trimmed)
+    };
+    cleaned.chars().take(1500).collect()
+}
+
 fn digest(bytes: &[u8]) -> String {
     format!("{:02x?}", Sha256::digest(bytes).as_slice())
 }
@@ -272,7 +287,7 @@ impl Repo {
                 } else {
                     msg
                 };
-                return Err(reason.trim().chars().take(1500).collect());
+                return Err(sanitize_git_error(&reason, proxy.as_deref()));
             }
             if diff {
                 return Ok(String::from_utf8_lossy(&out).into_owned());

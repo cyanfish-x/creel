@@ -101,6 +101,8 @@ export const zhCN: Strings = {
       updateInstalling: "正在安装并重启…",
       updateError: (detail: string) => `更新失败：${detail}`,
       updateNotConfigured: "当前构建尚未配置自动更新签名公钥。",
+      updateSocks5Unsupported:
+        "应用更新不支持 SOCKS5 代理，请改用 http:// 混合端口。",
       linksTitle: "相关链接",
       openLinkError: "无法打开链接，请复制到浏览器中访问。",
       releaseNotesLabel: "发布说明",

@@ -57,3 +57,42 @@ test("退出后返回的更新句柄被释放", async () => {
   expect(close).toHaveBeenCalledTimes(1);
   expect(updater.snapshot().status).toBe("idle");
 });
+
+test("代理变更后安装会用新代理重新检查，同版本继续安装、新版本暂停待确认", async () => {
+  let proxy: string | undefined = "http://127.0.0.1:7890";
+  const closeOld = mock(async () => {});
+  const closeNew = mock(async () => {});
+  const closeNext = mock(async () => {});
+  const oldUpdate = { version: "1.2.3", body: "旧", close: closeOld } as unknown as Update;
+  const newUpdate = { version: "1.2.3", body: "新代理", close: closeNew } as unknown as Update;
+  const nextUpdate = { version: "1.2.4", body: "新版", close: closeNext } as unknown as Update;
+  const seenProxies: Array<string | undefined> = [];
+  let nextResult: Update = oldUpdate;
+  const probe = mock(async (p?: string) => {
+    seenProxies.push(p);
+    return nextResult;
+  });
+  const apply = mock(async () => {});
+  const updater = createUpdater(probe, apply, async () => proxy);
+
+  await updater.check(true);
+  expect(updater.snapshot().status).toBe("available");
+  proxy = "http://127.0.0.1:7891";
+  nextResult = newUpdate;
+  await updater.install();
+  expect(seenProxies).toEqual(["http://127.0.0.1:7890", "http://127.0.0.1:7891"]);
+  expect(closeOld).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(apply.mock.calls[0][0]).toBe(newUpdate);
+  expect(closeNew).toHaveBeenCalledTimes(1);
+
+  // 若重查发现版本已变化，回到 available 让用户确认而不擅自安装
+  nextResult = newUpdate;
+  await updater.check(true);
+  proxy = undefined;
+  nextResult = nextUpdate;
+  await updater.install();
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(updater.snapshot()).toMatchObject({ status: "available", version: "1.2.4", notes: "新版" });
+  expect(closeNext).not.toHaveBeenCalled();
+});

@@ -239,6 +239,8 @@ export const en = {
       updateInstalling: "Installing & restarting…",
       updateError: (detail: string) => `Update failed: ${detail}`,
       updateNotConfigured: "Auto-update signing key is not configured in this build.",
+      updateSocks5Unsupported:
+        "App updater does not support SOCKS5 proxies. Please configure an http:// mixed port.",
       linksTitle: "Links",
       openLinkError: "Could not open the link. Copy it into your browser.",
       releaseNotesLabel: "Release notes",
