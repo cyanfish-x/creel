@@ -1,7 +1,7 @@
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import index from "../index.html";
+import { join, resolve, sep } from "node:path";
+import { buildFrontend } from "./build";
 
 const command = Bun.argv.slice(2);
 if (process.platform !== "win32" || !command.length) {
@@ -14,36 +14,19 @@ const build = Bun.spawnSync(["cargo", "build", "--target-dir", target, "--locked
 });
 if (!build.success) process.exit(1);
 
-const server = Bun.serve({
-  hostname: "127.0.0.1", port: 0, development: false,
-  routes: {
-    "/": index,
-    "/favicon.ico": () => new Response(Bun.file("src-tauri/icons/icon.ico")),
-  },
-});
 const root = mkdtempSync(join(tmpdir(), "creel-verify-"));
+const dist = resolve(root, "dist");
 const profile = join(root, "webview");
 const work = join(root, "workspace");
 let app: Bun.Subprocess | undefined;
 let runner: Bun.Subprocess | undefined;
+let server: ReturnType<typeof Bun.serve> | undefined;
 
 const probe = Bun.listen({
   hostname: "127.0.0.1", port: 0, socket: { data() {} },
 });
 const port = probe.port;
 probe.stop();
-
-async function endpoint() {
-  const url = "http://127.0.0.1:" + port;
-  for (let i = 0; i < 200; i++) {
-    if (app?.exitCode != null) throw new Error("验证实例提前退出");
-    const pages = await fetch(url + "/json/list", { signal: AbortSignal.timeout(500) })
-      .then(r => r.json()).catch(() => []);
-    if (pages.some((p: { url: string }) => p.url === server.url.href)) return url;
-    await Bun.sleep(100);
-  }
-  throw new Error("等待独立 WebView2 调试页面超时");
-}
 
 function stop() {
   runner?.kill();
@@ -52,6 +35,37 @@ function stop() {
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 try {
+  buildFrontend(dist);
+  server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      const pathname = new URL(req.url).pathname;
+      if (pathname === "/favicon.ico") {
+        return new Response(Bun.file("src-tauri/icons/icon.ico"));
+      }
+      const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+      const targetFile = resolve(dist, rel);
+      if (targetFile.startsWith(dist + sep) && existsSync(targetFile)) {
+        return new Response(Bun.file(targetFile));
+      }
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+  const serverUrl = server.url.href;
+
+  async function endpoint() {
+    const url = "http://127.0.0.1:" + port;
+    for (let i = 0; i < 200; i++) {
+      if (app?.exitCode != null) throw new Error("验证实例提前退出");
+      const pages = await fetch(url + "/json/list", { signal: AbortSignal.timeout(500) })
+        .then(r => r.json()).catch(() => []);
+      if (pages.some((p: { url: string }) => p.url === serverUrl)) return url;
+      await Bun.sleep(100);
+    }
+    throw new Error("等待独立 WebView2 调试页面超时");
+  }
+
   mkdirSync(work);
 
   const mockCodex = command.some(arg => resolve(arg) === resolve("scripts/desktop-smoke.mjs"));
@@ -79,7 +93,7 @@ try {
 } finally {
   stop();
   await app?.exited;
-  await server.stop(true);
+  await server?.stop(true);
   // WebView2 子进程会在主窗口退出后短暂持有配置文件。
   for (let attempt = 0; ; attempt++) {
     try {
