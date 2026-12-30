@@ -1,3 +1,4 @@
+import {Channel,invoke,isTauri} from "@tauri-apps/api/core";
 import {FileContextMenu,type FileTarget} from "./FileContextMenu";
 import {useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode} from "react";
 import {extractErrorCode,formatError} from "./errors";
@@ -123,6 +124,10 @@ function BranchList({data,branch,choose,remove}:{data:Branches;branch:string;cho
  </>
 }
 
+const FALLBACK_MS=6000;
+const RECONCILE_MS=30000;
+let watchQueue=Promise.resolve();
+
 export function GitPanel({project,activity,active=true,autoFetchMode="upstream",syncKey=0,onStatus,onDraftChange,drafts,close}:Props){
  const {locale,strings}=useI18n();
  const [status,setStatus]=useState<Status>();
@@ -164,6 +169,38 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
    prefilledMergeRef.current={key,text:current?"":mergeMsg};
    if(!current)draft(mergeMsg);
  },[status?.operation,status?.root,status?.oid,status?.mergeMessage]);
+ const [watching,setWatching]=useState(false);
+ const root=status?.root;
+ useEffect(()=>{
+   if(!active||!root||prompt||!isTauri())return;
+   let disposed=false;
+   let retry:ReturnType<typeof setTimeout>|undefined;
+   function changed(){
+     if(disposed)return;
+     clearTimeout(retry);
+     if(reading.current||running.current){
+       retry=setTimeout(changed,250);
+       return;
+     }
+     void refresh();
+   }
+   const changes=new Channel<void>();
+   changes.onmessage=changed;
+   function subscribe(target:number|null){
+     watchQueue=watchQueue.then(async()=>{
+       if(target===null)return invoke<void>("git_unwatch");
+       await invoke("git_watch",{project:target,changes});
+       if(!disposed){setWatching(true);changed()}
+     }).catch(error=>console.warn("Git watch",error));
+   }
+   subscribe(project);
+   return ()=>{
+     disposed=true;
+     clearTimeout(retry);
+     setWatching(false);
+     subscribe(null);
+   };
+ },[active,root,project,prompt]);
  async function refresh(manual=false){
    if(!manual&&(reading.current||running.current||prompt))return;
    const id=++seq.current;reading.current=true;
@@ -201,9 +238,16 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
    };
    window.addEventListener("focus",focus);
    window.addEventListener("online",online);
-   const timer=setInterval(()=>{if(document.hasFocus()&&active&&panel.current?.offsetWidth)void check("interval")},6000);
+   const timer=setInterval(()=>{if(document.hasFocus()&&active&&panel.current?.offsetWidth)void check("interval")},RECONCILE_MS);
    return ()=>{disposed=true;window.removeEventListener("focus",focus);window.removeEventListener("online",online);clearInterval(timer)}
  },[activity,prompt,syncKey,active,autoFetchMode,project]);
+ useEffect(()=>{
+   if(!active||watching||prompt)return;
+   const timer=setInterval(()=>{
+     if(document.hasFocus()&&panel.current?.offsetWidth)void refresh();
+   },FALLBACK_MS);
+   return ()=>clearInterval(timer);
+ },[active,watching,prompt,project]);
  useEffect(()=>{
    if(!notice)return;
    const id=setTimeout(()=>notify(""),3000);

@@ -1538,6 +1538,8 @@ fn main() {
             cli_commands::delete_custom_agent,
             fs::fs,
             git::git,
+            git::watcher::git_watch,
+            git::watcher::git_unwatch,
             window_uses_css_border,
             theme,
             models,

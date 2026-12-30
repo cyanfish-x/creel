@@ -1,5 +1,6 @@
 mod conflicts;
 mod stash;
+pub mod watcher;
 
 use super::Shared;
 use serde::{Deserialize, Serialize};
