@@ -24,6 +24,37 @@ fn browser_cleanup_preserves_final_text_in_history_and_snapshot() {
 }
 
 #[test]
+fn only_browser_cleanup_after_a_finished_step_moves_before_the_answer() {
+    let cleanup = |id: &str| json!({
+        "type":"tool","callId":id,"state":{"input":{"source":"browser_turn_end"}}
+    });
+    let blocks = |finish: &str, parts: Value| {
+        let message = json!({"info":{"role":"assistant","finish":finish},"parts":parts});
+        transcript::final_blocks(&[message]).unwrap()["transcriptBlocks"].take()
+    };
+    let tool = json!({"type":"tool","callId":"real"});
+    let text = json!({"type":"text","text":"answer"});
+    let end = json!({"type":"step-finish"});
+    let parts = json!([tool, text, end, cleanup("one"), cleanup("two")]);
+    let result = blocks("stop", parts.clone());
+    assert_eq!(result[0]["id"], "real");
+    assert_eq!(result[1]["id"], "one");
+    assert_eq!(result[2]["id"], "two");
+    assert_eq!(result[3], "answer");
+
+    let unfinished = blocks("tool-calls", parts);
+    assert_eq!(unfinished[1], "answer");
+    assert_eq!(unfinished[3]["id"], "two");
+    let no_boundary = blocks("stop", json!([text, cleanup("one")]));
+    assert_eq!(no_boundary[0], "answer");
+    assert_eq!(no_boundary[1]["id"], "one");
+    let no_answer = blocks("stop", json!([tool, end, cleanup("one")]));
+    assert_eq!(no_answer.as_array().unwrap().len(), 2);
+    assert_eq!(no_answer[0]["id"], "real");
+    assert_eq!(no_answer[1]["id"], "one");
+}
+
+#[test]
 fn only_full_access_is_marked_dangerous() {
     let modes = permission_modes();
     assert_eq!(modes.len(), 3);
