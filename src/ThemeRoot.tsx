@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
-import { readThemes, themeColors, themeKey, type Mode, type Palette } from "./theme";
+import { readThemes, rgb, themeColors, themeKey, type Mode, type Palette } from "./theme";
 import { fontKey, readFonts, type Fonts } from "./fonts";
 
 type Theme = {
@@ -48,10 +48,6 @@ export function ThemeRoot({ appRef, sideResizing, sideWidth, children, onClick }
   }, [fonts]);
   const requested = useRef(mode);
   const capturing = useRef(false);
-  useEffect(() => {
-    if (isTauri()) void invoke("theme", { dark: mode === "dark" }).catch(console.error);
-  }, [mode]);
-
   const theme = useMemo<Theme>(() => {
     function onMode(next: Mode) {
       if (next === requested.current) return;
@@ -90,6 +86,12 @@ export function ThemeRoot({ appRef, sideResizing, sideWidth, children, onClick }
       },
     };
   }, [mode, themes, fonts]);
+
+  const panel = theme.colors["--panel"];
+  useLayoutEffect(() => {
+    document.documentElement.style.backgroundColor = panel;
+    if (isTauri()) void invoke("theme", { dark: mode === "dark", background: rgb(panel) }).catch(console.error);
+  }, [mode, panel]);
 
   return (
     <ThemeContext.Provider value={theme}>

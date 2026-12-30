@@ -759,13 +759,20 @@ fn window_uses_css_border() -> bool {
 }
 
 #[tauri::command]
-fn theme(window: tauri::Window, dark: bool) -> Result<(), String> {
+fn theme(window: tauri::WebviewWindow, dark: bool, background: [u8; 3]) -> Result<(), String> {
+    let [r, g, b] = background;
+    if let Some(layout) = window.try_state::<window_layout::Layout>() {
+        layout.set_background(background);
+    }
+    let color = tauri::window::Color(r, g, b, 255);
+    let background_result = window.set_background_color(Some(color));
     window
         .set_theme(Some(if dark {
             tauri::Theme::Dark
         } else {
             tauri::Theme::Light
         }))
+        .and(background_result)
         .map_err(|e| e.to_string())
 }
 

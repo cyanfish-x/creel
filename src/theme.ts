@@ -37,7 +37,7 @@ export function readThemes(raw: string | null): Themes {
   return themes;
 }
 
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+export const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 function mix(a: string, b: string, amount: number) {
   const target = rgb(b);
   return "#" + rgb(a).map((v, i) =>

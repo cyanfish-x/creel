@@ -116,7 +116,14 @@ try {
   await settings.getByText("外观", {exact:true}).first().click();
   const alternative = page.locator('.themeModes button[aria-pressed="false"]');
   const next = await alternative.innerText();
+  const panelMatchesRoot = () => page.waitForFunction(() =>
+    getComputedStyle(document.documentElement).backgroundColor ===
+    getComputedStyle(document.querySelector(".app")).backgroundColor);
+  await panelMatchesRoot();
   await alternative.click();
+  await page.waitForFunction(label =>
+    document.querySelector('.themeModes button[aria-pressed="true"]')?.innerText === label, next);
+  await panelMatchesRoot();
   await page.locator(".settings-close").click();
   assert.equal(await editor.innerText(), "未发送的草稿");
   const cwd = join(CREEL_VERIFY_DIR, "workspace");
