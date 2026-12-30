@@ -1,12 +1,12 @@
 .appearance {
   font-size: var(--fs-13);
 }
-.appearance .themeModes {
+.appearance :global(.themeModes) {
   display: flex;
   width: fit-content;
   margin-block: var(--settings-section-gap) 16px;
 }
-.appearance .settings-row {
+.appearance :global(.settings-row) {
   padding: 10px 16px;
   gap: 10px;
 }
@@ -60,12 +60,12 @@
   border: 1px solid var(--divider);
   border-radius: 5px;
 }
-.appearance .ui-select-trigger {
+.appearance :global(.ui-select-trigger) {
   height: 32px;
   border-color: transparent;
   border-radius: var(--btn-radius, 8px);
 }
-.appearance .ui-select-menu {
+.appearance :global(.ui-select-menu) {
   min-width: 100%;
   white-space: nowrap;
 }

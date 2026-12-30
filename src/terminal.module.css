@@ -89,20 +89,20 @@
   background: var(--bg);
 }
 
-.termHost .xterm {
+.termHost :global(.xterm) {
   height: 100%;
 }
 
-.termHost .xterm-viewport {
+.termHost :global(.xterm-viewport) {
   background-color: transparent !important;
 }
 
 /* 补齐 hoverScroll.ts 兄弟节点盲区：xterm-viewport 与字符层同级，指针悬停终端区时显式显示滑块 */
-.termHost:hover .xterm-viewport::-webkit-scrollbar-thumb {
+.termHost:hover :global(.xterm-viewport)::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb, #9aa7b259);
 }
-.termHost .xterm-viewport::-webkit-scrollbar-thumb:hover,
-.termHost .xterm-viewport::-webkit-scrollbar-thumb:active {
+.termHost :global(.xterm-viewport)::-webkit-scrollbar-thumb:hover,
+.termHost :global(.xterm-viewport)::-webkit-scrollbar-thumb:active {
   background: var(--scroll-thumb-hover, #68747e99);
 }
 

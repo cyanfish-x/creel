@@ -5,7 +5,7 @@ import { Select } from "./Select";
 import { channels, isHex, presets } from "./theme";
 import { useTheme } from "./ThemeRoot";
 import { families, sizes } from "./fonts";
-import "./appearance.css";
+import styles from "./appearance.module.css";
 
 function ColorField({ label, value, onChange }: {
   label: string;
@@ -16,12 +16,12 @@ function ColorField({ label, value, onChange }: {
   const invalid = draft !== undefined && !isHex(draft);
   return (
     <div className="settings-row">
-      <label className="themeLabel">
+      <label className={styles.themeLabel}>
         {label}
         <input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} />
       </label>
       <input
-        className="themeHex"
+        className={styles.themeHex}
         aria-label={label + " HEX"}
         aria-invalid={invalid}
         value={draft ?? value}
@@ -58,7 +58,7 @@ export function Appearance() {
   const corrected = colors["--bg"] !== palette.background || colors["--ink"] !== palette.foreground
     || colors["--accent"] !== palette.accent;
   return (
-    <div className="settings-section appearance">
+    <div className={`settings-section ${styles.appearance}`}>
       <div className="settings-card">
         <div className="settings-row">
           <span>{t.font}</span>
@@ -83,7 +83,7 @@ export function Appearance() {
       <div className="settings-card">
         <div className="settings-row">
           <span>{t.preset}</span>
-          <button className="themeReset" type="button" disabled={selected === "creel"}
+          <button className={styles.themeReset} type="button" disabled={selected === "creel"}
             onClick={() => onPalette(presets[mode].creel)}>
             <Icon name="undo" />{t.reset}
           </button>
@@ -105,7 +105,7 @@ export function Appearance() {
       </div>
       {!selected && corrected && <small role="status">{t.adjusted}</small>}
       <h3>{t.preview}</h3>
-      <div className="themePreview">
+      <div className={styles.themePreview}>
         <code><b>const</b> accent = <span>"{colors["--accent"]}"</span></code>
         <input aria-label={t.input} placeholder={t.input} />
         <div><span>{t.selection}</span><strong>{t.action}</strong></div>

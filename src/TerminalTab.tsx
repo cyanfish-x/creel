@@ -15,7 +15,7 @@ import {
   writeTerminal,
   type TerminalEvent,
 } from "./terminal";
-import "./terminal.css";
+import styles from "./terminal.module.css";
 
 type Phase = "starting" | "running" | "exited" | "error" | "desktopOnly";
 
@@ -324,17 +324,19 @@ export function TerminalTab({ active, projectId }: Props) {
             ? errorMsg
             : s.terminal.desktopOnly;
 
+  const dotPhase = phase === "desktopOnly" ? "exited" : phase;
+
   return (
-    <div className="termRoot">
-      <div className="termBar">
-        <div className="termMeta">
-          <span className={`termDot ${phase === "desktopOnly" ? "exited" : phase}`} aria-hidden="true" />
-          <span className="termShell">{shell || s.dock.tabs.terminal.label}</span>
-          <span className="termStatus" title={statusText}>
+    <div className={styles.termRoot}>
+      <div className={styles.termBar}>
+        <div className={styles.termMeta}>
+          <span className={`${styles.termDot} ${styles[dotPhase]}`} aria-hidden="true" />
+          <span className={styles.termShell}>{shell || s.dock.tabs.terminal.label}</span>
+          <span className={styles.termStatus} title={statusText}>
             {statusText}
           </span>
         </div>
-        <div className="termActions">
+        <div className={styles.termActions}>
           <button
             type="button"
             className="fvIconBtn"
@@ -358,15 +360,15 @@ export function TerminalTab({ active, projectId }: Props) {
         </div>
       </div>
 
-      <div className="termBody">
-        <div className="termHost" ref={hostRef} />
+      <div className={styles.termBody}>
+        <div className={styles.termHost} ref={hostRef} />
         {phase === "desktopOnly" && (
-          <div className="fvState termOverlay">
+          <div className={`fvState ${styles.termOverlay}`}>
             <span>{s.terminal.desktopOnly}</span>
           </div>
         )}
         {phase === "error" && (
-          <div className="fvState error termOverlay">
+          <div className={`fvState error ${styles.termOverlay}`}>
             <span>{errorMsg}</span>
             <button type="button" onClick={handleRestart}>
               {s.terminal.retry}

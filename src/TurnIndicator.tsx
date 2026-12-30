@@ -10,7 +10,7 @@ import {
 import type { Turn } from "./chat";
 import { displayMessages } from "./codexMessages";
 import { useI18n, type LocaleId } from "./i18n";
-import "./turnIndicator.css";
+import styles from "./turnIndicator.module.css";
 
 export interface TurnBounds {
   index: number;
@@ -291,13 +291,13 @@ export function TurnIndicator({
   return (
     <div
       ref={rootRef}
-      className="turnIndicator"
+      className={styles.turnIndicator}
       onMouseLeave={() => setHoveredIndex(null)}
       onBlur={handleBlur}
       aria-label={strings.turnIndicator.navAria}
       role="navigation"
     >
-      <div className="turnIndicatorRail">
+      <div className={styles.turnIndicatorRail}>
         {previews.map((preview, i) => {
           const isActive = i === activeIndex;
           const isHovered = i === hoveredIndex;
@@ -308,7 +308,7 @@ export function TurnIndicator({
                 dotRefs.current[i] = el;
               }}
               type="button"
-              className={`turnDot${isActive ? " isActive" : ""}${isHovered ? " isHovered" : ""}`}
+              className={`${styles.turnDot}${isActive ? ` ${styles.isActive}` : ""}${isHovered ? ` ${styles.isHovered}` : ""}`}
               aria-current={isActive ? "true" : undefined}
               aria-label={strings.turnIndicator.jumpAria(
                 i + 1,
@@ -323,7 +323,7 @@ export function TurnIndicator({
               }}
             >
               <svg
-                className="turnDotIcon"
+                className={styles.turnDotIcon}
                 viewBox="0 0 12 12"
                 aria-hidden="true"
               >
@@ -334,17 +334,17 @@ export function TurnIndicator({
         })}
       </div>
       {activePreview && hoveredIndex !== null && (
-        <div className="turnPreview" role="tooltip">
-          <div className="turnPreviewTitle">{activePreview.title}</div>
+        <div className={styles.turnPreview} role="tooltip">
+          <div className={styles.turnPreviewTitle}>{activePreview.title}</div>
           {activePreview.summary && (
-            <div className="turnPreviewSummary">{activePreview.summary}</div>
+            <div className={styles.turnPreviewSummary}>{activePreview.summary}</div>
           )}
-          <div className="turnPreviewMeta">
-            <span className="turnPreviewCount">
+          <div className={styles.turnPreviewMeta}>
+            <span className={styles.turnPreviewCount}>
               {hoveredIndex + 1}/{turns.length}
             </span>
             {activePreview.time && (
-              <span className="turnPreviewTime">{activePreview.time}</span>
+              <span className={styles.turnPreviewTime}>{activePreview.time}</span>
             )}
           </div>
         </div>

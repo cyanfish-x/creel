@@ -168,8 +168,8 @@ test("TurnIndicator renders dots only when there are at least 2 turns", () => {
       />
     </I18nProvider>,
   );
-  expect(multiTurnHtml).toContain("turnIndicator");
-  expect((multiTurnHtml.match(/class="turnDot(?:\s|")/g) || []).length).toBe(3);
+  expect(multiTurnHtml).toContain('role="navigation"');
+  expect((multiTurnHtml.match(/<button\b/g) || []).length).toBe(3);
   expect(multiTurnHtml).toContain('aria-current="true"');
   expect(multiTurnHtml).toContain(
     zhCN.turnIndicator.jumpAria(1, 3, "第一轮"),
