@@ -6,10 +6,12 @@ import { DEFAULT_SETTINGS } from "../src/settings";
 import { SettingsDialog } from "../src/SettingsDialog";
 import capabilities from "../src-tauri/capabilities/default.json";
 import {
+  checkForUpdate,
   computeDownloadPercent,
   formatUpdateDescription,
   initialUpdateState,
   isUpdaterConfigError,
+  normalizeUpdaterProxy,
   readCurrentVersion,
 } from "../src/updater";
 
@@ -69,6 +71,54 @@ describe("updater helpers", () => {
 
   test("readCurrentVersion returns empty string outside Tauri", async () => {
     expect(await readCurrentVersion()).toBe("");
+  });
+
+  test("normalizeUpdaterProxy trims HTTP URLs and rejects SOCKS5", () => {
+    expect(normalizeUpdaterProxy("  http://127.0.0.1:7890  ")).toBe("http://127.0.0.1:7890");
+    expect(normalizeUpdaterProxy("https://proxy.example:8443")).toBe("https://proxy.example:8443");
+    expect(normalizeUpdaterProxy("   ")).toBeUndefined();
+    expect(normalizeUpdaterProxy(null)).toBeUndefined();
+    expect(() => normalizeUpdaterProxy("socks5://127.0.0.1:1080")).toThrow("SOCKS5");
+    expect(() => normalizeUpdaterProxy("socks5h://127.0.0.1:1080")).toThrow("SOCKS5");
+  });
+
+  test("checkForUpdate passes configured HTTP proxy and omits empty proxy", async () => {
+    const calls: Array<unknown> = [];
+    const runCheck = async (options?: unknown) => {
+      calls.push(options);
+      return null;
+    };
+
+    await checkForUpdate(
+      async () => ({ mode: "manual", url: "http://127.0.0.1:7890", effectiveProxy: "http://127.0.0.1:7890" }),
+      runCheck,
+      true,
+    );
+    await checkForUpdate(
+      async () => ({ mode: "inherit", effectiveProxy: null }),
+      runCheck,
+      true,
+    );
+    await checkForUpdate(
+      async () => {
+        throw new Error("config unavailable");
+      },
+      runCheck,
+      true,
+    );
+    expect(calls).toEqual([
+      { timeout: 30_000, proxy: "http://127.0.0.1:7890" },
+      { timeout: 30_000 },
+      { timeout: 30_000 },
+    ]);
+
+    await expect(
+      checkForUpdate(
+        async () => ({ mode: "manual", url: "socks5://127.0.0.1:1080", effectiveProxy: "socks5://127.0.0.1:1080" }),
+        runCheck,
+        true,
+      ),
+    ).rejects.toThrow("SOCKS5");
   });
 });
 

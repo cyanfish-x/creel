@@ -653,7 +653,7 @@ export const en = {
       `${name} CLI environment error${detail ? `: ${detail}` : ""}`,
     proxyTitle: "Network Proxy",
     proxyDesc:
-      "Applies only to CLI install, update, sign-in, and chat subprocesses. Does not modify system environment variables.",
+      "Applies to CLI, Git operations, and app update requests. Does not modify system environment variables.",
     proxyModeInherit: "Follow environment",
     proxyModeSystem: "System proxy",
     proxyModeManual: "Manual",
@@ -661,7 +661,7 @@ export const en = {
     proxySystemMissing: "No enabled Windows system proxy detected.",
     proxyUrlPlaceholder: "http://127.0.0.1:7890",
     proxyHint:
-      "Prefer an http:// mixed port (PowerShell installers do not support socks5://).",
+      "Prefer an http:// mixed port (PowerShell installers and app updater do not support socks5://).",
     proxySave: "Save",
     proxySaved: "Proxy settings saved",
   },

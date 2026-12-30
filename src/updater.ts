@@ -1,7 +1,8 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { check, type CheckOptions, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { getProxyConfig, type ProxyConfigState } from "./cliEnv";
 import type { Strings } from "./locales/en";
 
 export type UpdateStatus =
@@ -79,9 +80,33 @@ export async function readCurrentVersion(): Promise<string> {
   }
 }
 
-export async function checkForUpdate(): Promise<Update | null> {
-  if (!isTauri()) return null;
-  return check({ timeout: 30_000 });
+export function normalizeUpdaterProxy(proxy?: string | null): string | undefined {
+  const trimmed = proxy?.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("socks5://") || lower.startsWith("socks5h://")) {
+    throw new Error(
+      "App updater does not support SOCKS5 proxies; please configure an HTTP proxy URL (e.g. http://127.0.0.1:7890).",
+    );
+  }
+  return trimmed;
+}
+
+export async function checkForUpdate(
+  loadProxy: () => Promise<ProxyConfigState> = getProxyConfig,
+  runCheck: (options?: CheckOptions) => Promise<Update | null> = check,
+  isDesktop = isTauri(),
+): Promise<Update | null> {
+  if (!isDesktop) return null;
+  let rawProxy: string | undefined;
+  try {
+    const cfg = await loadProxy();
+    rawProxy = cfg.effectiveProxy ?? undefined;
+  } catch {
+    rawProxy = undefined;
+  }
+  const proxy = normalizeUpdaterProxy(rawProxy);
+  return runCheck(proxy ? { timeout: 30_000, proxy } : { timeout: 30_000 });
 }
 
 export async function installUpdateAndRelaunch(

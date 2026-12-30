@@ -5,7 +5,7 @@ use super::Shared;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{path::{Path, PathBuf}, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
@@ -174,9 +174,12 @@ impl Repo {
     async fn run(&self, args: &[&str], input: &[u8]) -> Result<String> {
         self.run_git(args, input, false).await
     }
-    async fn run_git(&self, args: &[&str], input: &[u8], background: bool) -> Result<String> {
-        let diff = args.contains(&"--patch");
-        let max = if diff { 512 * 1024 } else { LIMIT };
+    fn build_git_command(
+        root: &Path,
+        args: &[&str],
+        background: bool,
+        proxy_url: Option<&str>,
+    ) -> Command {
         let mut cmd = Command::new("git");
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
@@ -190,6 +193,7 @@ impl Repo {
         if args.first() != Some(&"stash") {
             global_args.insert(2, "--literal-pathspecs");
         }
+        crate::config::apply_proxy_env(&mut cmd, proxy_url);
         if background {
             global_args.extend(["-c", "credential.interactive=false", "-c", "core.askPass="]);
             cmd.env("GCM_INTERACTIVE", "never")
@@ -197,7 +201,7 @@ impl Repo {
                 .env("SSH_ASKPASS_REQUIRE", "never")
                 .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
         }
-        cmd.current_dir(&self.root)
+        cmd.current_dir(root)
             .args(global_args)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -206,6 +210,13 @@ impl Repo {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        cmd
+    }
+    async fn run_git(&self, args: &[&str], input: &[u8], background: bool) -> Result<String> {
+        let diff = args.contains(&"--patch");
+        let max = if diff { 512 * 1024 } else { LIMIT };
+        let proxy = crate::config::current_effective_proxy();
+        let mut cmd = Self::build_git_command(&self.root, args, background, proxy.as_deref());
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Failed to start Git. Check installation and PATH. {e}"))?;

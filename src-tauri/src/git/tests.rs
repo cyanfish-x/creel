@@ -802,3 +802,53 @@ async fn merge_message_strips_comments_and_commit_finishes_merge() {
         .unwrap();
     assert_eq!(parents.split_whitespace().count(), 3);
 }
+
+#[test]
+fn git_command_applies_proxy_env_and_keeps_background_flags() {
+    let collect_envs = |cmd: &Command| -> std::collections::HashMap<String, Option<String>> {
+        cmd.as_std()
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().to_ascii_lowercase(),
+                    v.map(|x| x.to_string_lossy().into_owned()),
+                )
+            })
+            .collect()
+    };
+    let root = PathBuf::from(".");
+    let cmd = Repo::build_git_command(
+        &root,
+        &["fetch", "--all"],
+        true,
+        Some("http://127.0.0.1:7890"),
+    );
+    let envs = collect_envs(&cmd);
+    for key in ["http_proxy", "https_proxy", "all_proxy"] {
+        assert_eq!(
+            envs.get(key).and_then(|v| v.as_deref()),
+            Some("http://127.0.0.1:7890"),
+            "missing proxy env {key}"
+        );
+    }
+    if std::env::var_os("NO_PROXY").is_none() && std::env::var_os("no_proxy").is_none() {
+        assert_eq!(
+            envs.get("no_proxy").and_then(|v| v.as_deref()),
+            Some("localhost,127.0.0.1,::1")
+        );
+    }
+    assert_eq!(
+        envs.get("gcm_interactive").and_then(|v| v.as_deref()),
+        Some("never")
+    );
+    assert_eq!(
+        envs.get("git_terminal_prompt").and_then(|v| v.as_deref()),
+        Some("0")
+    );
+
+    let direct = Repo::build_git_command(&root, &["status"], false, None);
+    let direct_envs = collect_envs(&direct);
+    for key in ["http_proxy", "https_proxy", "all_proxy"] {
+        assert!(!direct_envs.contains_key(key));
+    }
+}

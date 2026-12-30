@@ -505,7 +505,7 @@ export const zhCN: Strings = {
       `${name} CLI 环境异常${detail ? `：${detail}` : ""}`,
     proxyTitle: "网络代理",
     proxyDesc:
-      "仅注入到 CLI 安装、更新、登录和对话子进程，不修改系统环境变量。",
+      "注入到 CLI、Git 操作与应用更新请求中，不修改系统环境变量。",
     proxyModeInherit: "跟随环境",
     proxyModeSystem: "使用系统代理",
     proxyModeManual: "手动指定",
@@ -513,7 +513,7 @@ export const zhCN: Strings = {
     proxySystemMissing: "未检测到已开启的 Windows 系统代理。",
     proxyUrlPlaceholder: "http://127.0.0.1:7890",
     proxyHint:
-      "建议填写 http:// 混合端口（PowerShell 安装脚本不支持 socks5://）。",
+      "建议填写 http:// 混合端口（PowerShell 安装脚本与应用更新不支持 socks5://）。",
     proxySave: "保存",
     proxySaved: "代理设置已保存",
   },
