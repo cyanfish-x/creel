@@ -89,6 +89,16 @@ function buildNavItems(s: ReturnType<typeof useI18n>["strings"]): SettingNavItem
         "代理",
         "网络",
         "网络代理",
+        "git",
+        "fetch",
+        "autofetch",
+        "auto-fetch",
+        "remote",
+        "自动获取",
+        "远端",
+        "远程",
+        "拉取",
+        "同步",
       ],
     },
     {
@@ -627,6 +637,45 @@ export function SettingsDialog({
                     onSaveProxy={onSaveProxy}
                   />
                 )}
+
+                <div className={settingsCx("settings-section")}>
+                  <h3>{strings.settings.general.gitTitle}</h3>
+                  <div className={settingsCx("settings-card")}>
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
+                        <strong>{strings.settings.general.autoFetchLabel}</strong>
+                        <span>{strings.settings.general.autoFetchDesc}</span>
+                      </div>
+                      <div className={settingsCx("settings-row-control")}>
+                        <Select
+                          label={strings.settings.general.autoFetchLabel}
+                          value={settings.gitAutoFetch ?? "upstream"}
+                          options={[
+                            {
+                              value: "upstream",
+                              label: strings.settings.general.autoFetchUpstream,
+                            },
+                            {
+                              value: "all",
+                              label: strings.settings.general.autoFetchAll,
+                            },
+                            {
+                              value: "off",
+                              label: strings.settings.general.autoFetchOff,
+                            },
+                          ]}
+                          onChange={(value) => {
+                            const next = value as "off" | "upstream" | "all";
+                            onChange({
+                              ...settings,
+                              gitAutoFetch: next === "upstream" ? undefined : next,
+                            });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </>
             ) : activeSection === "permissions" &&
               visiblePermissionAgents.length > 0 ? (

@@ -7,6 +7,7 @@ import { FileTab } from "./FileTab";
 import { DiffTab } from "./DiffTab";
 import { TerminalTab } from "./TerminalTab";
 import type { Status } from "./git";
+import type { GitAutoFetchMode } from "./settings";
 import {
   TAB_REGISTRY,
   activeTabId,
@@ -40,6 +41,7 @@ type Props = {
   gitDrafts: Map<number, string>;
   gitStatus: Record<number, Status | null>;
   gitSync: number;
+  gitAutoFetch?: GitAutoFetchMode;
   onGitStatus: (projectId: number, next: Status | null) => void;
   onGitDraft?: (projectId: number, text: string) => void;
   width?: number | null;
@@ -64,6 +66,7 @@ export function DockPanel({
   gitDrafts,
   gitStatus,
   gitSync,
+  gitAutoFetch,
   onGitStatus,
   onGitDraft,
   width,
@@ -273,6 +276,8 @@ export function DockPanel({
                     project={ctx.projectId}
                     drafts={gitDrafts}
                     activity={activity}
+                    active={dockOpen && isActive}
+                    autoFetchMode={gitAutoFetch}
                     syncKey={gitSync}
                     onStatus={(next) => onGitStatus(ctx.projectId, next)}
                     onDraftChange={onGitDraft}

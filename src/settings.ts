@@ -18,8 +18,11 @@ export type ModelPreference = {
   effort?: string;
 };
 
+export type GitAutoFetchMode = "off" | "upstream" | "all";
+
 export type Settings = {
   closeMode?: "busy" | "always" | "exit";
+  gitAutoFetch?: GitAutoFetchMode;
   locale: LocalePreference;
   defaultPermissions: Record<Agent, string>;
   defaultModels?: Partial<Record<Agent, ModelPreference>>;
@@ -91,6 +94,7 @@ export function loadSettings(
     }
     return {
       ...(parsed.closeMode === 'always' || parsed.closeMode === 'exit' ? { closeMode: parsed.closeMode } : {}),
+      ...(parsed.gitAutoFetch === 'off' || parsed.gitAutoFetch === 'all' ? { gitAutoFetch: parsed.gitAutoFetch } : {}),
       locale: sanitizeLocalePreference(parsed.locale),
       defaultPermissions,
       defaultModels,
