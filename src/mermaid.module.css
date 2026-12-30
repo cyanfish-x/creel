@@ -90,7 +90,7 @@
 }
 
 /* 覆盖 style.css 全局 svg 18px 与 git.css .gitDock svg 16px 图标尺寸 */
-.mermaidBlock .mermaidCanvas svg.mermaid {
+.mermaidBlock .mermaidCanvas svg:global(.mermaid) {
   display: block;
   width: 100%;
   height: auto;
@@ -127,7 +127,7 @@
   color: var(--muted);
 }
 
-.imgLightbox.mermaidLightboxStage {
+:global(.imgLightbox).mermaidLightboxStage {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -148,11 +148,11 @@
   justify-content: center;
 }
 
-.imgLightbox.dragging .mermaidLightboxCanvas {
+:global(.imgLightbox.dragging) .mermaidLightboxCanvas {
   cursor: grabbing;
 }
 
-.imgLightbox .mermaidLightboxCanvas svg.mermaid {
+:global(.imgLightbox) .mermaidLightboxCanvas svg:global(.mermaid) {
   display: block;
   flex: none;
   pointer-events: none;

@@ -26,7 +26,7 @@
   gap: 8px;
 }
 
-.ts-toolbar-right .ui-select-menu {
+.ts-toolbar-right :global(.ui-select-menu) {
   min-width: 100%;
 }
 
@@ -354,19 +354,19 @@
   background: #39d353;
 }
 
-.app:not(.dark) .lv-0 {
+:global(.app:not(.dark)) .lv-0 {
   background: #ebedf0;
 }
-.app:not(.dark) .lv-1 {
+:global(.app:not(.dark)) .lv-1 {
   background: #9be9a8;
 }
-.app:not(.dark) .lv-2 {
+:global(.app:not(.dark)) .lv-2 {
   background: #40c463;
 }
-.app:not(.dark) .lv-3 {
+:global(.app:not(.dark)) .lv-3 {
   background: #30a14e;
 }
-.app:not(.dark) .lv-4 {
+:global(.app:not(.dark)) .lv-4 {
   background: #216e39;
 }
 

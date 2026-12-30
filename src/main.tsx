@@ -41,7 +41,6 @@ import { TurnIndicator } from "./TurnIndicator";
 import { ModelPicker } from "./ModelPicker";
 import { UsagePopover } from "./UsagePopover";
 import type { UsageSnapshot } from "./usage";
-import "./usage.css";
 import { resolveMode, selectModel, trySelectModel, type Catalog } from "./models";
 import { Select } from "./Select";
 import {

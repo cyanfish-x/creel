@@ -4,6 +4,7 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { MarkdownPreview } from "../src/MarkdownPreview";
+import mathStyles from "../src/math.module.css";
 import {
   clearMathCache,
   getCachedMath,
@@ -161,8 +162,8 @@ test("Reply 与 MarkdownPreview 均正确渲染行内/块级公式且保留普�
   );
 
   // 3 处行内公式 + 3 处块级公式均成功渲染为 KaTeX
-  expect(replyHtml.match(/class="mathInline"/g)).toHaveLength(3);
-  expect(replyHtml.match(/class="mathBlock"/g)).toHaveLength(3);
+  expect(replyHtml.match(new RegExp(`class="${mathStyles.mathInline}"`, "g"))).toHaveLength(3);
+  expect(replyHtml.match(new RegExp(`class="${mathStyles.mathBlock}"`, "g"))).toHaveLength(3);
   expect(replyHtml).toContain('class="katex-display"');
   expect(replyHtml).toContain('aria-label="复制公式"');
   // 价格与变量保持原文
@@ -182,8 +183,8 @@ test("Reply 与 MarkdownPreview 均正确渲染行内/块级公式且保留普�
       />
     </I18nProvider>,
   );
-  expect(previewHtml.match(/class="mathInline"/g)).toHaveLength(3);
-  expect(previewHtml.match(/class="mathBlock"/g)).toHaveLength(3);
+  expect(previewHtml.match(new RegExp(`class="${mathStyles.mathInline}"`, "g"))).toHaveLength(3);
+  expect(previewHtml.match(new RegExp(`class="${mathStyles.mathBlock}"`, "g"))).toHaveLength(3);
   expect(previewHtml).toContain('class="katex-display"');
   expect(previewHtml).toContain("$5-$10");
   expect(previewHtml).toContain("$HOME/$USER");
@@ -212,7 +213,7 @@ test("流式 pieces 不切分多行公式块，未闭合围栏与流式错误静
     </I18nProvider>,
   );
   expect(liveFenceHtml).toContain("<span>math</span>");
-  expect(liveFenceHtml).not.toContain("mathBlock");
+  expect(liveFenceHtml).not.toContain(mathStyles.mathBlock);
 
   // 语法错误在流式态静默显示原文，终态标记 fallback
   const badFormula = "$$\n\\frac{1}{\n$$";
@@ -221,15 +222,15 @@ test("流式 pieces 不切分多行公式块，未闭合围栏与流式错误静
       <Reply status="replying" turn={{ question: "", reply: badFormula, notice: "" }} />
     </I18nProvider>,
   );
-  expect(liveBadHtml).toContain("mathBlockRaw");
-  expect(liveBadHtml).not.toContain("mathBlockFallback");
+  expect(liveBadHtml).toContain(mathStyles.mathBlockRaw);
+  expect(liveBadHtml).not.toContain(mathStyles.mathBlockFallback);
 
   const doneBadHtml = renderToStaticMarkup(
     <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
       <Reply turn={{ question: "", reply: badFormula, notice: "" }} />
     </I18nProvider>,
   );
-  expect(doneBadHtml).toContain("mathBlockFallback");
+  expect(doneBadHtml).toContain(mathStyles.mathBlockFallback);
 });
 
 test("katex-woff2.css 仅引用存在的 woff2 字体，不含 ttf/woff 冗余资产", () => {

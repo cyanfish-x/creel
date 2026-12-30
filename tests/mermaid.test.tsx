@@ -11,6 +11,7 @@ import {
   scopeMermaidSvgIds,
 } from "../src/mermaid";
 import { fitMermaidLightboxSize } from "../src/MermaidBlock";
+import mermaidStyles from "../src/mermaid.module.css";
 import { Reply } from "../src/Reply";
 
 const SCREENSHOT_FLOWCHART = [
@@ -136,7 +137,7 @@ test("Reply 在流式未闭合时保持代码块，闭合后与 MarkdownPreview 
     </I18nProvider>,
   );
   expect(liveHtml).toContain("<span>mermaid</span>");
-  expect(liveHtml).not.toContain("mermaidBlock");
+  expect(liveHtml).not.toContain(mermaidStyles.mermaidBlock);
 
   // 预热默认浅色缓存，验证闭合后在无 ThemeRoot 环境下也能安全渲染 SVG 与切换按钮
   await renderMermaid(SCREENSHOT_FLOWCHART, defaultMermaidTheme("light"));
@@ -147,8 +148,8 @@ test("Reply 在流式未闭合时保持代码块，闭合后与 MarkdownPreview 
       <Reply turn={{ question: "", reply: closedMd, notice: "" }} />
     </I18nProvider>,
   );
-  expect(replyHtml).toContain("mermaidBlock");
-  expect(replyHtml).toContain("mermaidCanvas");
+  expect(replyHtml).toContain(mermaidStyles.mermaidBlock);
+  expect(replyHtml).toContain(mermaidStyles.mermaidCanvas);
   expect(replyHtml).toContain("<svg");
   expect(replyHtml).toContain("图表");
   expect(replyHtml).toContain("源码");
@@ -165,8 +166,8 @@ test("Reply 在流式未闭合时保持代码块，闭合后与 MarkdownPreview 
       />
     </I18nProvider>,
   );
-  expect(previewHtml).toContain("mermaidBlock");
-  expect(previewHtml).toContain("mermaidCanvas");
+  expect(previewHtml).toContain(mermaidStyles.mermaidBlock);
+  expect(previewHtml).toContain(mermaidStyles.mermaidCanvas);
   expect(previewHtml).toContain("<svg");
 });
 

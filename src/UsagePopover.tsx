@@ -1,5 +1,6 @@
 import { Icon } from "./Icon";
 import { useStrings } from "./i18n";
+import styles from "./usage.module.css";
 import {
   contextPercent,
   formatResetIn,
@@ -41,7 +42,7 @@ function Ring({ percent, size = 14, stroke = 1.8, tone = "ok" }: RingProps) {
   const offset = c * (1 - clamped / 100);
   return (
     <svg
-      className="usageRing"
+      className={styles.usageRing}
       style={{ ["--ring-size" as string]: `${size}px` }}
       width={size}
       height={size}
@@ -49,7 +50,7 @@ function Ring({ percent, size = 14, stroke = 1.8, tone = "ok" }: RingProps) {
       aria-hidden="true"
     >
       <circle
-        className="usageRingTrack"
+        className={styles.usageRingTrack}
         cx={size / 2}
         cy={size / 2}
         r={r}
@@ -57,7 +58,7 @@ function Ring({ percent, size = 14, stroke = 1.8, tone = "ok" }: RingProps) {
         strokeWidth={stroke}
       />
       <circle
-        className={`usageRingFill ${tone}`}
+        className={`${styles.usageRingFill} ${styles[tone]}`}
         cx={size / 2}
         cy={size / 2}
         r={r}
@@ -117,10 +118,10 @@ export function UsagePopover({
   const bd = contextUsage?.breakdown;
 
   return (
-    <div className="usageWrap" onClick={(e) => e.stopPropagation()}>
+    <div className={styles.usageWrap} onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
-        className="usageTrigger"
+        className={styles.usageTrigger}
         title={triggerTitle}
         aria-label={s.usagePopover.title}
         aria-expanded={open}
@@ -133,88 +134,88 @@ export function UsagePopover({
       </button>
 
       {open && (
-        <div className="usagePopover" role="dialog" aria-label={s.usagePopover.title}>
-          <section className="usageSection">
-            <div className="usageHead">
-              <span className="usageTitle">{s.usagePopover.contextTitle}</span>
+        <div className={styles.usagePopover} role="dialog" aria-label={s.usagePopover.title}>
+          <section className={styles.usageSection}>
+            <div className={styles.usageHead}>
+              <span className={styles.usageTitle}>{s.usagePopover.contextTitle}</span>
               {contextUsage?.compacted && (
-                <span className="usageBadge">{s.usagePopover.compacted}</span>
+                <span className={styles.usageBadge}>{s.usagePopover.compacted}</span>
               )}
             </div>
             {contextUsage ? (
               <>
-                <div className="usageStatRow">
-                  <span className="usagePct">
+                <div className={styles.usageStatRow}>
+                  <span className={styles.usagePct}>
                     {ctxPct != null
                       ? s.usagePopover.usedPct(ctxPct)
                       : s.usagePopover.usedLabel}
                   </span>
-                  <span className="usageSub">
+                  <span className={styles.usageSub}>
                     {contextUsage.windowTokens
                       ? `${formatTokens(contextUsage.usedTokens)} / ${formatTokens(contextUsage.windowTokens)} tokens`
                       : `${formatTokens(contextUsage.usedTokens)} tokens`}
                   </span>
                 </div>
                 {ctxPct != null && (
-                  <div className="usageBar">
+                  <div className={styles.usageBar}>
                     <div
-                      className={`usageBarFill ${toneForUsed(ctxPct)}`}
+                      className={`${styles.usageBarFill} ${styles[toneForUsed(ctxPct)]}`}
                       style={{ width: `${ctxPct}%` }}
                     />
                   </div>
                 )}
-                <div className="usageList">
+                <div className={styles.usageList}>
                   {bd?.input != null && (
-                    <div className="usageDetailRow">
-                      <span className="usageDetailLabel">
-                        <span className="usageDot" />
+                    <div className={styles.usageDetailRow}>
+                      <span className={styles.usageDetailLabel}>
+                        <span className={styles.usageDot} />
                         {s.usagePopover.input}
                       </span>
-                      <span className="usageDetailValue">
+                      <span className={styles.usageDetailValue}>
                         {formatTokens(bd.input)}
                       </span>
                     </div>
                   )}
                   {bd?.cachedInput != null && bd.cachedInput > 0 && (
-                    <div className="usageDetailRow">
-                      <span className="usageDetailLabel">
-                        <span className="usageDot muted" />
+                    <div className={styles.usageDetailRow}>
+                      <span className={styles.usageDetailLabel}>
+                        <span className={`${styles.usageDot} ${styles.muted}`} />
                         {s.usagePopover.cached}
                       </span>
-                      <span className="usageDetailValue">
+                      <span className={styles.usageDetailValue}>
                         {formatTokens(bd.cachedInput)}
                       </span>
                     </div>
                   )}
                   {bd?.output != null && bd.output > 0 && (
-                    <div className="usageDetailRow">
-                      <span className="usageDetailLabel">
-                        <span className="usageDot muted" />
+                    <div className={styles.usageDetailRow}>
+                      <span className={styles.usageDetailLabel}>
+                        <span className={`${styles.usageDot} ${styles.muted}`} />
                         {s.usagePopover.output}
                       </span>
-                      <span className="usageDetailValue">
+                      <span className={styles.usageDetailValue}>
                         {formatTokens(bd.output)}
                       </span>
                     </div>
                   )}
                   {bd?.reasoning != null && bd.reasoning > 0 && (
-                    <div className="usageDetailRow">
-                      <span className="usageDetailLabel">
-                        <span className="usageDot muted" />
+                    <div className={styles.usageDetailRow}>
+                      <span className={styles.usageDetailLabel}>
+                        <span className={`${styles.usageDot} ${styles.muted}`} />
                         {s.usagePopover.reasoning}
                       </span>
-                      <span className="usageDetailValue">
+                      <span className={styles.usageDetailValue}>
                         {formatTokens(bd.reasoning)}
                       </span>
                     </div>
                   )}
                   {freeTokens != null && (
-                    <div className="usageDetailRow">
-                      <span className="usageDetailLabel">
-                        <span className="usageDot hollow" />
+                    <div className={styles.usageDetailRow}>
+                      <span className={styles.usageDetailLabel}>
+                        <span className={`${styles.usageDot} ${styles.hollow}`} />
                         {s.usagePopover.remaining}
                       </span>
-                      <span className="usageDetailValue">
+                      <span className={styles.usageDetailValue}>
                         {formatTokens(freeTokens)}
                       </span>
                     </div>
@@ -222,7 +223,7 @@ export function UsagePopover({
                 </div>
               </>
             ) : (
-              <p className="usageEmpty">
+              <p className={styles.usageEmpty}>
                 {hasHistory
                   ? s.usagePopover.emptyHistory
                   : s.usagePopover.emptyNew}
@@ -231,12 +232,12 @@ export function UsagePopover({
           </section>
 
           {supportsQuota && (
-          <section className="usageSection">
-            <div className="usageHead">
-              <span className="usageTitle">{s.usagePopover.usageTitle}</span>
+          <section className={styles.usageSection}>
+            <div className={styles.usageHead}>
+              <span className={styles.usageTitle}>{s.usagePopover.usageTitle}</span>
               <button
                 type="button"
-                className={`usageRefresh${loading ? " spinning" : ""}`}
+                className={`${styles.usageRefresh}${loading ? ` ${styles.spinning}` : ""}`}
                 title={s.usagePopover.refreshTitle}
                 aria-label={s.usagePopover.refreshTitle}
                 disabled={loading}
@@ -247,7 +248,7 @@ export function UsagePopover({
             </div>
             {error && (
               <p
-                className={usage ? "usageError usageErrorInline" : "usageError"}
+                className={usage ? `${styles.usageError} ${styles.usageErrorInline}` : styles.usageError}
                 role="alert"
               >
                 {usage ? s.usagePopover.refreshFailed(error) : error}
@@ -255,22 +256,22 @@ export function UsagePopover({
             )}
             {usage && usage.groups.length > 0 ? (
               usage.groups.map((group) => (
-                <div className="usageGroup" key={group.name}>
-                  <div className="usageGroupName">{group.name}</div>
+                <div className={styles.usageGroup} key={group.name}>
+                  <div className={styles.usageGroupName}>{group.name}</div>
                   {group.buckets.map((b) => {
                     const resetText = formatResetIn(b.resetsAt, now, s);
                     const tone = toneForRemaining(b.remainingPercent);
                     return (
-                      <div className="usageBucket" key={b.id}>
-                        <div className="usageBucketMeta">
-                          <span className="usageBucketLabel">
+                      <div className={styles.usageBucket} key={b.id}>
+                        <div className={styles.usageBucketMeta}>
+                          <span className={styles.usageBucketLabel}>
                             {formatWindowLabel(b.window, b.label, s)}
                           </span>
                           {resetText && (
-                            <span className="usageBucketReset">{resetText}</span>
+                            <span className={styles.usageBucketReset}>{resetText}</span>
                           )}
                         </div>
-                        <div className="usageBucketRight">
+                        <div className={styles.usageBucketRight}>
                           <span>{s.usagePopover.remainingPct(b.remainingPercent)}</span>
                           <Ring
                             percent={b.remainingPercent}
@@ -285,9 +286,9 @@ export function UsagePopover({
                 </div>
               ))
             ) : error ? null : loading ? (
-              <p className="usageEmpty">{s.usagePopover.loading}</p>
+              <p className={styles.usageEmpty}>{s.usagePopover.loading}</p>
             ) : (
-              <p className="usageEmpty">{s.usagePopover.noData}</p>
+              <p className={styles.usageEmpty}>{s.usagePopover.noData}</p>
             )}
           </section>
           )}

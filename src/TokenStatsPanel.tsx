@@ -20,7 +20,7 @@ import {
   type TokenStatsSnapshot,
   type TokenStatsUpdatedEvent,
 } from "./tokenStats";
-import "./tokenStats.css";
+import styles from "./tokenStats.module.css";
 
 type BreakdownTab = "model" | "project" | "source";
 
@@ -276,16 +276,16 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
   const isDesktop = Boolean(fetchStats || initialData) || isTauri();
   if (!isDesktop) {
     return (
-      <div className="settings-card ts-empty-card">
+      <div className={`settings-card ${styles["ts-empty-card"]}`}>
         <p>{ts.desktopOnly}</p>
       </div>
     );
   }
 
   return (
-    <div className="ts-root" aria-busy={pending}>
+    <div className={styles["ts-root"]} aria-busy={pending}>
       {/* 顶部控制条 */}
-      <div className="ts-toolbar">
+      <div className={styles["ts-toolbar"]}>
         <div className="ts-seg" role="tablist" aria-label={ts.periodAria}>
           {periodOptions.map((opt) => (
             <button
@@ -303,7 +303,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
           ))}
         </div>
 
-        <div className="ts-toolbar-right">
+        <div className={styles["ts-toolbar-right"]}>
           <Select
             label={ts.sourceAria}
             value={sourceFilter}
@@ -315,7 +315,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
 
           <button
             type="button"
-            className={`cli-btn ts-refresh-btn${scan || refreshing ? " spinning" : ""}`}
+            className={`cli-btn ${styles["ts-refresh-btn"]}${scan || refreshing ? " spinning" : ""}`}
             disabled={busy}
             title={refreshTitle}
             onClick={() => void loadSnapshot(period, sourceFilter, true)}
@@ -333,84 +333,84 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       )}
 
       {/* 总览 4 指标卡 */}
-      <div className="ts-kpi-grid">
+      <div className={styles["ts-kpi-grid"]}>
         {metrics.map(({ label, value, detail, title }) => (
-          <div key={label} className="settings-card ts-kpi">
-            <span className="ts-kpi-label">{label}</span>
-            <strong className="ts-kpi-value">
-              {pending ? <span className="ts-placeholder" /> : value ?? "—"}
+          <div key={label} className={`settings-card ${styles["ts-kpi"]}`}>
+            <span className={styles["ts-kpi-label"]}>{label}</span>
+            <strong className={styles["ts-kpi-value"]}>
+              {pending ? <span className={styles["ts-placeholder"]} /> : value ?? "—"}
             </strong>
-            <span className="ts-kpi-sub" title={title ?? detail}>
-              {pending ? <span className="ts-placeholder" /> : detail}
+            <span className={styles["ts-kpi-sub"]} title={title ?? detail}>
+              {pending ? <span className={styles["ts-placeholder"]} /> : detail}
             </span>
           </div>
         ))}
       </div>
 
       {/* Token 构成条 */}
-      <div className="settings-card ts-section-card">
-        <div className="ts-card-head">
+      <div className={`settings-card ${styles["ts-section-card"]}`}>
+        <div className={styles["ts-card-head"]}>
           <h4>{ts.composition.title}</h4>
-          <span className="ts-muted-meta">
+          <span className={styles["ts-muted-meta"]}>
             {!data ? null : totalTok > 0
               ? `${formatCount(totalTok)} tokens`
               : ts.noDataInRange}
           </span>
         </div>
-        <div className="ts-stack-bar" aria-hidden="true">
+        <div className={styles["ts-stack-bar"]} aria-hidden="true">
           {inputShare > 0 && (
             <div
-              className="ts-stack-seg seg-input"
+              className={`${styles["ts-stack-seg"]} ${styles["seg-input"]}`}
               style={{ width: `${Math.max(inputShare, 0.8)}%` }}
             />
           )}
           {cacheReadShare > 0 && (
             <div
-              className="ts-stack-seg seg-cache-read"
+              className={`${styles["ts-stack-seg"]} ${styles["seg-cache-read"]}`}
               style={{ width: `${Math.max(cacheReadShare, 0.8)}%` }}
             />
           )}
           {cacheWriteShare > 0 && (
             <div
-              className="ts-stack-seg seg-cache-write"
+              className={`${styles["ts-stack-seg"]} ${styles["seg-cache-write"]}`}
               style={{ width: `${Math.max(cacheWriteShare, 0.8)}%` }}
             />
           )}
           {outputShare > 0 && (
             <div
-              className="ts-stack-seg seg-output"
+              className={`${styles["ts-stack-seg"]} ${styles["seg-output"]}`}
               style={{ width: `${Math.max(outputShare, 0.8)}%` }}
             />
           )}
         </div>
-        <div className="ts-legend">
-          {pending && <span className="ts-placeholder" />}
+        <div className={styles["ts-legend"]}>
+          {pending && <span className={styles["ts-placeholder"]} />}
           {summary && (
             <>
-              <span className="ts-legend-item">
-                <i className="ts-dot seg-input" />
+              <span className={styles["ts-legend-item"]}>
+                <i className={`${styles["ts-dot"]} ${styles["seg-input"]}`} />
                 <span>{ts.composition.input}</span>
                 <strong>{formatTokensFull(summary.inputTokens)}</strong>
               </span>
-              <span className="ts-legend-item">
-                <i className="ts-dot seg-cache-read" />
+              <span className={styles["ts-legend-item"]}>
+                <i className={`${styles["ts-dot"]} ${styles["seg-cache-read"]}`} />
                 <span>{ts.composition.cacheRead}</span>
                 <strong>{formatTokensFull(summary.cacheReadTokens)}</strong>
               </span>
               {summary.cacheWriteTokens > 0 && (
-                <span className="ts-legend-item">
-                  <i className="ts-dot seg-cache-write" />
+                <span className={styles["ts-legend-item"]}>
+                  <i className={`${styles["ts-dot"]} ${styles["seg-cache-write"]}`} />
                   <span>{ts.composition.cacheWrite}</span>
                   <strong>{formatTokensFull(summary.cacheWriteTokens)}</strong>
                 </span>
               )}
-              <span className="ts-legend-item">
-                <i className="ts-dot seg-output" />
+              <span className={styles["ts-legend-item"]}>
+                <i className={`${styles["ts-dot"]} ${styles["seg-output"]}`} />
                 <span>{ts.composition.output}</span>
                 <strong>{formatTokensFull(summary.outputTokens)}</strong>
               </span>
               {summary.reasoningTokens > 0 && (
-                <span className="ts-legend-item ts-legend-note">
+                <span className={`${styles["ts-legend-item"]} ${styles["ts-legend-note"]}`}>
                   <span>{ts.composition.reasoningIncluded}</span>
                   <strong>{formatTokensFull(summary.reasoningTokens)}</strong>
                 </span>
@@ -421,10 +421,10 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       </div>
 
       {/* 时间趋势柱状图 */}
-      <div className="settings-card ts-section-card">
-        <div className="ts-card-head">
+      <div className={`settings-card ${styles["ts-section-card"]}`}>
+        <div className={styles["ts-card-head"]}>
           <h4>{ts.trend.title}</h4>
-          <span className="ts-muted-meta ts-hover-readout">
+          <span className={`${styles["ts-muted-meta"]} ${styles["ts-hover-readout"]}`}>
             {!data ? null : activePoint
               ? ts.trend.pointDetail(
                   activePoint.key,
@@ -437,17 +437,17 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
         </div>
 
         {series.length > 0 ? (
-          <div className="ts-chart-wrap" onMouseLeave={() => setHoveredBar(null)}>
+          <div className={styles["ts-chart-wrap"]} onMouseLeave={() => setHoveredBar(null)}>
             <svg
-              className="ts-chart-svg"
+              className={styles["ts-chart-svg"]}
               viewBox={`0 0 ${Math.max(series.length * 22, 240)} 112`}
               preserveAspectRatio="none"
               role="img"
               aria-label={ts.trend.title}
             >
-              <line x1="0" y1="28" x2="100%" y2="28" className="ts-grid-line" vectorEffect="non-scaling-stroke" />
-              <line x1="0" y1="68" x2="100%" y2="68" className="ts-grid-line" vectorEffect="non-scaling-stroke" />
-              <line x1="0" y1="108" x2="100%" y2="108" className="ts-grid-line" vectorEffect="non-scaling-stroke" />
+              <line x1="0" y1="28" x2="100%" y2="28" className={styles["ts-grid-line"]} vectorEffect="non-scaling-stroke" />
+              <line x1="0" y1="68" x2="100%" y2="68" className={styles["ts-grid-line"]} vectorEffect="non-scaling-stroke" />
+              <line x1="0" y1="108" x2="100%" y2="108" className={styles["ts-grid-line"]} vectorEffect="non-scaling-stroke" />
               {series.map((pt, i) => {
                 const slotW = Math.max(series.length * 22, 240) / series.length;
                 const barW = Math.max(3, Math.min(18, slotW * 0.66));
@@ -478,7 +478,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                       formatCount(pt.calls),
                       formatUsd(pt.costUsd),
                     )}
-                    className={isHover ? "ts-bar-group hovered" : "ts-bar-group"}
+                    className={isHover ? `${styles["ts-bar-group"]} ${styles.hovered}` : styles["ts-bar-group"]}
                     onMouseEnter={() => setHoveredBar(i)}
                     onFocus={() => setHoveredBar(i)}
                   >
@@ -487,7 +487,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                       y={0}
                       width={slotW}
                       height={112}
-                      className="ts-bar-hit"
+                      className={styles["ts-bar-hit"]}
                     />
                     {totalH > 0 && (
                       <>
@@ -499,7 +499,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                             width={barW}
                             height={cacheH}
                             rx={1.5}
-                            className="ts-bar-cache"
+                            className={styles["ts-bar-cache"]}
                           />
                         )}
                         {/* 中间：净输入 + 缓存写 */}
@@ -510,7 +510,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                             width={barW}
                             height={inH}
                             rx={1.5}
-                            className="ts-bar-input"
+                            className={styles["ts-bar-input"]}
                           />
                         )}
                         {/* 顶部：输出 */}
@@ -521,7 +521,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                             width={barW}
                             height={outH}
                             rx={1.5}
-                            className="ts-bar-output"
+                            className={styles["ts-bar-output"]}
                           />
                         )}
                       </>
@@ -530,7 +530,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                 );
               })}
             </svg>
-            <div className="ts-chart-axis">
+            <div className={styles["ts-chart-axis"]}>
               <span>{series[0]?.label}</span>
               {series.length > 4 && (
                 <span>{series[Math.floor(series.length / 2)]?.label}</span>
@@ -539,17 +539,17 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
             </div>
           </div>
         ) : (
-          <div className="ts-chart-empty">
-            {data ? ts.noDataInRange : pending && <span className="ts-placeholder" aria-label={strings.common.loading} />}
+          <div className={styles["ts-chart-empty"]}>
+            {data ? ts.noDataInRange : pending && <span className={styles["ts-placeholder"]} aria-label={strings.common.loading} />}
           </div>
         )}
       </div>
 
       {/* 每日消耗热力图（GitHub 风格近 36 周） */}
-      <div className="settings-card ts-section-card">
-        <div className="ts-card-head">
+      <div className={`settings-card ${styles["ts-section-card"]}`}>
+        <div className={styles["ts-card-head"]}>
           <h4>{ts.heatmap.title}</h4>
-          <span className="ts-muted-meta ts-hover-readout">
+          <span className={`${styles["ts-muted-meta"]} ${styles["ts-hover-readout"]}`}>
             {hoveredCell
               ? ts.heatmap.cellDetail(
                   hoveredCell.date,
@@ -562,10 +562,10 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
         </div>
 
         <div
-          className="ts-heatmap-wrap"
+          className={styles["ts-heatmap-wrap"]}
           onMouseLeave={() => setHoveredCell(null)}
         >
-          <div className="ts-heatmap-weekdays" aria-hidden="true">
+          <div className={styles["ts-heatmap-weekdays"]} aria-hidden="true">
             <span>{ts.heatmap.mon}</span>
             <span />
             <span>{ts.heatmap.wed}</span>
@@ -574,11 +574,11 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
             <span />
             <span />
           </div>
-          <div className="ts-heatmap-cols">
-            {pending && <div className="ts-heat-placeholder" />}
+          <div className={styles["ts-heatmap-cols"]}>
+            {pending && <div className={styles["ts-heat-placeholder"]} />}
             {weeks.map((week, wi) => (
-              <div className="ts-heatmap-col" key={wi}>
-                <span className="ts-heatmap-month">
+              <div className={styles["ts-heatmap-col"]} key={wi}>
+                <span className={styles["ts-heatmap-month"]}>
                   {week.monthLabel ? ts.heatmap.month(week.monthLabel) : ""}
                 </span>
                 {week.cells.map((cell, di) =>
@@ -586,33 +586,33 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                     <button
                       key={cell.date}
                       type="button"
-                      className={`ts-heat-cell lv-${cell.level}`}
+                      className={`${styles["ts-heat-cell"]} ${styles[`lv-${cell.level}`]}`}
                       aria-label={`${cell.date}: ${formatTokensFull(cell.totalTokens)}`}
                       onMouseEnter={() => setHoveredCell(cell)}
                       onFocus={() => setHoveredCell(cell)}
                     />
                   ) : (
-                    <span key={di} className="ts-heat-cell ts-heat-empty" aria-hidden="true" />
+                    <span key={di} className={`${styles["ts-heat-cell"]} ${styles["ts-heat-empty"]}`} aria-hidden="true" />
                   ),
                 )}
               </div>
             ))}
           </div>
         </div>
-        <div className="ts-heatmap-foot">
+        <div className={styles["ts-heatmap-foot"]}>
           <span>{ts.heatmap.less}</span>
-          <i className="ts-heat-swatch lv-0" />
-          <i className="ts-heat-swatch lv-1" />
-          <i className="ts-heat-swatch lv-2" />
-          <i className="ts-heat-swatch lv-3" />
-          <i className="ts-heat-swatch lv-4" />
+          <i className={`${styles["ts-heat-swatch"]} ${styles["lv-0"]}`} />
+          <i className={`${styles["ts-heat-swatch"]} ${styles["lv-1"]}`} />
+          <i className={`${styles["ts-heat-swatch"]} ${styles["lv-2"]}`} />
+          <i className={`${styles["ts-heat-swatch"]} ${styles["lv-3"]}`} />
+          <i className={`${styles["ts-heat-swatch"]} ${styles["lv-4"]}`} />
           <span>{ts.heatmap.more}</span>
         </div>
       </div>
 
       {/* 多维排行：按模型 / 按项目 / 按来源 */}
-      <div className="settings-card ts-section-card">
-        <div className="ts-card-head">
+      <div className={`settings-card ${styles["ts-section-card"]}`}>
+        <div className={styles["ts-card-head"]}>
           <div className="ts-seg ts-seg-sm" role="tablist" aria-label={ts.breakdown.title}>
             <button
               type="button"
@@ -642,42 +642,42 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
               {ts.breakdown.bySource}
             </button>
           </div>
-          <span className="ts-muted-meta">{ts.breakdown.columnsHint}</span>
+          <span className={styles["ts-muted-meta"]}>{ts.breakdown.columnsHint}</span>
         </div>
 
         {pending && (
-          <div className="ts-rank-list" aria-hidden="true">
-            <span className="ts-placeholder" />
-            <span className="ts-placeholder" />
-            <span className="ts-placeholder" />
+          <div className={styles["ts-rank-list"]} aria-hidden="true">
+            <span className={styles["ts-placeholder"]} />
+            <span className={styles["ts-placeholder"]} />
+            <span className={styles["ts-placeholder"]} />
           </div>
         )}
         {data && breakdownTab === "model" && (
-          <div className="ts-rank-list">
+          <div className={styles["ts-rank-list"]}>
             {(data?.byModel ?? []).length === 0 ? (
-              <div className="ts-empty-inline">{ts.noDataInRange}</div>
+              <div className={styles["ts-empty-inline"]}>{ts.noDataInRange}</div>
             ) : (
               (data?.byModel ?? []).map((row) => {
                 const pct =
                   totalTok > 0 ? Math.min(100, (row.totalTokens / totalTok) * 100) : 0;
                 return (
-                  <div className="ts-rank-row" key={row.model}>
-                    <div className="ts-rank-main">
-                      <span className="ts-rank-name" title={row.model}>
+                  <div className={styles["ts-rank-row"]} key={row.model}>
+                    <div className={styles["ts-rank-main"]}>
+                      <span className={styles["ts-rank-name"]} title={row.model}>
                         {row.model === "unknown" ? strings.common.unknown : row.model}
                       </span>
-                      <span className="ts-rank-meta">
+                      <span className={styles["ts-rank-meta"]}>
                         {formatCount(row.calls)} · {ts.breakdown.cacheShort}{" "}
                         {formatPercent(row.cacheHitRate)}
                       </span>
                     </div>
-                    <div className="ts-rank-bar-track">
+                    <div className={styles["ts-rank-bar-track"]}>
                       <div
-                        className="ts-rank-bar-fill"
+                        className={styles["ts-rank-bar-fill"]}
                         style={{ width: `${Math.max(pct, 1.5)}%` }}
                       />
                     </div>
-                    <div className="ts-rank-nums">
+                    <div className={styles["ts-rank-nums"]}>
                       <strong>{formatTokensFull(row.totalTokens)}</strong>
                       <span>{row.priced ? formatUsd(row.costUsd) : "—"}</span>
                     </div>
@@ -689,9 +689,9 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
         )}
 
         {data && breakdownTab === "project" && (
-          <div className="ts-rank-list">
+          <div className={styles["ts-rank-list"]}>
             {(data?.byProject ?? []).length === 0 ? (
-              <div className="ts-empty-inline">{ts.noDataInRange}</div>
+              <div className={styles["ts-empty-inline"]}>{ts.noDataInRange}</div>
             ) : (
               (data?.byProject ?? []).map((row) => {
                 const pct =
@@ -701,22 +701,22 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
                     ? ts.breakdown.unassignedProject
                     : row.name;
                 return (
-                  <div className="ts-rank-row" key={row.key}>
-                    <div className="ts-rank-main">
-                      <span className="ts-rank-name" title={row.path || displayName}>
+                  <div className={styles["ts-rank-row"]} key={row.key}>
+                    <div className={styles["ts-rank-main"]}>
+                      <span className={styles["ts-rank-name"]} title={row.path || displayName}>
                         {displayName}
                       </span>
-                      <span className="ts-rank-meta" title={row.path}>
+                      <span className={styles["ts-rank-meta"]} title={row.path}>
                         {row.path ? row.path : formatCount(row.calls)}
                       </span>
                     </div>
-                    <div className="ts-rank-bar-track">
+                    <div className={styles["ts-rank-bar-track"]}>
                       <div
-                        className="ts-rank-bar-fill"
+                        className={styles["ts-rank-bar-fill"]}
                         style={{ width: `${Math.max(pct, 1.5)}%` }}
                       />
                     </div>
-                    <div className="ts-rank-nums">
+                    <div className={styles["ts-rank-nums"]}>
                       <strong>{formatTokensFull(row.totalTokens)}</strong>
                       <span>{row.priced === false ? "—" : formatUsd(row.costUsd)}</span>
                     </div>
@@ -728,29 +728,29 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
         )}
 
         {data && breakdownTab === "source" && (
-          <div className="ts-rank-list">
+          <div className={styles["ts-rank-list"]}>
             {(data?.bySource ?? []).length === 0 ? (
-              <div className="ts-empty-inline">{ts.noDataInRange}</div>
+              <div className={styles["ts-empty-inline"]}>{ts.noDataInRange}</div>
             ) : (
               (data?.bySource ?? []).map((row) => {
                 const pct =
                   totalTok > 0 ? Math.min(100, (row.totalTokens / totalTok) * 100) : 0;
                 return (
-                  <div className="ts-rank-row" key={row.id}>
-                    <div className="ts-rank-main">
-                      <span className="ts-rank-name">{sourceLabel(row.id)}</span>
-                      <span className="ts-rank-meta">
+                  <div className={styles["ts-rank-row"]} key={row.id}>
+                    <div className={styles["ts-rank-main"]}>
+                      <span className={styles["ts-rank-name"]}>{sourceLabel(row.id)}</span>
+                      <span className={styles["ts-rank-meta"]}>
                         {formatCount(row.calls)} · {ts.breakdown.cacheShort}{" "}
                         {formatPercent(row.cacheHitRate)}
                       </span>
                     </div>
-                    <div className="ts-rank-bar-track">
+                    <div className={styles["ts-rank-bar-track"]}>
                       <div
-                        className="ts-rank-bar-fill"
+                        className={styles["ts-rank-bar-fill"]}
                         style={{ width: `${Math.max(pct, 1.5)}%` }}
                       />
                     </div>
-                    <div className="ts-rank-nums">
+                    <div className={styles["ts-rank-nums"]}>
                       <strong>{formatTokensFull(row.totalTokens)}</strong>
                       <span>{row.priced === false ? "—" : formatUsd(row.costUsd)}</span>
                     </div>
@@ -762,7 +762,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
         )}
       </div>
 
-      <p className="ts-footnote">
+      <p className={styles["ts-footnote"]}>
         {ts.footnote}
         {summary && summary.unpricedCalls > 0
           ? ` ${ts.unpricedNote(summary.unpricedCalls)}`

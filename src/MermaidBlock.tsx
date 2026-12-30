@@ -23,7 +23,7 @@ import {
   type MermaidRenderSuccess,
   type MermaidThemeInput,
 } from "./mermaid";
-import "./mermaid.css";
+import styles from "./mermaid.module.css";
 
 export function fitMermaidLightboxSize(
   naturalWidth: number,
@@ -129,8 +129,8 @@ function MermaidLightbox({
       ref={stageRef}
       className={
         dragging
-          ? "imgLightbox mermaidLightboxStage dragging"
-          : "imgLightbox mermaidLightboxStage"
+          ? `imgLightbox ${styles.mermaidLightboxStage} dragging`
+          : `imgLightbox ${styles.mermaidLightboxStage}`
       }
       role="dialog"
       aria-label={s.markdown.mermaidZoom}
@@ -140,7 +140,7 @@ function MermaidLightbox({
     >
       <div
         ref={canvasRef}
-        className="mermaidLightboxCanvas"
+        className={styles.mermaidLightboxCanvas}
         style={{
           transform: `translate(${Math.round(offset.x)}px, ${Math.round(offset.y)}px)`,
           background: theme.colors["--bg"],
@@ -301,16 +301,16 @@ export const MermaidBlock = memo(function MermaidBlock({
     : null;
 
   return (
-    <div ref={containerRef} className="messageCode mermaidBlock">
+    <div ref={containerRef} className={`messageCode ${styles.mermaidBlock}`}>
       <div className="messageCodeHeader">
-        <div className="mermaidHeaderLeft">
+        <div className={styles.mermaidHeaderLeft}>
           <span>mermaid</span>
-          <div className="mermaidTabs" role="tablist" aria-label="mermaid">
+          <div className={styles.mermaidTabs} role="tablist" aria-label="mermaid">
             <button
               type="button"
               role="tab"
               aria-selected={showDiagram}
-              className={showDiagram ? "mermaidTabBtn active" : "mermaidTabBtn"}
+              className={showDiagram ? `${styles.mermaidTabBtn} ${styles.active}` : styles.mermaidTabBtn}
               disabled={!inlineSvg}
               onClick={() => setView("diagram")}
             >
@@ -320,18 +320,18 @@ export const MermaidBlock = memo(function MermaidBlock({
               type="button"
               role="tab"
               aria-selected={!showDiagram}
-              className={!showDiagram ? "mermaidTabBtn active" : "mermaidTabBtn"}
+              className={!showDiagram ? `${styles.mermaidTabBtn} ${styles.active}` : styles.mermaidTabBtn}
               onClick={() => setView("source")}
             >
               {s.markdown.mermaidSource}
             </button>
           </div>
         </div>
-        <div className="mermaidHeaderRight">
+        <div className={styles.mermaidHeaderRight}>
           {inlineSvg && (
             <button
               type="button"
-              className="mermaidIconBtn"
+              className={styles.mermaidIconBtn}
               title={s.markdown.mermaidZoom}
               aria-label={s.markdown.mermaidZoom}
               onClick={() => setLightboxOpen(true)}
@@ -344,7 +344,7 @@ export const MermaidBlock = memo(function MermaidBlock({
       </div>
 
       {failureText && (
-        <div className="mermaidNotice" title={failure?.message || undefined}>
+        <div className={styles.mermaidNotice} title={failure?.message || undefined}>
           <Icon name="alert" />
           <span>{failureText}</span>
         </div>
@@ -352,7 +352,7 @@ export const MermaidBlock = memo(function MermaidBlock({
 
       {showDiagram ? (
         <div
-          className="mermaidCanvas"
+          className={styles.mermaidCanvas}
           title={s.markdown.mermaidZoom}
           onClick={() => {
             const sel = window.getSelection?.()?.toString();
@@ -363,7 +363,7 @@ export const MermaidBlock = memo(function MermaidBlock({
       ) : (
         <>
           {loading && !failure && view === "diagram" && (
-            <div className="mermaidStatus">{s.markdown.mermaidRendering}</div>
+            <div className={styles.mermaidStatus}>{s.markdown.mermaidRendering}</div>
           )}
           <pre>
             <code>{code}</code>

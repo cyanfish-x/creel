@@ -8,7 +8,7 @@ import {
   type MathRenderResult,
 } from "./math";
 import "./katex-woff2.css";
-import "./math.css";
+import styles from "./math.module.css";
 
 function useMathResult(code: string, displayMode: boolean): MathRenderResult | null {
   const [asyncState, setAsyncState] = useState<{
@@ -68,19 +68,19 @@ export const MathInline = memo(function MathInline({
   if (result?.ok) {
     return (
       <span
-        className="mathInline"
+        className={styles.mathInline}
         dangerouslySetInnerHTML={{ __html: result.html }}
       />
     );
   }
 
   if (live || !result) {
-    return <span className="mathInlineRaw">{code}</span>;
+    return <span className={styles.mathInlineRaw}>{code}</span>;
   }
 
   return (
     <span
-      className="mathInlineFallback"
+      className={styles.mathInlineFallback}
       title={result.message || s.markdown.mathRenderFailed}
     >
       {code}
@@ -100,12 +100,12 @@ export const MathBlock = memo(function MathBlock({
 
   if (result?.ok) {
     return (
-      <div className="mathBlock">
+      <div className={styles.mathBlock}>
         <div
-          className="mathBlockCanvas"
+          className={styles.mathBlockCanvas}
           dangerouslySetInnerHTML={{ __html: result.html }}
         />
-        <div className="mathBlockActions">
+        <div className={styles.mathBlockActions}>
           <MessageActions text={code.trim()} label={s.markdown.copyFormula} />
         </div>
       </div>
@@ -114,19 +114,19 @@ export const MathBlock = memo(function MathBlock({
 
   if (live || !result) {
     return (
-      <div className="mathBlock">
-        <div className="mathBlockRaw">{code}</div>
+      <div className={styles.mathBlock}>
+        <div className={styles.mathBlockRaw}>{code}</div>
       </div>
     );
   }
 
   return (
     <div
-      className="mathBlock mathBlockFallback"
+      className={`${styles.mathBlock} ${styles.mathBlockFallback}`}
       title={result.message || s.markdown.mathRenderFailed}
     >
-      <div className="mathBlockRaw">{code}</div>
-      <div className="mathBlockActions">
+      <div className={styles.mathBlockRaw}>{code}</div>
+      <div className={styles.mathBlockActions}>
         <MessageActions text={code.trim()} label={s.markdown.copyFormula} />
       </div>
     </div>

@@ -5,7 +5,7 @@
   flex: none;
 }
 
-.row .usageTrigger {
+:global(.row) .usageTrigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -22,8 +22,8 @@
     color var(--transition-duration) ease;
 }
 
-.row .usageTrigger:hover,
-.row .usageTrigger[aria-expanded="true"] {
+:global(.row) .usageTrigger:hover,
+:global(.row) .usageTrigger[aria-expanded="true"] {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   color: var(--ink);
 }

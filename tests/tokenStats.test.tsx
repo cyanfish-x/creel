@@ -4,6 +4,7 @@ import { I18nProvider } from "../src/i18n";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { SettingsDialog } from "../src/SettingsDialog";
 import { TokenStatsPanel, TokenStatsSession } from "../src/TokenStatsPanel";
+import tsStyles from "../src/tokenStats.module.css";
 import {
   buildHeatmapWeeks,
   formatCount,
@@ -191,8 +192,8 @@ describe("TokenStatsPanel & SettingsDialog integration", () => {
     expect(html).toContain("76%");
     expect(html).toContain("$2.35");
     expect(html).toContain("gpt-6.2-sol");
-    expect(html).toContain("ts-chart-svg");
-    expect(html).toContain("ts-heat-cell lv-4");
+    expect(html).toContain(tsStyles["ts-chart-svg"]);
+    expect(html).toContain(`${tsStyles["ts-heat-cell"]} ${tsStyles["lv-4"]}`);
     expect(html).toContain("2 次调用的模型未匹配到参考单价");
   });
 
@@ -207,8 +208,8 @@ describe("TokenStatsPanel & SettingsDialog integration", () => {
   test("a cold first frame reserves the chart without reporting empty usage", () => {
     const html = renderSession(new TokenStatsSession());
     expect(html).toContain('aria-busy="true"');
-    expect(html).toContain("ts-placeholder");
-    expect(html).toContain("ts-chart-empty");
+    expect(html).toContain(tsStyles["ts-placeholder"]);
+    expect(html).toContain(tsStyles["ts-chart-empty"]);
     expect(html).not.toContain("暂无 Token 记录");
     expect(html).not.toContain("$0.00");
   });

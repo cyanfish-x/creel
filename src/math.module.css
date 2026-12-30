@@ -5,7 +5,7 @@
   max-width: 100%;
 }
 
-.mathInline .katex {
+.mathInline :global(.katex) {
   font-size: 1.08em;
 }
 
@@ -37,11 +37,11 @@
   text-align: center;
 }
 
-.mathBlockCanvas .katex-display {
+.mathBlockCanvas :global(.katex-display) {
   margin: 0.15em 0;
 }
 
-.mathBlockCanvas .katex-display > .katex {
+.mathBlockCanvas :global(.katex-display) > :global(.katex) {
   white-space: nowrap;
 }
 
@@ -58,7 +58,7 @@
   opacity: 1;
 }
 
-.mathBlockActions .replyActions {
+.mathBlockActions :global(.replyActions) {
   opacity: 1;
   margin: 0;
 }
@@ -79,9 +79,9 @@
 }
 
 /* 覆盖 style.css 全局 svg 18px 与 git.css .gitDock svg 16px，避免压扁 KaTeX 根号与宽重音 */
-.reply .katex svg,
-.fvMdBody .katex svg,
-.gitDock .katex svg {
+:global(.reply .katex svg),
+:global(.fvMdBody .katex svg),
+:global(.gitDock .katex svg) {
   width: 100%;
   height: inherit;
   vertical-align: baseline;
