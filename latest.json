@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0-alpha.12",
-  "notes": "重要提示\n- 已升级至 v0.1.0-alpha.11 的用户启动后会遇到白屏且无法使用应用内更新，请前往 Release 页面手动下载并安装 v0.1.0-alpha.12 覆盖恢复。\n\n新功能\n- 设置页新增 Git 自动获取远端更改选项，可选择仅当前上游远端、所有远端或关闭；Git 面板同步展示上次检查时间与失败原因。\n\n体验优化\n- 下拉选择菜单在底部或顶部空间不足时自动翻转方向，并在可视区受限时支持滚动。\n\n问题修复\n- 修复 v0.1.0-alpha.11 因打包入口异常导致的启动白屏问题。\n- 修复 Git 远端操作并发协调与自动获取冷却边界问题。",
-  "pub_date": "2026-12-30T07:38:30.222Z",
+  "version": "0.1.0-alpha.13",
+  "notes": "新功能\n- Git 面板会在工作区文件或仓库状态变化时自动刷新。\n- Creel 的网络代理设置现已支持 Git 操作和应用更新。应用更新请使用 HTTP 代理，暂不支持 SOCKS5。\n\n问题修复\n- 修复 ZCode 执行浏览器任务后，最终回复被折叠到操作记录中的问题。\n- 修复部分状态标签误显示红色背景的问题。\n- 减少深色主题下调整窗口大小时的白屏闪烁。",
+  "pub_date": "2026-12-30T11:20:55.495Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdENUZWJVWWQyUmhxL2RhU1lkdFJ5YXMwdVkwVkczMmUrdDdSbkJDSGY5eDIrYzZLSm1SUjVQSk0rWnBkTW1BUVdoZHhyaXhTWWs0UkRGVzU5VkhmWEFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjE2MzA5CWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjEyCmFFRTVrSFNsVWw4QnlsaVNBbys2KzlhREIrQnNpNmVTeEpiL21oRlZWRG1ZbGIyL01KSTNySmkxd0tJaDkwTVhPNUhKejJhdC9iYmpnUGxvc2x0ekRnPT0K",
-      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.12/Creel_0.1.0-alpha.12_windows_x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdENrSnVLWkxySUQ4K1lQN2lCcnkrNXo1S2F3S1RLTWdNd0kzcGdJRlNWUE9YU1B5WS9qcURRWlY0aXhKYXdMb0gvZHNlOFhEdllRcGNPTjBZNFg3N1E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjI5NjU0CWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjEzCkhHUHpjZDQxcm16ZnVFcWZHc1N6RjVrWlhvYTlYZmhTVGRVVDZTZUJwT3FwaVJLWnMwS2xJVkJTRnBGUzJNeHpjalBKclhHenNIN1Bqb3FwYXhpaEJBPT0K",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.13/Creel_0.1.0-alpha.13_windows_x64.exe"
     }
   }
 }
