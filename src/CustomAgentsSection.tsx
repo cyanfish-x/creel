@@ -1,3 +1,4 @@
+import { settingsCx } from "./settingsStyles";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import {
@@ -138,13 +139,13 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
   }
 
   return (
-    <div className="settings-section custom-agent-section">
-      <div className="cli-section-bar">
+    <div className={settingsCx("settings-section custom-agent-section")}>
+      <div className={settingsCx("cli-section-bar")}>
         <h3>{s.sectionTitle}</h3>
         {native && !form && (
           <button
             type="button"
-            className="cli-btn cli-btn-sm"
+            className={settingsCx("cli-btn cli-btn-sm")}
             onClick={() => {
               setError("");
               setForm(emptyForm());
@@ -155,22 +156,22 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
           </button>
         )}
       </div>
-      <p className="custom-agent-desc">{s.description}</p>
+      <p className={settingsCx("custom-agent-desc")}>{s.description}</p>
 
       {error && (
-        <div className="cli-inline-alert" role="alert">
+        <div className={settingsCx("cli-inline-alert")} role="alert">
           {error}
         </div>
       )}
 
       {!native ? (
-        <div className="custom-agent-empty">{s.desktopOnly}</div>
+        <div className={settingsCx("custom-agent-empty")}>{s.desktopOnly}</div>
       ) : (
         <>
           {form && (
-            <form className="settings-card custom-agent-form" onSubmit={handleSubmit}>
-              <div className="custom-agent-grid">
-                <label className="custom-agent-field">
+            <form className={settingsCx("settings-card custom-agent-form")} onSubmit={handleSubmit}>
+              <div className={settingsCx("custom-agent-grid")}>
+                <label className={settingsCx("custom-agent-field")}>
                   <span>{s.nameLabel}</span>
                   <input
                     type="text"
@@ -194,7 +195,7 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                     }}
                   />
                 </label>
-                <label className="custom-agent-field">
+                <label className={settingsCx("custom-agent-field")}>
                   <span>{s.idLabel}</span>
                   <input
                     type="text"
@@ -212,9 +213,9 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                   />
                 </label>
               </div>
-              <label className="custom-agent-field">
+              <label className={settingsCx("custom-agent-field")}>
                 <span>{s.commandLabel}</span>
-                <div className="custom-agent-cmd-row">
+                <div className={settingsCx("custom-agent-cmd-row")}>
                   <input
                     type="text"
                     value={form.command}
@@ -228,14 +229,14 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                   />
                   <button
                     type="button"
-                    className="cli-btn"
+                    className={settingsCx("cli-btn")}
                     onClick={handleBrowse}
                   >
                     {s.browseBtn}
                   </button>
                 </div>
               </label>
-              <label className="custom-agent-field">
+              <label className={settingsCx("custom-agent-field")}>
                 <span>{s.argsLabel}</span>
                 <input
                   type="text"
@@ -248,17 +249,17 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                   }
                 />
               </label>
-              <div className="cli-actions">
+              <div className={settingsCx("cli-actions")}>
                 <button
                   type="submit"
-                  className="cli-btn cli-btn-primary"
+                  className={settingsCx("cli-btn cli-btn-primary")}
                   disabled={busy}
                 >
                   {s.saveBtn}
                 </button>
                 <button
                   type="button"
-                  className="cli-btn"
+                  className={settingsCx("cli-btn")}
                   disabled={busy}
                   onClick={() => {
                     setForm(null);
@@ -272,27 +273,27 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
           )}
 
           {items.length === 0 ? (
-            !form && <div className="custom-agent-empty">{s.empty}</div>
+            !form && <div className={settingsCx("custom-agent-empty")}>{s.empty}</div>
           ) : (
-            <div className="settings-card agent-list">
+            <div className={settingsCx("settings-card agent-list")}>
               {items.map((item) => {
                 const cmdText = [item.command, ...item.args].join(" ");
                 return (
-                  <div key={item.id} className="agent-row">
-                    <div className="agent-row-main">
-                      <div className="agent-avatar">
+                  <div key={item.id} className={settingsCx("agent-row")}>
+                    <div className={settingsCx("agent-row-main")}>
+                      <div className={settingsCx("agent-avatar")}>
                         <Icon name="spark" />
                       </div>
-                      <div className="agent-row-body">
-                        <div className="agent-row-top">
-                          <div className="agent-identity">
+                      <div className={settingsCx("agent-row-body")}>
+                        <div className={settingsCx("agent-row-top")}>
+                          <div className={settingsCx("agent-identity")}>
                             <strong>{item.name}</strong>
-                            <span className="custom-agent-id">{item.id}</span>
+                            <span className={settingsCx("custom-agent-id")}>{item.id}</span>
                           </div>
-                          <div className="agent-row-actions">
+                          <div className={settingsCx("agent-row-actions")}>
                             <button
                               type="button"
-                              className="cli-btn cli-btn-sm"
+                              className={settingsCx("cli-btn cli-btn-sm")}
                               disabled={busy}
                               onClick={() => void handleToggle(item)}
                             >
@@ -300,7 +301,7 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                             </button>
                             <button
                               type="button"
-                              className="cli-btn cli-btn-sm"
+                              className={settingsCx("cli-btn cli-btn-sm")}
                               disabled={busy}
                               onClick={() => {
                                 setError("");
@@ -320,7 +321,7 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                             </button>
                             <button
                               type="button"
-                              className="cli-btn cli-btn-sm btn-danger-outline"
+                              className={settingsCx("cli-btn cli-btn-sm btn-danger-outline")}
                               disabled={busy}
                               onClick={() => void handleDelete(item.id)}
                             >
@@ -328,24 +329,24 @@ export function CustomAgentsSection({ open }: { open: boolean }) {
                             </button>
                           </div>
                         </div>
-                        <div className="agent-row-sub">
-                          <div className="agent-summary">
+                        <div className={settingsCx("agent-row-sub")}>
+                          <div className={settingsCx("agent-summary")}>
                             <span
                               className={
-                                item.enabled
+                                settingsCx(item.enabled
                                   ? "agent-status ok"
-                                  : "agent-status checking"
+                                  : "agent-status checking")
                               }
                             >
                               {item.enabled ? s.enabled : s.disabled}
                             </span>
                             <span
-                              className="agent-summary-sep"
+                              className={settingsCx("agent-summary-sep")}
                               aria-hidden="true"
                             >
                               ·
                             </span>
-                            <code className="custom-agent-cmd" title={cmdText}>
+                            <code className={settingsCx("custom-agent-cmd")} title={cmdText}>
                               {cmdText}
                             </code>
                           </div>

@@ -1,3 +1,4 @@
+import { settingsCx } from "./settingsStyles";
 import { useState } from "react";
 import { ExternalLink } from "./ExternalLink";
 import { useDesktopUpdate } from "./desktopUpdate";
@@ -30,22 +31,22 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
 
   return (
     <>
-      <div className="settings-section">
-        <div className="settings-card">
-          <div className="settings-row">
-            <div className="about-brand">
+      <div className={settingsCx("settings-section")}>
+        <div className={settingsCx("settings-card")}>
+          <div className={settingsCx("settings-row")}>
+            <div className={settingsCx("about-brand")}>
               <img
-                className="about-logo"
+                className={settingsCx("about-logo")}
                 src={logo}
                 alt="Creel"
                 width={36}
                 height={36}
               />
-              <div className="settings-row-info">
-                <div className="about-title-row">
+              <div className={settingsCx("settings-row-info")}>
+                <div className={settingsCx("about-title-row")}>
                   <strong>Creel</strong>
                   {updateState.currentVersion && (
-                    <span className="about-version-badge">
+                    <span className={settingsCx("about-version-badge")}>
                       v{updateState.currentVersion}
                     </span>
                   )}
@@ -53,11 +54,11 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
                 <span>{updateDesc}</span>
               </div>
             </div>
-            <div className="settings-row-control">
+            <div className={settingsCx("settings-row-control")}>
               {updateState.status === "available" ? (
                 <button
                   type="button"
-                  className="cli-btn cli-btn-primary"
+                  className={settingsCx("cli-btn cli-btn-primary")}
                   disabled={busyUpdate || tasksRunning}
                   title={tasksRunning ? cli.busyUpdate : undefined}
                   onClick={install}
@@ -67,7 +68,7 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
               ) : (
                 <button
                   type="button"
-                  className="cli-btn"
+                  className={settingsCx("cli-btn")}
                   disabled={!isDesktop || busyUpdate}
                   onClick={check}
                 >
@@ -78,11 +79,11 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
               )}
             </div>
           </div>
-          {updateState.notes && <div className="update-notes">{updateState.notes}</div>}
+          {updateState.notes && <div className={settingsCx("update-notes")}>{updateState.notes}</div>}
           {showProgress && (
-            <div className="about-progress-wrap">
+            <div className={settingsCx("about-progress-wrap")}>
               <div
-                className="about-progress-track"
+                className={settingsCx("about-progress-track")}
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -90,9 +91,9 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
               >
                 <div
                   className={
-                    isIndeterminate
+                    settingsCx(isIndeterminate
                       ? "about-progress-fill indeterminate"
-                      : "about-progress-fill"
+                      : "about-progress-fill")
                   }
                   style={
                     isIndeterminate ? undefined : { width: `${progressValue}%` }
@@ -104,9 +105,9 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
         </div>
       </div>
 
-      <div className="settings-section">
+      <div className={settingsCx("settings-section")}>
         <h3>{about.linksTitle}</h3>
-        <div className="settings-card">
+        <div className={settingsCx("settings-card")}>
           {[
             [RELEASES_URL, about.releaseNotesLabel, about.releaseNotesDesc],
             [REPO_URL, about.repoLabel, about.repoDesc],
@@ -114,11 +115,11 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
           ].map(([href, label, description]) => (
             <ExternalLink
               key={href}
-              className="settings-row-link"
+              className={settingsCx("settings-row-link")}
               href={href}
               onErrorChange={setFailedUrl}
             >
-              <div className="settings-row-info">
+              <div className={settingsCx("settings-row-info")}>
                 <strong>{label}</strong>
                 <span>{description}</span>
               </div>

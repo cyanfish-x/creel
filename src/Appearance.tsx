@@ -6,6 +6,7 @@ import { channels, isHex, presets } from "./theme";
 import { useTheme } from "./ThemeRoot";
 import { families, sizes } from "./fonts";
 import styles from "./appearance.module.css";
+import { settingsCx } from "./settingsStyles";
 
 function ColorField({ label, value, onChange }: {
   label: string;
@@ -15,7 +16,7 @@ function ColorField({ label, value, onChange }: {
   const [draft, setDraft] = useState<string>();
   const invalid = draft !== undefined && !isHex(draft);
   return (
-    <div className="settings-row">
+    <div className={settingsCx("settings-row")}>
       <label className={styles.themeLabel}>
         {label}
         <input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} />
@@ -58,15 +59,15 @@ export function Appearance() {
   const corrected = colors["--bg"] !== palette.background || colors["--ink"] !== palette.foreground
     || colors["--accent"] !== palette.accent;
   return (
-    <div className={`settings-section ${styles.appearance}`}>
-      <div className="settings-card">
-        <div className="settings-row">
+    <div className={settingsCx("settings-section", styles.appearance)}>
+      <div className={settingsCx("settings-card")}>
+        <div className={settingsCx("settings-row")}>
           <span>{t.font}</span>
           <Select label={t.font} value={fonts.family}
             options={families.map(value => ({ value, label: value === "system" ? t.systemFont : value }))}
             onChange={value => onFonts({ ...fonts, family: families.find(f => f === value) ?? "system" })} />
         </div>
-        <div className="settings-row">
+        <div className={settingsCx("settings-row")}>
           <span>{t.fontSize}</span>
           <Select label={t.fontSize} value={String(fonts.size)}
             options={sizes.map(size => ({ value: String(size), label: size + "px" }))}
@@ -80,8 +81,8 @@ export function Appearance() {
           </button>
         ))}
       </div>
-      <div className="settings-card">
-        <div className="settings-row">
+      <div className={settingsCx("settings-card")}>
+        <div className={settingsCx("settings-row")}>
           <span>{t.preset}</span>
           <button className={styles.themeReset} type="button" disabled={selected === "creel"}
             onClick={() => onPalette(presets[mode].creel)}>

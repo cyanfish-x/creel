@@ -312,7 +312,7 @@
 .settings-row-info span.settings-risky-note {
   color: #f59e0b;
 }
-.app:not(.dark) .settings-row-info span.settings-risky-note {
+:global(.app:not(.dark)) .settings-row-info span.settings-risky-note {
   color: #c2410c;
 }
 .settings-row-control {
@@ -358,7 +358,7 @@
   color: #f59e0b;
   opacity: 0.88;
 }
-.app:not(.dark) .settings-hint.risky .settings-hint-trigger {
+:global(.app:not(.dark)) .settings-hint.risky .settings-hint-trigger {
   color: #c2410c;
 }
 .settings-hint.risky .settings-hint-trigger:hover,
@@ -367,8 +367,8 @@
   color: #f59e0b;
   background: color-mix(in srgb, #f59e0b 14%, transparent);
 }
-.app:not(.dark) .settings-hint.risky .settings-hint-trigger:hover,
-.app:not(.dark) .settings-hint.risky .settings-hint-trigger:focus-visible {
+:global(.app:not(.dark)) .settings-hint.risky .settings-hint-trigger:hover,
+:global(.app:not(.dark)) .settings-hint.risky .settings-hint-trigger:focus-visible {
   color: #c2410c;
   background: color-mix(in srgb, #c2410c 10%, transparent);
 }
@@ -411,13 +411,13 @@
   background: inherit;
   transform: translate(-50%, -50%) rotate(45deg);
 }
-.app:not(.dark) .settings-tooltip {
+:global(.app:not(.dark)) .settings-tooltip {
   border-color: transparent;
   background: #242a30;
   color: #f8fafc;
   box-shadow: 0 8px 22px #1018202e;
 }
-.app:not(.dark) .settings-tooltip::after {
+:global(.app:not(.dark)) .settings-tooltip::after {
   border-color: transparent;
 }
 .settings-hint:hover .settings-tooltip,
@@ -457,7 +457,7 @@
   font-size: var(--fs-12_5);
   line-height: 1.45;
 }
-.app:not(.dark) .cli-inline-alert {
+:global(.app:not(.dark)) .cli-inline-alert {
   color: #b91c1c;
 }
 .cli-card-list {
@@ -517,14 +517,14 @@
   background: color-mix(in srgb, #d97706 16%, transparent);
   color: #f59e0b;
 }
-.app:not(.dark) .cli-badge-warn {
+:global(.app:not(.dark)) .cli-badge-warn {
   color: #b45309;
 }
 .cli-badge-danger {
   background: color-mix(in srgb, #dc2626 14%, transparent);
   color: #f87171;
 }
-.app:not(.dark) .cli-badge-danger {
+:global(.app:not(.dark)) .cli-badge-danger {
   color: #b91c1c;
 }
 .cli-meta {
@@ -642,7 +642,7 @@
   font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
-.app:not(.dark) .cli-login-error {
+:global(.app:not(.dark)) .cli-login-error {
   color: #b91c1c;
 }
 .cli-update-log {
@@ -821,10 +821,10 @@
   gap: 8px;
   flex: none;
 }
-.workspaceShell > aside nav {
+:global(.workspaceShell > aside nav) {
   padding-bottom: 24px;
 }
-.workspaceShell > aside footer.sidebar-foot {
+:global(.workspaceShell) > aside footer.sidebar-foot {
   position: relative;
   display: flex;
   align-items: center;
@@ -833,7 +833,7 @@
   border-top: 0;
   background: var(--panel);
 }
-.workspaceShell > aside footer.sidebar-foot::before {
+:global(.workspaceShell) > aside footer.sidebar-foot::before {
   content: "";
   position: absolute;
   left: 0;
@@ -846,7 +846,7 @@
   opacity: 0;
   transition: opacity var(--transition-duration) ease;
 }
-.workspaceShell > aside.navScrollMore footer.sidebar-foot::before {
+:global(.workspaceShell > aside.navScrollMore) footer.sidebar-foot::before {
   opacity: 1;
 }
 .settings-trigger {

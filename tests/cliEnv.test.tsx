@@ -1,4 +1,5 @@
 import { onboardingAgentSummary } from "../src/onboarding";
+import { settingsStyles } from "../src/settingsStyles";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -576,13 +577,13 @@ describe("SettingsDialog CLI section", () => {
     expect(html).toContain(en.cli.moreActions);
     expect(html).toContain("v0.179.0");
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("cli-btn-mini cli-btn-accent");
+    expect(html).toContain(`${settingsStyles["cli-btn-mini"]} ${settingsStyles["cli-btn-accent"]}`);
     expect(html.indexOf("v0.179.0")).toBeLessThan(html.indexOf(en.cli.runtime));
     expect(html).toContain(en.cli.updateToVersion("1.6.4"));
     expect(html).toContain(en.cli.profilesLabel);
     expect(html).toContain(`${en.cli.profileCli} / ${en.cli.profileDesktop}`);
     expect(html).toContain(en.cli.channels.npm);
-    expect(html).toContain('class="update-dot"');
+    expect(html).toContain(`class="${settingsStyles["update-dot"]}"`);
 
     for (const installChannel of ["desktop", "standalone", "external"] as const) {
       const managed = { ...cliEnv.codex, installChannel, canUpdate: false };
@@ -596,7 +597,7 @@ describe("SettingsDialog CLI section", () => {
       expect(managedHtml).toContain(en.cli.channels[installChannel]);
       expect(managedHtml).not.toContain("npm install");
       expect(managedHtml).not.toContain("0.180.0");
-      expect(managedHtml).not.toContain('class="update-dot"');
+      expect(managedHtml).not.toContain(`class="${settingsStyles["update-dot"]}"`);
     }
 
     const upToDateHtml = renderToStaticMarkup(
@@ -615,10 +616,10 @@ describe("SettingsDialog CLI section", () => {
         onStartCliUpdate={() => {}}
       />,
     );
-    expect(upToDateHtml).toContain("cli-up-to-date");
+    expect(upToDateHtml).toContain(settingsStyles["cli-up-to-date"]);
     expect(upToDateHtml).toContain(en.cli.upToDate);
     expect(upToDateHtml).not.toContain(`>${en.cli.update}<`);
-    expect(upToDateHtml).not.toContain('class="update-dot"');
+    expect(upToDateHtml).not.toContain(`class="${settingsStyles["update-dot"]}"`);
   });
 });
 

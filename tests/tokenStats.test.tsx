@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { SettingsDialog } from "../src/SettingsDialog";
+import { settingsStyles } from "../src/settingsStyles";
 import { TokenStatsPanel, TokenStatsSession } from "../src/TokenStatsPanel";
 import tsStyles from "../src/tokenStats.module.css";
 import {
@@ -243,7 +244,7 @@ describe("TokenStatsPanel & SettingsDialog integration", () => {
         />
       </I18nProvider>,
     );
-    expect(html).toContain('class="settings-dialog"');
+    expect(html).toContain(settingsStyles["settings-dialog"]);
     expect(html).toContain("Token Usage");
     expect(html).toContain("Data &amp; Storage");
   });

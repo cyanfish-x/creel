@@ -1,3 +1,4 @@
+import { settingsCx } from "./settingsStyles";
 import { useEffect, useRef, useState } from "react";
 import type { ProxyConfigState, ProxyMode } from "./cliEnv";
 import { useStrings } from "./i18n";
@@ -69,16 +70,16 @@ export function ProxySection({
   }
 
   return (
-    <div className="settings-section" data-cli-proxy="true">
-      <div className="settings-section-head">
+    <div className={settingsCx("settings-section")} data-cli-proxy="true">
+      <div className={settingsCx("settings-section-head")}>
         <h3>{strings.cli.proxyTitle}</h3>
         {savedFlash && (
-          <span className="cli-proxy-saved">{strings.cli.proxySaved}</span>
+          <span className={settingsCx("cli-proxy-saved")}>{strings.cli.proxySaved}</span>
         )}
       </div>
-      <div className="settings-card settings-card-stack">
-        <p className="cli-proxy-desc">{strings.cli.proxyDesc}</p>
-        <div className="cli-proxy-modes" role="radiogroup">
+      <div className={settingsCx("settings-card settings-card-stack")}>
+        <p className={settingsCx("cli-proxy-desc")}>{strings.cli.proxyDesc}</p>
+        <div className={settingsCx("cli-proxy-modes")} role="radiogroup">
           {(
             [
               ["inherit", strings.cli.proxyModeInherit],
@@ -94,7 +95,7 @@ export function ProxySection({
                 role="radio"
                 aria-checked={active}
                 className={
-                  active ? "cli-proxy-mode-btn active" : "cli-proxy-mode-btn"
+                  settingsCx(active ? "cli-proxy-mode-btn active" : "cli-proxy-mode-btn")
                 }
                 onClick={() => {
                   setSelectedMode(mode);
@@ -121,7 +122,7 @@ export function ProxySection({
         </div>
 
         {selectedMode === "system" && (
-          <div className="cli-proxy-note">
+          <div className={settingsCx("cli-proxy-note")}>
             {proxyConfig?.systemProxy
               ? strings.cli.proxySystemDetected(proxyConfig.systemProxy)
               : strings.cli.proxySystemMissing}
@@ -130,10 +131,10 @@ export function ProxySection({
 
         {selectedMode === "manual" && (
           <>
-            <div className="cli-proxy-manual-row">
+            <div className={settingsCx("cli-proxy-manual-row")}>
               <input
                 type="text"
-                className="cli-proxy-input"
+                className={settingsCx("cli-proxy-input")}
                 value={urlDraft}
                 placeholder={strings.cli.proxyUrlPlaceholder}
                 aria-label={strings.cli.proxyTitle}
@@ -150,18 +151,18 @@ export function ProxySection({
               />
               <button
                 type="button"
-                className="cli-btn cli-btn-primary"
+                className={settingsCx("cli-btn cli-btn-primary")}
                 onClick={() => commitSave("manual", urlDraft)}
               >
                 {strings.cli.proxySave}
               </button>
             </div>
-            <div className="cli-proxy-note">{strings.cli.proxyHint}</div>
+            <div className={settingsCx("cli-proxy-note")}>{strings.cli.proxyHint}</div>
           </>
         )}
 
         {proxyError && (
-          <div className="cli-login-error" role="alert">
+          <div className={settingsCx("cli-login-error")} role="alert">
             {proxyError}
           </div>
         )}

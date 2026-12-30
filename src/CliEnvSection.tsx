@@ -1,3 +1,4 @@
+import { settingsCx } from "./settingsStyles";
 import { ExternalLink } from "./ExternalLink";
 import { useEffect, useRef, useState } from "react";
 import { getRegisteredAgents } from "./agents";
@@ -80,15 +81,15 @@ function CliUpdateLog({
   if (!isRunning && lines.length === 0) return null;
 
   return (
-    <div className="cli-update-log" role="log" aria-live="polite">
+    <div className={settingsCx("cli-update-log")} role="log" aria-live="polite">
       {command && (
-        <div className="cli-update-log-cmd">
+        <div className={settingsCx("cli-update-log-cmd")}>
           <span>&gt; {command}</span>
         </div>
       )}
       <pre
         ref={preRef}
-        className="cli-update-log-pre"
+        className={settingsCx("cli-update-log-pre")}
         onScroll={(e) => {
           const el = e.currentTarget;
           stickToBottomRef.current =
@@ -98,7 +99,7 @@ function CliUpdateLog({
         {lines.length > 0 ? (
           lines.join("\n")
         ) : (
-          <span className="cli-update-log-empty">{waitingText}</span>
+          <span className={settingsCx("cli-update-log-empty")}>{waitingText}</span>
         )}
       </pre>
     </div>
@@ -183,14 +184,14 @@ export function CliEnvSection({
   }
 
   return (
-    <div className="settings-section">
-      <div className="cli-section-bar">
+    <div className={settingsCx("settings-section")}>
+      <div className={settingsCx("cli-section-bar")}>
         <h3>{strings.cli.sectionTitle}</h3>
-        <div className="cli-section-actions">
+        <div className={settingsCx("cli-section-actions")}>
           {onOpenOnboarding && (
             <button
               type="button"
-              className="cli-section-link"
+              className={settingsCx("cli-section-link")}
               onClick={onOpenOnboarding}
             >
               <span>{strings.cli.onboardingBtn}</span>
@@ -199,7 +200,7 @@ export function CliEnvSection({
           <button
             type="button"
             className={
-              cliChecking ? "cli-btn spinning cli-btn-sm" : "cli-btn cli-btn-sm"
+              settingsCx(cliChecking ? "cli-btn spinning cli-btn-sm" : "cli-btn cli-btn-sm")
             }
             disabled={cliChecking || !onRecheckCli}
             onClick={() => onRecheckCli?.()}
@@ -213,12 +214,12 @@ export function CliEnvSection({
       </div>
 
       {cliError && (
-        <div className="cli-inline-alert" role="alert">
+        <div className={settingsCx("cli-inline-alert")} role="alert">
           {cliError}
         </div>
       )}
 
-      <div className="settings-card agent-list">
+      <div className={settingsCx("settings-card agent-list")}>
         {getRegisteredAgents()
           .filter((d) => !d.custom)
           .map((d) => {
@@ -308,19 +309,19 @@ export function CliEnvSection({
           const runtimeOpen = openRuntime[a] ?? (env.status === "invalid_path");
 
           return (
-            <div key={a} className="agent-row" data-cli-agent={a}>
-              <div className="agent-row-main">
-                <div className="agent-avatar">
+            <div key={a} className={settingsCx("agent-row")} data-cli-agent={a}>
+              <div className={settingsCx("agent-row-main")}>
+                <div className={settingsCx("agent-avatar")}>
                   <Icon name={d.icon} />
                 </div>
 
-                <div className="agent-row-body">
-                  <div className="agent-row-top">
-                    <div className="agent-identity">
+                <div className={settingsCx("agent-row-body")}>
+                  <div className={settingsCx("agent-row-top")}>
+                    <div className={settingsCx("agent-identity")}>
                       <strong>{name}</strong>
                       {!isChecking && env.version && (
                         <span
-                          className="agent-version"
+                          className={settingsCx("agent-version")}
                           title={
                             check?.checkedAt
                               ? strings.cli.lastCheck +
@@ -333,13 +334,13 @@ export function CliEnvSection({
                         </span>
                       )}
                       {!busy && isUpToDate && (
-                        <span className="cli-up-to-date">
+                        <span className={settingsCx("cli-up-to-date")}>
                           <Icon name="check" />
                           <span>{strings.cli.upToDate}</span>
                         </span>
                       )}
                       {!busy && check?.failed && !isChecking && env.version && (
-                        <span className="cli-profiles-text">
+                        <span className={settingsCx("cli-profiles-text")}>
                           {strings.cli.checkFailed}
                         </span>
                       )}
@@ -347,7 +348,7 @@ export function CliEnvSection({
                         hasUpdate &&
                         latestVersion &&
                         (!showUpdate || env.status === "not_logged_in") && (
-                          <span className="cli-update-pill">
+                          <span className={settingsCx("cli-update-pill")}>
                             {strings.cli.updateAvailableBadge(latestVersion)}
                           </span>
                         )}
@@ -355,9 +356,9 @@ export function CliEnvSection({
                         <button
                           type="button"
                           className={
-                            hasUpdate
+                            settingsCx(hasUpdate
                               ? "cli-btn cli-btn-mini cli-btn-accent"
-                              : "cli-btn cli-btn-mini"
+                              : "cli-btn cli-btn-mini")
                           }
                           disabled={!onStartCliUpdate}
                           onClick={() => onStartCliUpdate?.(a)}
@@ -368,12 +369,12 @@ export function CliEnvSection({
                       )}
                     </div>
 
-                    <div className="agent-row-actions">
+                    <div className={settingsCx("agent-row-actions")}>
                       {isInstalling ? (
                         <>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm cli-btn-primary"
+                            className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                             disabled
                           >
                             {formatElapsedLabel(
@@ -385,7 +386,7 @@ export function CliEnvSection({
                           </button>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm"
+                            className={settingsCx("cli-btn cli-btn-sm")}
                             onClick={() => onCancelCliInstall?.(a)}
                           >
                             {strings.common.cancel}
@@ -395,7 +396,7 @@ export function CliEnvSection({
                         <>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm cli-btn-primary"
+                            className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                             disabled
                           >
                             {formatElapsedLabel(
@@ -407,7 +408,7 @@ export function CliEnvSection({
                           </button>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm"
+                            className={settingsCx("cli-btn cli-btn-sm")}
                             onClick={() => onCancelCliUpdate?.(a)}
                           >
                             {strings.common.cancel}
@@ -417,14 +418,14 @@ export function CliEnvSection({
                         <>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm cli-btn-primary"
+                            className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                             disabled
                           >
                             {strings.cli.waitingBrowser}
                           </button>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm"
+                            className={settingsCx("cli-btn cli-btn-sm")}
                             onClick={() => onCancelCliLogin?.(a)}
                           >
                             {strings.common.cancel}
@@ -433,7 +434,7 @@ export function CliEnvSection({
                       ) : env.status === "not_logged_in" ? (
                         <button
                           type="button"
-                          className="cli-btn cli-btn-sm cli-btn-primary"
+                          className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                           disabled={!onStartCliLogin}
                           onClick={() => onStartCliLogin?.(a)}
                         >
@@ -445,7 +446,7 @@ export function CliEnvSection({
                         env.status === "not_found" && d.capabilities.selfInstall && onStartCliInstall ? (
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm cli-btn-primary"
+                            className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                             onClick={() => onStartCliInstall(a)}
                           >
                             {installState?.phase === "failed"
@@ -455,7 +456,7 @@ export function CliEnvSection({
                         ) : (
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm cli-btn-primary"
+                            className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                             disabled={!onPickCli}
                             onClick={() => onPickCli?.(a)}
                           >
@@ -465,7 +466,7 @@ export function CliEnvSection({
                       ) : blockingUpdate ? (
                         <button
                           type="button"
-                          className="cli-btn cli-btn-sm cli-btn-primary"
+                          className={settingsCx("cli-btn cli-btn-sm cli-btn-primary")}
                           disabled={!onStartCliUpdate}
                           onClick={() => onStartCliUpdate?.(a)}
                         >
@@ -474,7 +475,7 @@ export function CliEnvSection({
                       ) : null}
                       <button
                         type="button"
-                        className="agent-more"
+                        className={settingsCx("agent-more")}
                         style={{ anchorName: "--" + menuId }}
                         popoverTarget={menuId}
                         aria-label={strings.cli.moreActions + " · " + name}
@@ -485,7 +486,7 @@ export function CliEnvSection({
                         id={menuId}
                         style={{ positionAnchor: "--" + menuId }}
                         popover="auto"
-                        className="agent-menu"
+                        className={settingsCx("agent-menu")}
                         onClick={(e) => {
                           if ((e.target as Element).closest("button,a")) {
                             e.currentTarget.hidePopover();
@@ -523,12 +524,12 @@ export function CliEnvSection({
                     </div>
                   </div>
 
-                  <div className="agent-row-sub">
-                    <div className="agent-summary">
-                      <span className={"agent-status " + tone}>{label}</span>
+                  <div className={settingsCx("agent-row-sub")}>
+                    <div className={settingsCx("agent-summary")}>
+                      <span className={settingsCx("agent-status " + tone)}>{label}</span>
                       {authSummary && (
                         <>
-                          <span className="agent-summary-sep" aria-hidden="true">
+                          <span className={settingsCx("agent-summary-sep")} aria-hidden="true">
                             ·
                           </span>
                           <span>{authSummary}</span>
@@ -536,7 +537,7 @@ export function CliEnvSection({
                       )}
                       {profileLabels.length > 1 && (
                         <>
-                          <span className="agent-summary-sep" aria-hidden="true">
+                          <span className={settingsCx("agent-summary-sep")} aria-hidden="true">
                             ·
                           </span>
                           <span title={strings.cli.profilesLabel}>
@@ -549,9 +550,9 @@ export function CliEnvSection({
                     <button
                       type="button"
                       className={
-                        runtimeOpen
+                        settingsCx(runtimeOpen
                           ? "agent-runtime-toggle open"
-                          : "agent-runtime-toggle"
+                          : "agent-runtime-toggle")
                       }
                       aria-expanded={runtimeOpen}
                       aria-controls={runtimeId}
@@ -568,36 +569,36 @@ export function CliEnvSection({
                   </div>
 
                   {detailText && (
-                    <div className="agent-detail-note">{detailText}</div>
+                    <div className={settingsCx("agent-detail-note")}>{detailText}</div>
                   )}
 
                   {notes && failedUrl === notes && (
-                    <div className="agent-detail-note">
+                    <div className={settingsCx("agent-detail-note")}>
                       <code>{notes}</code>
                     </div>
                   )}
 
                   <div
                     id={runtimeId}
-                    className="agent-runtime-panel"
+                    className={settingsCx("agent-runtime-panel")}
                     hidden={!runtimeOpen}
                   >
-                    <dl className="agent-runtime-grid">
+                    <dl className={settingsCx("agent-runtime-grid")}>
                       {!isChecking && env.installChannel && (
-                        <div className="agent-runtime-row">
+                        <div className={settingsCx("agent-runtime-row")}>
                           <dt>{strings.cli.channel}</dt>
                           <dd>{strings.cli.channels[env.fixedDesktop ? "fixedDesktop" : env.updateMethod === "cli" ? "selfManaged" : env.installChannel]}</dd>
                         </div>
                       )}
-                      <div className="agent-runtime-row">
+                      <div className={settingsCx("agent-runtime-row")}>
                         <dt>{strings.cli.locationLabel}</dt>
                         <dd>
                           {!isChecking && env.source && (
                             <span
                               className={
-                                isManual
+                                settingsCx(isManual
                                   ? "cli-source-tag manual"
-                                  : "cli-source-tag"
+                                  : "cli-source-tag")
                               }
                             >
                               {sourceLabel(env.source, strings)}
@@ -608,7 +609,7 @@ export function CliEnvSection({
                               onStartCliInstall)) && (
                             <button
                               type="button"
-                              className="cli-btn cli-btn-sm"
+                              className={settingsCx("cli-btn cli-btn-sm")}
                               disabled={busy || !onPickCli}
                               onClick={() => onPickCli?.(a)}
                             >
@@ -620,7 +621,7 @@ export function CliEnvSection({
                           {isManual && (
                             <button
                               type="button"
-                              className="cli-btn cli-btn-sm"
+                              className={settingsCx("cli-btn cli-btn-sm")}
                               disabled={busy || !onClearCli}
                               onClick={() => onClearCli?.(a)}
                             >
@@ -630,9 +631,9 @@ export function CliEnvSection({
                         </dd>
                       </div>
                     </dl>
-                    <div className="agent-path-bar">
+                    <div className={settingsCx("agent-path-bar")}>
                       <bdi
-                        className="cli-path-text"
+                        className={settingsCx("cli-path-text")}
                         title={isChecking ? undefined : env.path}
                       >
                         {isChecking
@@ -644,7 +645,7 @@ export function CliEnvSection({
                       {!isChecking && env.path && (
                         <button
                           type="button"
-                          className="agent-more"
+                          className={settingsCx("agent-more")}
                           aria-label={strings.common.copy}
                           onClick={() =>
                             copyText(env.path!, () => flashCopied("path:" + a))
@@ -658,21 +659,21 @@ export function CliEnvSection({
                     </div>
                   </div>
 
-                  <div className="agent-row-extras">
+                  <div className={settingsCx("agent-row-extras")}>
                     {loginState?.phase === "running" && loginState.authUrl && (
-                      <div className="cli-auth-fallback">
-                        <span className="cli-auth-fallback-label">
+                      <div className={settingsCx("cli-auth-fallback")}>
+                        <span className={settingsCx("cli-auth-fallback-label")}>
                           {strings.cli.browserFallback}
                         </span>
                         <span
-                          className="cli-auth-url"
+                          className={settingsCx("cli-auth-url")}
                           title={loginState.authUrl}
                         >
                           {loginState.authUrl}
                         </span>
                         <button
                           type="button"
-                          className="cli-btn cli-btn-sm"
+                          className={settingsCx("cli-btn cli-btn-sm")}
                           onClick={() =>
                             copyText(loginState.authUrl!, () =>
                               flashCopied(`url:${a}`),
@@ -693,14 +694,14 @@ export function CliEnvSection({
 
                     {loginState?.phase === "failed" &&
                       formatLoginMessage(loginState, strings) && (
-                        <div className="cli-login-error" role="alert">
+                        <div className={settingsCx("cli-login-error")} role="alert">
                           {formatLoginMessage(loginState, strings)}
                         </div>
                       )}
 
                     {installState?.phase === "failed" &&
                       formatInstallMessage(installState, strings) && (
-                        <div className="cli-login-error" role="alert">
+                        <div className={settingsCx("cli-login-error")} role="alert">
                           {formatInstallMessage(installState, strings)}
                         </div>
                       )}
@@ -717,7 +718,7 @@ export function CliEnvSection({
 
                     {updateState?.phase === "failed" &&
                       formatUpdateMessage(updateState, strings) && (
-                        <div className="cli-login-error" role="alert">
+                        <div className={settingsCx("cli-login-error")} role="alert">
                           {formatUpdateMessage(updateState, strings)}
                         </div>
                       )}
@@ -733,16 +734,16 @@ export function CliEnvSection({
                       )}
 
                     {showFallbackDetails && (
-                      <details className="cli-fallback-details">
+                      <details className={settingsCx("cli-fallback-details")}>
                         <summary>
                           <Icon name="right" />
                           <span>{strings.cli.manualFallback}</span>
                         </summary>
-                        <div className="cli-fallback-cmd">
+                        <div className={settingsCx("cli-fallback-cmd")}>
                           <code>{cmd}</code>
                           <button
                             type="button"
-                            className="cli-btn cli-btn-sm"
+                            className={settingsCx("cli-btn cli-btn-sm")}
                             onClick={() =>
                               copyText(cmd, () => flashCopied(`cmd:${a}`))
                             }
@@ -758,15 +759,15 @@ export function CliEnvSection({
                           </button>
                         </div>
                         {altInstallCmd && (
-                          <div className="cli-fallback-alt">
-                            <span className="cli-fallback-alt-label">
+                          <div className={settingsCx("cli-fallback-alt")}>
+                            <span className={settingsCx("cli-fallback-alt-label")}>
                               {strings.cli.npmAlternative}
                             </span>
-                            <div className="cli-fallback-cmd">
+                            <div className={settingsCx("cli-fallback-cmd")}>
                               <code>{altInstallCmd}</code>
                               <button
                                 type="button"
-                                className="cli-btn cli-btn-sm"
+                                className={settingsCx("cli-btn cli-btn-sm")}
                                 onClick={() =>
                                   copyText(altInstallCmd, () =>
                                     flashCopied(`alt:${a}`),

@@ -21,6 +21,7 @@ import {
   type TokenStatsUpdatedEvent,
 } from "./tokenStats";
 import styles from "./tokenStats.module.css";
+import { settingsCx } from "./settingsStyles";
 
 type BreakdownTab = "model" | "project" | "source";
 
@@ -276,7 +277,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
   const isDesktop = Boolean(fetchStats || initialData) || isTauri();
   if (!isDesktop) {
     return (
-      <div className={`settings-card ${styles["ts-empty-card"]}`}>
+      <div className={settingsCx("settings-card", styles["ts-empty-card"])}>
         <p>{ts.desktopOnly}</p>
       </div>
     );
@@ -315,7 +316,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
 
           <button
             type="button"
-            className={`cli-btn ${styles["ts-refresh-btn"]}${scan || refreshing ? " spinning" : ""}`}
+            className={settingsCx("cli-btn", styles["ts-refresh-btn"], (scan || refreshing) && "spinning")}
             disabled={busy}
             title={refreshTitle}
             onClick={() => void loadSnapshot(period, sourceFilter, true)}
@@ -327,7 +328,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       </div>
 
       {error && (
-        <div className="cli-inline-alert" role="alert">
+        <div className={settingsCx("cli-inline-alert")} role="alert">
           {error}
         </div>
       )}
@@ -335,7 +336,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       {/* 总览 4 指标卡 */}
       <div className={styles["ts-kpi-grid"]}>
         {metrics.map(({ label, value, detail, title }) => (
-          <div key={label} className={`settings-card ${styles["ts-kpi"]}`}>
+          <div key={label} className={settingsCx("settings-card", styles["ts-kpi"])}>
             <span className={styles["ts-kpi-label"]}>{label}</span>
             <strong className={styles["ts-kpi-value"]}>
               {pending ? <span className={styles["ts-placeholder"]} /> : value ?? "—"}
@@ -348,7 +349,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       </div>
 
       {/* Token 构成条 */}
-      <div className={`settings-card ${styles["ts-section-card"]}`}>
+      <div className={settingsCx("settings-card", styles["ts-section-card"])}>
         <div className={styles["ts-card-head"]}>
           <h4>{ts.composition.title}</h4>
           <span className={styles["ts-muted-meta"]}>
@@ -421,7 +422,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       </div>
 
       {/* 时间趋势柱状图 */}
-      <div className={`settings-card ${styles["ts-section-card"]}`}>
+      <div className={settingsCx("settings-card", styles["ts-section-card"])}>
         <div className={styles["ts-card-head"]}>
           <h4>{ts.trend.title}</h4>
           <span className={`${styles["ts-muted-meta"]} ${styles["ts-hover-readout"]}`}>
@@ -546,7 +547,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       </div>
 
       {/* 每日消耗热力图（GitHub 风格近 36 周） */}
-      <div className={`settings-card ${styles["ts-section-card"]}`}>
+      <div className={settingsCx("settings-card", styles["ts-section-card"])}>
         <div className={styles["ts-card-head"]}>
           <h4>{ts.heatmap.title}</h4>
           <span className={`${styles["ts-muted-meta"]} ${styles["ts-hover-readout"]}`}>
@@ -611,7 +612,7 @@ export function TokenStatsPanel({ active, initialData = null, fetchStats, sessio
       </div>
 
       {/* 多维排行：按模型 / 按项目 / 按来源 */}
-      <div className={`settings-card ${styles["ts-section-card"]}`}>
+      <div className={settingsCx("settings-card", styles["ts-section-card"])}>
         <div className={styles["ts-card-head"]}>
           <div className="ts-seg ts-seg-sm" role="tablist" aria-label={ts.breakdown.title}>
             <button

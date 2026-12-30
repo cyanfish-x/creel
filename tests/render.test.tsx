@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../src/settings";
 import { I18nProvider } from "../src/i18n";
 import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
+import { settingsStyles } from "../src/settingsStyles";
 import { receive, type Chat, type Event } from "../src/chat";
 
 test("Codex 浏览器指令按消息识别，流式、历史、摘要与复制一致", () => {
@@ -441,8 +442,8 @@ test("权限设置页以图标悬停气泡展示说明，高风险权限标记�
   expect(safeHtml).toContain('aria-describedby="settings-perm-tip-agy"');
   expect(safeHtml).toContain(en.permissionModes["read-only"].description);
   expect(safeHtml).toContain(en.permissionModes.ask.description);
-  expect(safeHtml).not.toContain("settings-risky-note");
-  expect(safeHtml).not.toContain("settings-hint risky");
+  expect(safeHtml).not.toContain(settingsStyles["settings-risky-note"]);
+  expect(safeHtml).not.toContain(`${settingsStyles["settings-hint"]} ${settingsStyles.risky}`);
 
   const riskyHtml = renderToStaticMarkup(
     <SettingsDialog
@@ -453,10 +454,10 @@ test("权限设置页以图标悬停气泡展示说明，高风险权限标记�
       onChange={() => {}}
     />,
   );
-  expect(riskyHtml).toContain("settings-hint risky");
+  expect(riskyHtml).toContain(`${settingsStyles["settings-hint"]} ${settingsStyles.risky}`);
   expect(riskyHtml).toContain(en.permissionModes.full.description);
   expect(riskyHtml).toContain(en.permissionModes.turbo.description);
-  expect(riskyHtml).not.toContain("settings-risky-note");
+  expect(riskyHtml).not.toContain(settingsStyles["settings-risky-note"]);
 });
 
 test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联展开全文，失败时保留错误详情", () => {

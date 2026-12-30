@@ -42,7 +42,7 @@ import {
   type StorageStats,
 } from "./storage";
 import { TokenStatsPanel, TokenStatsSession } from "./TokenStatsPanel";
-import "./settings.css";
+import { settingsCx } from "./settingsStyles";
 
 export type SectionId =
   | "general"
@@ -243,16 +243,16 @@ function PermissionHint({
   const s = useStrings();
   if (!description) return null;
   return (
-    <span className={risky ? "settings-hint risky" : "settings-hint"}>
+    <span className={settingsCx(risky ? "settings-hint risky" : "settings-hint")}>
       <button
         type="button"
-        className="settings-hint-trigger"
+        className={settingsCx("settings-hint-trigger")}
         aria-label={s.cli.hintLabel(label)}
         aria-describedby={id}
       >
         <Icon name={risky ? "alert" : "info"} />
       </button>
-      <span id={id} role="tooltip" className="settings-tooltip">
+      <span id={id} role="tooltip" className={settingsCx("settings-tooltip")}>
         {description}
       </span>
     </span>
@@ -507,7 +507,7 @@ export function SettingsDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="settings-dialog"
+      className={settingsCx("settings-dialog")}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -516,9 +516,9 @@ export function SettingsDialog({
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="settings-shell">
-        <aside className="settings-nav">
-          <div className="settings-search">
+      <div className={settingsCx("settings-shell")}>
+        <aside className={settingsCx("settings-nav")}>
+          <div className={settingsCx("settings-search")}>
             <Icon name="search" />
             <input
               ref={searchRef}
@@ -529,47 +529,47 @@ export function SettingsDialog({
               aria-label={strings.settings.searchAria}
             />
           </div>
-          <nav className="settings-nav-list">
+          <nav className={settingsCx("settings-nav-list")}>
             {groups.length ? (
               groups.map(([group, items]) => (
-                <div key={group} className="settings-group">
-                  <div className="settings-group-label">{group}</div>
+                <div key={group} className={settingsCx("settings-group")}>
+                  <div className={settingsCx("settings-group-label")}>{group}</div>
                   {items.map((item) => (
                     <button
                       key={item.id}
                       type="button"
                       className={
-                        activeSection === item.id
+                        settingsCx(activeSection === item.id
                           ? "settings-nav-item active"
-                          : "settings-nav-item"
+                          : "settings-nav-item")
                       }
                       onClick={() => switchSection(item.id)}
                     >
                       <Icon name={item.icon} />
                       <span>{item.label}</span>
-                      {item.id === "about" && availableVersion && <i className="update-dot" />}
-                      {item.id === "cli" && cliHasUpdate && <i className="update-dot" />}
+                      {item.id === "about" && availableVersion && <i className={settingsCx("update-dot")} />}
+                      {item.id === "cli" && cliHasUpdate && <i className={settingsCx("update-dot")} />}
                     </button>
                   ))}
                 </div>
               ))
             ) : (
-              <div className="settings-empty-nav">
+              <div className={settingsCx("settings-empty-nav")}>
                 {strings.settings.emptyNav}
               </div>
             )}
           </nav>
         </aside>
 
-        <section className="settings-pane">
-          <div className="settings-pane-head">
+        <section className={settingsCx("settings-pane")}>
+          <div className={settingsCx("settings-pane-head")}>
             <div>
               <h2>{headerTitle}</h2>
               <p>{headerDesc}</p>
             </div>
             <button
               type="button"
-              className="settings-close"
+              className={settingsCx("settings-close")}
               title={strings.settings.close}
               aria-label={strings.settings.close}
               onClick={onClose}
@@ -578,20 +578,20 @@ export function SettingsDialog({
             </button>
           </div>
 
-          <div className="settings-body" key={activeSection}>
+          <div className={settingsCx("settings-body")} key={activeSection}>
             {activeSection === "appearance" ? (
               <Appearance />
             ) : activeSection === "general" ? (
               <>
-                <div className="settings-section">
+                <div className={settingsCx("settings-section")}>
                   <h3>{strings.settings.general.appearanceTitle}</h3>
-                  <div className="settings-card">
-                    <div className="settings-row">
-                      <div className="settings-row-info">
+                  <div className={settingsCx("settings-card")}>
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
                         <strong>{strings.settings.general.languageLabel}</strong>
                         <span>{strings.settings.general.languageDesc}</span>
                       </div>
-                      <div className="settings-row-control">
+                      <div className={settingsCx("settings-row-control")}>
                         <Select
                           label={strings.settings.general.languageLabel}
                           value={settings.locale}
@@ -600,12 +600,12 @@ export function SettingsDialog({
                         />
                       </div>
                     </div>
-                    <div className="settings-row">
-                      <div className="settings-row-info">
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
                         <strong>{strings.settings.general.closeLabel}</strong>
                         <span>{strings.settings.general.closeDesc}</span>
                       </div>
-                      <div className="settings-row-control">
+                      <div className={settingsCx("settings-row-control")}>
                         <Select
                           label={strings.settings.general.closeLabel}
                           value={settings.closeMode ?? "busy"}
@@ -630,9 +630,9 @@ export function SettingsDialog({
               </>
             ) : activeSection === "permissions" &&
               visiblePermissionAgents.length > 0 ? (
-              <div className="settings-section">
+              <div className={settingsCx("settings-section")}>
                 <h3>{strings.permissionsUi.sectionTitle}</h3>
-                <div className="settings-card">
+                <div className={settingsCx("settings-card")}>
                   {visiblePermissionAgents.map((desc) => {
                     const modes = getPermissionModes(desc.id);
                     const currentVal =
@@ -646,11 +646,11 @@ export function SettingsDialog({
                       ];
                     const rowLabel = strings.permissionsUi.defaultLabel(desc.name);
                     return (
-                      <div key={desc.id} className="settings-row">
-                        <div className="settings-row-info">
+                      <div key={desc.id} className={settingsCx("settings-row")}>
+                        <div className={settingsCx("settings-row-info")}>
                           <strong>{rowLabel}</strong>
                         </div>
-                        <div className="settings-row-control">
+                        <div className={settingsCx("settings-row-control")}>
                           <PermissionHint
                             id={`settings-perm-tip-${desc.id}`}
                             label={rowLabel}
@@ -704,25 +704,25 @@ export function SettingsDialog({
                 onOpenOnboarding={onOpenOnboarding}
               />
             ) : activeSection === "storage" ? (
-              <div className="settings-section storage-sections">
+              <div className={settingsCx("settings-section storage-sections")}>
                 {storageError && (
-                  <div className="cli-inline-alert" role="alert">
+                  <div className={settingsCx("cli-inline-alert")} role="alert">
                     {storageError}
                   </div>
                 )}
                 {storageNotice && (
-                  <div className="storage-notice" role="status">
+                  <div className={settingsCx("storage-notice")} role="status">
                     {storageNotice}
                   </div>
                 )}
 
                 <div>
-                  <div className="cli-section-bar">
+                  <div className={settingsCx("cli-section-bar")}>
                     <h3>{strings.storageUi.overviewTitle}</h3>
                     {onRefreshStorage && (
                       <button
                         type="button"
-                        className="storage-refresh"
+                        className={settingsCx("storage-refresh")}
                         title={
                           storageLoading
                             ? strings.storageUi.counting
@@ -737,8 +737,8 @@ export function SettingsDialog({
                       </button>
                     )}
                   </div>
-                  <div className="settings-card storage-card">
-                    <div className="storage-summary-line">
+                  <div className={settingsCx("settings-card storage-card")}>
+                    <div className={settingsCx("storage-summary-line")}>
                       <strong>
                         {storageLoading && !storageStats
                           ? strings.storageUi.countingDetail
@@ -746,10 +746,10 @@ export function SettingsDialog({
                             ? formatStorageSummary(storageStats, strings)
                             : strings.storageUi.noStats}
                       </strong>
-                      <div className="cli-actions">
+                      <div className={settingsCx("cli-actions")}>
                         <button
                           type="button"
-                          className="cli-btn"
+                          className={settingsCx("cli-btn")}
                           disabled={storageBusy || !onPickStorageDir}
                           onClick={() => onPickStorageDir?.()}
                         >
@@ -757,7 +757,7 @@ export function SettingsDialog({
                         </button>
                         <button
                           type="button"
-                          className="cli-btn"
+                          className={settingsCx("cli-btn")}
                           disabled={!onOpenStorageDir}
                           onClick={() => onOpenStorageDir?.()}
                         >
@@ -766,7 +766,7 @@ export function SettingsDialog({
                         {storageStats && !storageStats.isDefault && (
                           <button
                             type="button"
-                            className="cli-btn"
+                            className={settingsCx("cli-btn")}
                             disabled={storageBusy || !onResetStorageDir}
                             onClick={() => onResetStorageDir?.()}
                           >
@@ -775,15 +775,15 @@ export function SettingsDialog({
                         )}
                       </div>
                     </div>
-                    <div className="cli-meta-row storage-path-row">
+                    <div className={settingsCx("cli-meta-row storage-path-row")}>
                       <dt>{strings.storageUi.locationLabel}</dt>
-                      <dd className="cli-path-cell">
+                      <dd className={settingsCx("cli-path-cell")}>
                         {storageStats && (
                           <span
                             className={
-                              storageStats.isDefault
+                              settingsCx(storageStats.isDefault
                                 ? "cli-source-tag"
-                                : "cli-source-tag manual"
+                                : "cli-source-tag manual")
                             }
                           >
                             {storageStats.isDefault
@@ -792,7 +792,7 @@ export function SettingsDialog({
                           </span>
                         )}
                         <span
-                          className="cli-path-text"
+                          className={settingsCx("cli-path-text")}
                           title={storageStats?.dir}
                         >
                           {storageStats?.dir || "—"}
@@ -804,9 +804,9 @@ export function SettingsDialog({
 
                 <div>
                   <h3>{strings.storageUi.policyTitle}</h3>
-                  <div className="settings-card">
-                    <div className="settings-row">
-                      <div className="settings-row-info">
+                  <div className={settingsCx("settings-card")}>
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
                         <strong>{strings.storageUi.quotaLabel}</strong>
                         <span>{strings.storageUi.quotaDesc}</span>
                       </div>
@@ -826,8 +826,8 @@ export function SettingsDialog({
                         }}
                       />
                     </div>
-                    <div className="settings-row">
-                      <div className="settings-row-info">
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
                         <strong>{strings.storageUi.retentionLabel}</strong>
                         <span>{strings.storageUi.retentionDesc}</span>
                       </div>
@@ -854,33 +854,33 @@ export function SettingsDialog({
 
                 <div>
                   <h3>{strings.storageUi.manualTitle}</h3>
-                  <div className="settings-card">
-                    <div className="settings-row">
-                      <div className="settings-row-info">
+                  <div className={settingsCx("settings-card")}>
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
                         <strong>{strings.storageUi.cleanupExpiredTitle}</strong>
                         <span>{strings.storageUi.cleanupExpiredDesc}</span>
                       </div>
                       <button
                         type="button"
-                        className="cli-btn"
+                        className={settingsCx("cli-btn")}
                         disabled={storageBusy || !onCleanupStorage}
                         onClick={() => onCleanupStorage?.("expired")}
                       >
                         {strings.storageUi.cleanupExpiredTitle}
                       </button>
                     </div>
-                    <div className="settings-row">
-                      <div className="settings-row-info">
+                    <div className={settingsCx("settings-row")}>
+                      <div className={settingsCx("settings-row-info")}>
                         <strong>{strings.storageUi.clearAllTitle}</strong>
-                        <span className="settings-risky-note">
+                        <span className={settingsCx("settings-risky-note")}>
                           {strings.storageUi.clearAllDesc}
                         </span>
                       </div>
                       {confirmClearAll ? (
-                        <div className="storage-confirm-actions">
+                        <div className={settingsCx("storage-confirm-actions")}>
                           <button
                             type="button"
-                            className="cli-btn storage-btn-danger"
+                            className={settingsCx("cli-btn storage-btn-danger")}
                             disabled={storageBusy || !onCleanupStorage}
                             onClick={() => {
                               setConfirmClearAll(false);
@@ -891,7 +891,7 @@ export function SettingsDialog({
                           </button>
                           <button
                             type="button"
-                            className="cli-btn"
+                            className={settingsCx("cli-btn")}
                             disabled={storageBusy}
                             onClick={() => setConfirmClearAll(false)}
                           >
@@ -901,7 +901,7 @@ export function SettingsDialog({
                       ) : (
                         <button
                           type="button"
-                          className="cli-btn storage-btn-danger-outline"
+                          className={settingsCx("cli-btn storage-btn-danger-outline")}
                           disabled={storageBusy || !onCleanupStorage}
                           onClick={() => setConfirmClearAll(true)}
                         >
@@ -913,13 +913,13 @@ export function SettingsDialog({
                 </div>
               </div>
             ) : activeSection === "tokenStats" ? (
-              <div className="settings-section">
+              <div className={settingsCx("settings-section")}>
                 {open && <TokenStatsPanel active session={statsSession} />}
               </div>
             ) : activeSection === "about" ? (
               <AboutSection tasksRunning={tasksRunning} />
             ) : (
-              <div className="settings-empty-pane">
+              <div className={settingsCx("settings-empty-pane")}>
                 {strings.settings.emptyBody}
               </div>
             )}

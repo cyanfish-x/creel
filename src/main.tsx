@@ -44,6 +44,7 @@ import type { UsageSnapshot } from "./usage";
 import { resolveMode, selectModel, trySelectModel, type Catalog } from "./models";
 import { Select } from "./Select";
 import mentionStyles from "./mention.module.css";
+import { settingsCx } from "./settingsStyles";
 import {
   getAgentDescriptor,
   getAgentDisplayName,
@@ -3750,17 +3751,17 @@ function App({
               })()}
             </div>
           )}
-          <footer className="sidebar-foot">
+          <footer className={settingsCx("sidebar-foot")}>
             <button
               type="button"
-              className="settings-trigger"
+              className={settingsCx("settings-trigger")}
               title={strings.settings.title}
               onClick={() => openSettings("general")}
             >
               <Icon name="settings" />
               <span>{strings.settings.title}</span>
               {(availableVersion || hasAnyCliUpdate(cliEnv, cliLatestVersions)) && (
-                <i className="update-dot" role="img" aria-label={availableVersion ? strings.settings.about.updateAvailable(availableVersion) : strings.cli.agentUpdates} />
+                <i className={settingsCx("update-dot")} role="img" aria-label={availableVersion ? strings.settings.about.updateAvailable(availableVersion) : strings.cli.agentUpdates} />
               )}
             </button>
           </footer>
