@@ -34,16 +34,35 @@ fn part(p: &Value) -> Option<Value> {
         _ => None,
     }
 }
+fn message_blocks(info: &Value, parts: &[Value]) -> Vec<Value> {
+    // ZCode 在 step-finish 后追加浏览器收尾记录。将其归入执行过程，
+    // 保留工具详情，同时让 Reply 的折叠边界停在最终正文之前。
+    let mut split = parts.len();
+    if info["role"] == "assistant" && info["finish"] == "stop" {
+        while split > 0 {
+            let p = &parts[split - 1];
+            if p["type"] != "tool" || p["state"]["input"]["source"] != "browser_turn_end" {
+                break;
+            }
+            split -= 1;
+        }
+    }
+    let mut blocks: Vec<_> = parts[..split].iter().filter_map(part).collect();
+    if split < parts.len() {
+        let at = blocks
+            .iter()
+            .rposition(|b| !b.is_string())
+            .map_or(0, |i| i + 1);
+        blocks.splice(at..at, parts[split..].iter().filter_map(part));
+    }
+    blocks
+}
+
 pub(super) fn replay(messages: &[Value]) -> Value {
     let mut turns = Vec::<Value>::new();
     for m in messages {
         let info = &m["info"];
-        let blocks: Vec<_> = m["parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(part)
-            .collect();
+        let blocks = message_blocks(info, m["parts"].as_array().map_or(&[], Vec::as_slice));
         let text = blocks
             .iter()
             .filter_map(Value::as_str)
@@ -161,7 +180,7 @@ pub(super) fn final_blocks(messages: &[Value]) -> Option<Value> {
             continue;
         }
         if m["info"]["role"] == "assistant" {
-            blocks.extend(parts.iter().filter_map(part))
+            blocks.extend(message_blocks(&m["info"], parts))
         }
     }
     (!blocks.is_empty()).then(|| json!({"transcriptBlocks":blocks}))

@@ -2,6 +2,28 @@ use super::*;
 use std::{fs, sync::Mutex};
 
 #[test]
+fn browser_cleanup_preserves_final_text_in_history_and_snapshot() {
+    let user = json!({"info":{"role":"user"},"parts":[{"type":"text","text":"q"}]});
+    let mut answer = json!({"info":{"role":"assistant","finish":"stop"},"parts":[
+        {"type":"reasoning","text":"idea"},
+        {"type":"text","text":"a"},{"type":"text","text":"b"},{"type":"step-finish"},
+        {"type":"tool","tool":"mcp__node_repl__js","callId":"end",
+         "state":{"input":{"source":"browser_turn_end"},"status":"completed","output":"done"}}
+    ]});
+    let history = replay(&[user, answer.clone()]);
+    let blocks = &history["turns"][0]["blocks"];
+    assert_eq!(blocks[0]["kind"], "reasoning");
+    assert_eq!(blocks[1]["detail"], "done");
+    assert_eq!(blocks[2], "a");
+    assert_eq!(blocks[3], "b");
+    assert_eq!(history["turns"][0]["reply"], "a\n\nb");
+    let snapshot = |m| transcript::final_blocks(&[m]).unwrap();
+    assert_eq!(&snapshot(answer.clone())["transcriptBlocks"], blocks);
+    answer["parts"][4]["state"]["input"] = json!({});
+    assert_eq!(snapshot(answer)["transcriptBlocks"][3]["id"], "end");
+}
+
+#[test]
 fn only_full_access_is_marked_dangerous() {
     let modes = permission_modes();
     assert_eq!(modes.len(), 3);
