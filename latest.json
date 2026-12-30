@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0-alpha.11",
-  "notes": "新功能\n- 对话回复和 Markdown 预览支持数学公式与常用 Mermaid 图表，可复制公式、查看图表源码或放大图表。\n- 文件树和 Git 变更列表支持右键复制路径、在资源管理器中定位文件或将文件引用插入聊天草稿。\n- Git 面板定期获取远端更新并刷新提交计数，合并时自动填入合并说明。\n- 助手设置按安装渠道显示更新方式，Codex 可选择跟随桌面端更新。\n\n体验优化\n- 重新启动后恢复窗口位置、大小和最大化状态。左右栏分别记忆宽度，双击分隔线可恢复默认宽度。\n- 文件树新增类型图标，空间不足时目录浮在预览上方。右键菜单支持键盘导航。\n- 缩短 Antigravity 连续对话的等待时间，仅安装桌面端时会提示补装 CLI。\n\n功能调整\n- 每次启动默认收起右栏，打开工具时展开。\n\n问题修复\n- 修复加载历史记录时新消息可能被覆盖的问题。消息未送达时恢复草稿，并在侧栏提示失败。\n- 修复中文路径和带特殊字符的文件引用无法正确打开的问题。\n- 修复 ZCode 重复弹出同一权限请求的问题。",
-  "pub_date": "2026-12-30T01:58:15.282Z",
+  "version": "0.1.0-alpha.12",
+  "notes": "重要提示\n- 已升级至 v0.1.0-alpha.11 的用户启动后会遇到白屏且无法使用应用内更新，请前往 Release 页面手动下载并安装 v0.1.0-alpha.12 覆盖恢复。\n\n新功能\n- 设置页新增 Git 自动获取远端更改选项，可选择仅当前上游远端、所有远端或关闭；Git 面板同步展示上次检查时间与失败原因。\n\n体验优化\n- 下拉选择菜单在底部或顶部空间不足时自动翻转方向，并在可视区受限时支持滚动。\n\n问题修复\n- 修复 v0.1.0-alpha.11 因打包入口异常导致的启动白屏问题。\n- 修复 Git 远端操作并发协调与自动获取冷却边界问题。",
+  "pub_date": "2026-12-30T07:38:30.222Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdEpXYlMyUnB1Z3N0MlNUeWtabG9PNDU5UHg5THRpRDJDWXB3d3NCUE9OTUNVYnRLZ3dldDlzY3FyZ2RzbDM1Ty83NXp5NHV4K3VrTi9aNVFnNUpBbGdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTk1ODk0CWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjExCm5jSmhZSDJxbFBuMHhranBhTmdHWUUyc2kvLzJ3NkxLcG5oNTNoQitGd1JyNml0ZjBlRHIzRnh5d2paeGxmL3BvSWs4OUF5eXRnb2xJK1VBT2VRN0FnPT0K",
-      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.11/Creel_0.1.0-alpha.11_windows_x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdENUZWJVWWQyUmhxL2RhU1lkdFJ5YXMwdVkwVkczMmUrdDdSbkJDSGY5eDIrYzZLSm1SUjVQSk0rWnBkTW1BUVdoZHhyaXhTWWs0UkRGVzU5VkhmWEFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjE2MzA5CWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjEyCmFFRTVrSFNsVWw4QnlsaVNBbys2KzlhREIrQnNpNmVTeEpiL21oRlZWRG1ZbGIyL01KSTNySmkxd0tJaDkwTVhPNUhKejJhdC9iYmpnUGxvc2x0ekRnPT0K",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.12/Creel_0.1.0-alpha.12_windows_x64.exe"
     }
   }
 }
