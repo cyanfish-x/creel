@@ -1,3 +1,4 @@
+import { dockCx, dockStyles } from "./dockStyles";
 import { useEffect, useState, type ReactNode } from "react";
 import { FileContextMenu, type FileTarget } from "./FileContextMenu";
 import { TreeIcon } from "./TreeIcon";
@@ -87,7 +88,7 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
         return (
           <div key={`d:${entry.path}`}>
             <button
-              className="fvTreeRow"
+              className={dockCx("fvTreeRow")}
               style={{ paddingLeft: 8 + depth * 14 }}
               title={entry.path}
               onContextMenu={openMenu}
@@ -96,7 +97,7 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
             >
               <Icon name={isOpen ? "down" : "right"} />
               <TreeIcon name={entry.name} directory open={isOpen} />
-              <span className="clip">{entry.name}</span>
+              <span className={dockCx("clip")}>{entry.name}</span>
             </button>
             {isOpen && renderTree(entry.path, depth + 1)}
           </div>
@@ -107,7 +108,7 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
         <button
           key={`f:${entry.path}`}
           onContextMenu={openMenu}
-          className={active ? "fvTreeRow active" : "fvTreeRow"}
+          className={dockCx(active ? "fvTreeRow active" : "fvTreeRow")}
           style={{ paddingLeft: 26 + depth * 14 }}
           title={entry.path}
           onClick={() => {
@@ -116,7 +117,7 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
           }}
         >
           <TreeIcon name={entry.name} />
-          <span className="clip">{entry.name}</span>
+          <span className={dockCx("clip")}>{entry.name}</span>
         </button>
       );
     });
@@ -126,24 +127,24 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
     <>
         <aside
           ref={treeRef}
-          className="fvTree"
+          className={dockCx("fvTree")}
           aria-label={s.fileTab.fileTreeAria}
           aria-hidden={!treeOpen}
         >
           {treeOpen && !overlay && (
             <div
-              className={treeResizing ? "fvTreeGrip active" : "fvTreeGrip"}
+              className={dockCx(treeResizing ? "fvTreeGrip active" : "fvTreeGrip")}
               role="separator"
               aria-orientation="vertical"
               aria-label={s.fileTab.resizeTreeAria}
               {...grip}
             />
           )}
-          <div className="fvTreeInner">
-            <div className="fvTreeHead">
-              <span className="clip">{projectLabel}</span>
+          <div className={dockCx("fvTreeInner")}>
+            <div className={dockCx("fvTreeHead")}>
+              <span className={dockCx("clip")}>{projectLabel}</span>
               <button
-                className={treeLoading ? "fvIconBtn pending" : "fvIconBtn"}
+                className={dockCx(treeLoading ? "fvIconBtn pending" : "fvIconBtn")}
                 title={s.fileTab.refreshTree}
                 aria-label={s.fileTab.refreshTree}
                 tabIndex={treeOpen ? 0 : -1}
@@ -152,7 +153,7 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
                 <Icon name="refresh" />
               </button>
             </div>
-            <div className="fvTreeList">{renderTree("", 0)}</div>
+            <div className={dockCx("fvTreeList")}>{renderTree("", 0)}</div>
           </div>
         </aside>
       {target && <FileContextMenu target={target} onClose={() => setTarget(null)}

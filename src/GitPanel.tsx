@@ -7,7 +7,7 @@ import {Icon} from "./Icon";
 import {Patch,GitHistory,GitStashes} from "./GitHistory";
 import {ConflictView} from "./GitConflict";
 import {git,groups,counts,fileName,buildTree,parseStashTitle,clampPaneHeight,resolvePaneHeights,PANE_HEADER_HEIGHT,MIN_PANE_HEIGHT,type Status,type Stash,type Branches,type Change,type Operation,type Params,type TreeNode} from "./git";
-import "./git.css";
+import { gitCx, gitStyles } from "./gitStyles";
 import {fetchIfDue, manualFetch} from "./gitFetch";
 
 type Props={project:number;activity:string;syncKey?:number;onStatus?:(status:Status|null)=>void;onDraftChange?:(project:number,text:string)=>void;close:()=>void;drafts:Map<number,string>};
@@ -53,11 +53,11 @@ function Modal({prompt:p,close}:{prompt:Prompt;close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [value,set]=useState(p.field??"");
  useEffect(()=>{dialog.current?.showModal()},[]);
- return <dialog className="gDialog" aria-label={p.title} ref={dialog} onCancel={close}>
- <div className="gRow"><strong>{p.title}</strong><button className="push" aria-label={s.common.close} onClick={close}>×</button></div>
+ return <dialog className={gitCx("gDialog")} aria-label={p.title} ref={dialog} onCancel={close}>
+ <div className={gitCx("gRow")}><strong>{p.title}</strong><button className={gitCx("push")} aria-label={s.common.close} onClick={close}>×</button></div>
  {p.field!==undefined&&<textarea aria-label={s.git.editCommitMsg} value={value} onChange={e=>set(e.target.value)}/>}
  {p.content}
- {p.accept&&<div className="gRow gConfirm"><button onClick={close}>{s.common.cancel}</button><button disabled={p.field!==undefined&&!value.trim()} className={p.danger?"danger":"yes"} onClick={()=>{close();p.accept?.(value)}}>{p.label}</button></div>}
+ {p.accept&&<div className={gitCx("gRow gConfirm")}><button onClick={close}>{s.common.cancel}</button><button disabled={p.field!==undefined&&!value.trim()} className={gitCx(p.danger?"danger":"yes")} onClick={()=>{close();p.accept?.(value)}}>{p.label}</button></div>}
  </dialog>
 }
 function ChangeList({project,files,kind,tree=false,revision,busy=false,act,discard,onContextMenu}:{project:number;files:Change[];kind:"merge"|"staged"|"work";tree?:boolean;revision:string;busy?:boolean;act:(op:Operation,params?:Params)=>void;discard:(files:Change[],all:boolean)=>void;onContextMenu:(e:ReactMouseEvent,file:Change)=>void}){
@@ -77,10 +77,10 @@ function ChangeList({project,files,kind,tree=false,revision,busy=false,act,disca
   const locked=f.submodule||f.path.endsWith("/");
   const canStage=!locked;
   return <div key={f.path}>
-  <div className="gRow gFile" onContextMenu={e=>onContextMenu(e,f)}>
-  <button className="gEntry" style={depth?{paddingLeft:10+depth*14}:undefined} title={f.original?f.original+" → "+f.path:f.path} aria-expanded={path===f.path} onClick={()=>select(path===f.path?"":f.path)}>
-  <Icon name="file"/><span className="clip">{fileName(f.path)}</span><b className={"push "+(merge||code==="D"||locked?"negative":"AU".includes(code)?"positive":"")}>{code}</b></button>
-  {!staged&&!merge&&!locked&&<button className="gDiscard" title={code==="U"?s.git.moveToTrash:s.git.discardChanges} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
+  <div className={gitCx("gRow gFile")} onContextMenu={e=>onContextMenu(e,f)}>
+  <button className={gitCx("gEntry")} style={depth?{paddingLeft:10+depth*14}:undefined} title={f.original?f.original+" → "+f.path:f.path} aria-expanded={path===f.path} onClick={()=>select(path===f.path?"":f.path)}>
+  <Icon name="file"/><span className={gitCx("clip")}>{fileName(f.path)}</span><b className={gitCx("push "+(merge||code==="D"||locked?"negative":"AU".includes(code)?"positive":""))}>{code}</b></button>
+  {!staged&&!merge&&!locked&&<button className={gitCx("gDiscard")} title={code==="U"?s.git.moveToTrash:s.git.discardChanges} onClick={()=>discard([f],false)}><Icon name={code==="U"?"trash":"undo"}/></button>}
   <button disabled={!canStage||busy} title={locked?s.git.handleManually:merge?s.git.markResolved:staged?s.git.unstage:s.git.stage} onClick={()=>act(op,merge?{path:f.path,mode:"mark"}:{path:f.path})}><Icon name={symbol}/></button></div>
   {path===f.path&&(merge?<ConflictView {...{project,path:f.path,revision,busy,act}}/>:<Patch {...{project,path,staged,revision}}/>)}
   </div>
@@ -90,34 +90,34 @@ function ChangeList({project,files,kind,tree=false,revision,busy=false,act,disca
    if(n.kind==="file")return row(n.file,depth);
    const expanded=!closed.has(n.path);
    return <div key={"dir:"+n.path}>
-   <button className="gEntry gDir" style={{paddingLeft:6+depth*14}} title={n.path} aria-expanded={expanded} onClick={()=>fold(n.path)}>
-   <Icon name={expanded?"down":"right"}/><Icon name="folder"/><span className="clip">{n.name}</span></button>
+   <button className={gitCx("gEntry gDir")} style={{paddingLeft:6+depth*14}} title={n.path} aria-expanded={expanded} onClick={()=>fold(n.path)}>
+   <Icon name={expanded?"down":"right"}/><Icon name="folder"/><span className={gitCx("clip")}>{n.name}</span></button>
    {expanded&&nodes(n.children,depth+1)}
    </div>
   });
  }
- return <div className={"gGroup"+(merge?" merge":"")+(open?" open":"")}>
- <div className="gRow gSection"><button aria-expanded={open} onClick={()=>toggle(!open)}><Icon name={open?"down":"right"}/>{merge?s.git.mergeChanges:staged?s.git.staged:s.git.changes}<small className={merge?"negative":undefined}>{files.length}</small></button>
+ return <div className={gitCx("gGroup"+(merge?" merge":"")+(open?" open":""))}>
+ <div className={gitCx("gRow gSection")}><button aria-expanded={open} onClick={()=>toggle(!open)}><Icon name={open?"down":"right"}/>{merge?s.git.mergeChanges:staged?s.git.staged:s.git.changes}<small className={gitCx(merge?"negative":undefined)}>{files.length}</small></button>
  {!staged&&!merge&&<button title={s.git.discardAll} onClick={()=>discard(files,true)}><Icon name="undo"/></button>}
  {!merge&&<button title={staged?s.git.unstageAll:s.git.stageAll} onClick={()=>act(op)}><Icon name={symbol}/></button>}</div>
- {open&&<div className="gList">{tree?nodes(buildTree(files)):files.map(f=>row(f))}</div>}
+ {open&&<div className={gitCx("gList")}>{tree?nodes(buildTree(files)):files.map(f=>row(f))}</div>}
  </div>
 }
 function BranchList({data,branch,choose,remove}:{data:Branches;branch:string;choose:(op:Operation,name:string)=>void;remove:(name:string,hash:string)=>void}){
  const s=useStrings();
  const [name,set]=useState("");
  return <>
- <form className="gRow" onSubmit={e=>{e.preventDefault();choose("create",name.trim())}}>
+ <form className={gitCx("gRow")} onSubmit={e=>{e.preventDefault();choose("create",name.trim())}}>
  <input placeholder={s.git.newBranchPlaceholder(branch)} aria-label={s.git.newBranchAria} value={name} onChange={e=>set(e.target.value)}/>
- <button className="yes" disabled={!name.trim()}>{s.git.createAndSwitch}</button></form>
- <div className="gNote">{s.git.localBranches}</div>
- {data.local.map(l=><div className="gRow" key={l.name}>
- <button className="gEntry" title={l.name} onClick={()=>choose("switch",l.name)}><Icon name={l.name===branch?"check":"git"}/><span className="clip">{l.name}</span></button>
+ <button className={gitCx("yes")} disabled={!name.trim()}>{s.git.createAndSwitch}</button></form>
+ <div className={gitCx("gNote")}>{s.git.localBranches}</div>
+ {data.local.map(l=><div className={gitCx("gRow")} key={l.name}>
+ <button className={gitCx("gEntry")} title={l.name} onClick={()=>choose("switch",l.name)}><Icon name={l.name===branch?"check":"git"}/><span className={gitCx("clip")}>{l.name}</span></button>
  {l.name!==branch&&<button title={s.git.deleteMergedBranch} onClick={()=>remove(l.name,l.oid)}><Icon name="trash"/></button>}</div>)}
- <div className="gNote">{s.git.remoteBranches}</div>
+ <div className={gitCx("gNote")}>{s.git.remoteBranches}</div>
  {data.remote.map(n=>{
  const local=n.slice(n.indexOf("/")+1),exists=data.local.some(l=>l.name===local);
- return <button className="gEntry" key={n} title={n} onClick={()=>choose(exists?"switch":"checkout",exists?local:n)}><Icon name="git"/><span className="clip">{n}</span><small className="push">{exists?s.git.switchLocal:s.git.checkout}</small></button>
+ return <button className={gitCx("gEntry")} key={n} title={n} onClick={()=>choose(exists?"switch":"checkout",exists?local:n)}><Icon name="git"/><span className={gitCx("clip")}>{n}</span><small className={gitCx("push")}>{exists?s.git.switchLocal:s.git.checkout}</small></button>
  })}
  </>
 }
@@ -208,7 +208,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    }
    function outside(e:PointerEvent){
     const target=e.target as Element|null;
-    if(!target?.closest(".gMenu,.gMore"))toggleMenu(false);
+    if(!target?.closest(`.${gitStyles.gMenu},.${gitStyles.gMore}`))toggleMenu(false);
    }
    document.addEventListener("keydown",key);document.addEventListener("pointerdown",outside);
    return ()=>{
@@ -273,21 +273,21 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
    if(mode==="branches")ask({title:strings.git.branchesTitle,content:<BranchList data={data} branch={status!.branch||"HEAD"}
      choose={(op,name)=>act(op,{name})} remove={(name,hash)=>ask({title:strings.git.deleteBranchTitle,content:<p>{strings.git.deleteBranchBody(name)}</p>,label:strings.git.deleteBtn,danger:true,accept:()=>act("delete",{name,hash})})}/>});
    else if(mode==="publish")ask({title:strings.git.publishTitle,content:!data.remotes.length?<p>{strings.git.noRemotes}</p>:data.remotes.map(remote=>
-     <button key={remote} className="gEntry" onClick={()=>act("publish",{remote})}>{strings.git.pushAndTrack(remote,status!.branch)}</button>)});
+     <button key={remote} className={gitCx("gEntry")} onClick={()=>act("publish",{remote})}>{strings.git.pushAndTrack(remote,status!.branch)}</button>)});
    else ask({title:strings.git.remotesTitle,content:!data.remotes.length?<p>{strings.git.noRemotes}</p>:data.remotes.map(remote=>{
     const urls=data.remoteUrls?.[remote];
     const branches=data.remote.filter(n=>n.startsWith(remote+"/"));
     const isUpstream=!!upstream&&upstream.startsWith(remote+"/");
-    return <div className="gRemote" key={remote}>
-     <div className="gRow gRemoteHead">
+    return <div className={gitCx("gRemote")} key={remote}>
+     <div className={gitCx("gRow gRemoteHead")}>
       <strong>{remote}</strong>
-      {isUpstream&&<em className="gTag">{strings.git.currentUpstream}</em>}
-      {urls?.fetch&&<button className="push" title={strings.git.copyRemoteUrl} onClick={()=>navigator.clipboard.writeText(urls.fetch).then(()=>notify(strings.git.copiedRemoteUrl),()=>notify(strings.gitHistory.clipboardDenied))}><Icon name="copy"/></button>}
+      {isUpstream&&<em className={gitCx("gTag")}>{strings.git.currentUpstream}</em>}
+      {urls?.fetch&&<button className={gitCx("push")} title={strings.git.copyRemoteUrl} onClick={()=>navigator.clipboard.writeText(urls.fetch).then(()=>notify(strings.git.copiedRemoteUrl),()=>notify(strings.gitHistory.clipboardDenied))}><Icon name="copy"/></button>}
      </div>
-     {urls?.fetch&&<div className="gRemoteUrl">{urls.fetch}</div>}
-     {urls?.push&&urls.push!==urls.fetch&&<div className="gRemoteUrl"><small>{strings.git.pushLabel}</small>{urls.push}</div>}
-     <div className="gRemoteBranches">
-      {branches.length?branches.map(n=><div className={"gRow"+(n===upstream?" active":"")} key={n}><Icon name="git"/><span className="clip">{n}</span>{n===upstream&&<em className="push gTag">{strings.git.tracking}</em>}</div>):<div className="gNote">{strings.git.noRemoteBranches}</div>}
+     {urls?.fetch&&<div className={gitCx("gRemoteUrl")}>{urls.fetch}</div>}
+     {urls?.push&&urls.push!==urls.fetch&&<div className={gitCx("gRemoteUrl")}><small>{strings.git.pushLabel}</small>{urls.push}</div>}
+     <div className={gitCx("gRemoteBranches")}>
+      {branches.length?branches.map(n=><div className={gitCx("gRow"+(n===upstream?" active":""))} key={n}><Icon name="git"/><span className={gitCx("clip")}>{n}</span>{n===upstream&&<em className={gitCx("push gTag")}>{strings.git.tracking}</em>}</div>):<div className={gitCx("gNote")}>{strings.git.noRemoteBranches}</div>}
      </div>
     </div>;
    })});
@@ -334,7 +334,7 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     ask({title:strings.git.undoTitle(branch),label:strings.git.undoBtn,
      content:<><p>{strings.git.undoBody(s.oid.slice(0,7))}<code>{s.oid.slice(0,7)}</code>{strings.git.undoBodyTail}</p>
       {previous&&<p>{previous}</p>}
-      {pushed&&<p className="negative">{strings.git.undoPushedWarn}</p>}</>,
+      {pushed&&<p className={gitCx("negative")}>{strings.git.undoPushedWarn}</p>}</>,
      accept:()=>act("undo",{hash:s.oid},undefined,()=>{if(!msg.trim()&&previous)draft(previous)})});
    })
   }
@@ -394,16 +394,16 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
   const syncing=busyOp==="sync";
   const busyText=busyOp?strings.git.busy[busyOp]:"";
   return <>
-  <div className="gRow gTop" ref={topRef}>
-   <div className="gSplit">
-    <button className="gBranch" title={s.root+" · "+branch} onClick={()=>branchDialog("branches")}><Icon name="git"/><span className="clip">{branch}</span><Icon name="down"/></button>
-    <button className={"gSync"+(syncing?" pending":"")} disabled={!!busyOp||!s.branch||!s.oid} title={s.upstream?strings.git.syncChanges(diff)+" · "+s.upstream:s.branch?strings.git.publishAndTrack:strings.git.switchLocalFirst} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>{strings.git.unpublished}</span>)}</button>
+  <div className={gitCx("gRow gTop")} ref={topRef}>
+   <div className={gitCx("gSplit")}>
+    <button className={gitCx("gBranch")} title={s.root+" · "+branch} onClick={()=>branchDialog("branches")}><Icon name="git"/><span className={gitCx("clip")}>{branch}</span><Icon name="down"/></button>
+    <button className={gitCx("gSync"+(syncing?" pending":""))} disabled={!!busyOp||!s.branch||!s.oid} title={s.upstream?strings.git.syncChanges(diff)+" · "+s.upstream:s.branch?strings.git.publishAndTrack:strings.git.switchLocalFirst} onClick={()=>s.upstream?act("sync"):branchDialog("publish")}><Icon name="refresh"/>{s.upstream?(diff&&<span>{diff}</span>):(s.branch&&<span>{strings.git.unpublished}</span>)}</button>
    </div>
-   <div className="gActions">
+   <div className={gitCx("gActions")}>
     <button title={history?strings.git.hideHistory:strings.git.showHistory} aria-pressed={history} onClick={toggle}><Icon name="history"/></button>
-    <button className="gMore" aria-expanded={menu} title={strings.git.moreActions} onClick={()=>toggleMenu(!menu)}>•••</button>
+    <button className={gitCx("gMore")} aria-expanded={menu} title={strings.git.moreActions} onClick={()=>toggleMenu(!menu)}>•••</button>
    </div>
-   {menu&&<div className="gMenu">
+   {menu&&<div className={gitCx("gMenu")}>
     <button onClick={()=>{const next=!tree;setTree(next);localStorage.setItem("gitView",next?"tree":"list");toggleMenu(false)}}>{tree?strings.git.viewAsList:strings.git.viewAsTree}</button>
     <button onClick={()=>{toggleMenu(false);void refresh(true)}}>{strings.common.refresh}</button>
     <hr/>
@@ -423,22 +423,22 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
     <hr/><button onClick={()=>branchDialog("branches")}>{strings.git.branchesTitle}</button><button onClick={()=>branchDialog("remotes")}>{strings.git.remotesTitle}</button>
     <hr/><button disabled={!work.length} onClick={()=>act("stage")}>{strings.git.stageAll}</button>
     <button disabled={!staged.length} onClick={()=>act("unstage")}>{strings.git.unstageAll}</button>
-    <button className="negative" disabled={!work.length} onClick={()=>discard(work,true)}>{strings.git.discardAll}</button>
+    <button className={gitCx("negative")} disabled={!work.length} onClick={()=>discard(work,true)}>{strings.git.discardAll}</button>
    </div>}
   </div>
-  <div className="gWork">
-   <div className="gCommit">
+  <div className={gitCx("gWork")}>
+   <div className={gitCx("gCommit")}>
     <textarea rows={2} value={msg} placeholder={strings.git.commitPlaceholder} aria-label={strings.git.commitPlaceholder} onChange={e=>draft(e.target.value)}/>
-    <button className={"gPrimary"+(busyOp?" pending":"")} disabled={!!busyOp||(!sync&&disabled)} onClick={()=>sync?act("sync"):confirmCommit()}>
+    <button className={gitCx("gPrimary"+(busyOp?" pending":""))} disabled={!!busyOp||(!sync&&disabled)} onClick={()=>sync?act("sync"):confirmCommit()}>
     <Icon name={busyOp||sync?"refresh":"check"}/>{busyText||(sync?strings.git.syncChanges(counts(s)):primaryLabel)}</button>
    </div>
-   <div className="gChanges">
-    {s.operation&&<div className={"gRow gOpBar"+(conflicts?" conflict":"")}>
-     <strong className="clip">{opStatusText}</strong>
-     <button className="push" disabled={!!busyOp} onClick={confirmAbort}>{strings.git.abortOp}</button>
-     {!isMerge&&<button className="yes" disabled={!!busyOp||conflicts} onClick={()=>act("continue")}>{strings.git.continueOp}</button>}
+   <div className={gitCx("gChanges")}>
+    {s.operation&&<div className={gitCx("gRow gOpBar"+(conflicts?" conflict":""))}>
+     <strong className={gitCx("clip")}>{opStatusText}</strong>
+     <button className={gitCx("push")} disabled={!!busyOp} onClick={confirmAbort}>{strings.git.abortOp}</button>
+     {!isMerge&&<button className={gitCx("yes")} disabled={!!busyOp||conflicts} onClick={()=>act("continue")}>{strings.git.continueOp}</button>}
     </div>}
-    {conflicts&&!s.operation&&<div className="gNote negative">{strings.git.conflictsHint}</div>}
+    {conflicts&&!s.operation&&<div className={gitCx("gNote negative")}>{strings.git.conflictsHint}</div>}
     <ChangeList {...{project,act,discard,tree}} kind="merge" files={merge} revision={String(revision)} busy={!!busyOp} onContextMenu={openFileMenu}/>
     <ChangeList {...{project,act,discard,tree}} kind="staged" files={staged} revision={s.version} busy={!!busyOp} onContextMenu={openFileMenu}/>
     <ChangeList {...{project,act,discard,tree}} kind="work" files={work} revision={String(revision)} busy={!!busyOp} onContextMenu={openFileMenu}/>
@@ -474,9 +474,9 @@ export function GitPanel({project,activity,syncKey=0,onStatus,onDraftChange,draf
   />
   </>
  }
- return <div className="gRoot" ref={panel}>
- {error&&<div className="gError" role="alert"><button title={strings.git.closeAlert} onClick={()=>fail("")}>×</button>{error}</div>}
- <div className={"gBody"+(draggingPane?" gResizing":"")} ref={bodyRef} inert={!!busyOp}>{status?show(status):<div className="gNote">{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
+ return <div className={gitCx("gRoot")} ref={panel}>
+ {error&&<div className={gitCx("gError")} role="alert"><button title={strings.git.closeAlert} onClick={()=>fail("")}>×</button>{error}</div>}
+ <div className={gitCx("gBody"+(draggingPane?" gResizing":""))} ref={bodyRef} inert={!!busyOp}>{status?show(status):<div className={gitCx("gNote")}>{error?<button onClick={()=>void refresh(true)}>{strings.git.reloadRepo}</button>:strings.git.loadingRepo}</div>}</div>
  {ctxMenu&&status&&<FileContextMenu target={ctxMenu} root={status.root}
    onClose={()=>setCtxMenu(null)} onReveal={revealFileInExplorer} notify={notify}/>}
  {prompt&&<Modal prompt={prompt} close={()=>ask(undefined)}/>}

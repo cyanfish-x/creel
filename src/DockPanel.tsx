@@ -24,7 +24,7 @@ import {
   type DockTab,
   type TabKind,
 } from "./dock";
-import "./dock.css";
+import { dockCx, dockStyles } from "./dockStyles";
 
 type Props = {
   state: DockState;
@@ -176,23 +176,23 @@ export function DockPanel({
         }}
       />
 
-      <div className="dockTabBar">
+      <div className={dockCx("dockTabBar")}>
         {maximized && (
           <>
             <button
               type="button"
-              className="dockChatTab"
+              className={dockCx("dockChatTab")}
               title={s.dock.returnToChat(chatTitle)}
               aria-label={s.dock.returnToChatAria(chatTitle)}
               onClick={onShowChat}
             >
               <Icon name="chat" />
-              <span className="dockTabTitle">{chatTitle}</span>
+              <span className={dockCx("dockTabTitle")}>{chatTitle}</span>
             </button>
-            <span className="dockTabDivider" aria-hidden="true" />
+            <span className={dockCx("dockTabDivider")} aria-hidden="true" />
           </>
         )}
-        <div className="dockTabs" role="tablist" aria-label={s.dock.tabsAria}>
+        <div className={dockCx("dockTabs")} role="tablist" aria-label={s.dock.tabsAria}>
           {tabs.map((tab) => {
             const isActive = tab.id === currentId;
             const title = tabTitle(tab);
@@ -201,7 +201,7 @@ export function DockPanel({
                 key={tab.id}
                 role="tab"
                 aria-selected={isActive}
-                className={isActive ? "dockTab active" : "dockTab"}
+                className={dockCx(isActive ? "dockTab active" : "dockTab")}
                 title={
                   tab.kind === "file"
                     ? tab.payload.path
@@ -218,16 +218,16 @@ export function DockPanel({
                 }}
               >
                 <Icon name={tabIcon(tab)} />
-                <span className="dockTabTitle">{title}</span>
+                <span className={dockCx("dockTabTitle")}>{title}</span>
                 {tab.kind === "git" && gitChangeCount > 0 && (
-                  <span className="dockTabBadge">{gitChangeCount}</span>
+                  <span className={dockCx("dockTabBadge")}>{gitChangeCount}</span>
                 )}
                 {tab.kind === "diff" && (
-                  <span className="dockTabBadge">{s.dock.diffBadge}</span>
+                  <span className={dockCx("dockTabBadge")}>{s.dock.diffBadge}</span>
                 )}
                 <button
                   type="button"
-                  className="dockTabClose"
+                  className={dockCx("dockTabClose")}
                   title={s.dock.closeTab(title)}
                   aria-label={s.dock.closeTab(title)}
                   onClick={(e) => {
@@ -243,7 +243,7 @@ export function DockPanel({
         </div>
         <button
           type="button"
-          className={currentId === null ? "dockAddBtn active" : "dockAddBtn"}
+          className={dockCx(currentId === null ? "dockAddBtn active" : "dockAddBtn")}
           title={s.dock.newTab}
           aria-label={s.dock.newTab}
           aria-pressed={currentId === null}
@@ -253,7 +253,7 @@ export function DockPanel({
         </button>
       </div>
 
-      <div className="dockContent">
+      <div className={dockCx("dockContent")}>
         {tabs
           .filter(
             (t): t is Exclude<DockTab, { kind: "terminal" }> =>
@@ -264,7 +264,7 @@ export function DockPanel({
             return (
               <div
                 key={tab.id}
-                className="dockPane"
+                className={dockCx("dockPane")}
                 hidden={!isActive}
                 role="tabpanel"
               >
@@ -322,7 +322,7 @@ export function DockPanel({
             return (
               <div
                 key={tab.id}
-                className="dockPane"
+                className={dockCx("dockPane")}
                 hidden={!isVisible}
                 role="tabpanel"
               >
@@ -335,8 +335,8 @@ export function DockPanel({
           })}
 
         {currentId === null && (
-          <div className="dockLauncher">
-            <p className="dockLauncherTitle">{s.dock.openTabTitle}</p>
+          <div className={dockCx("dockLauncher")}>
+            <p className={dockCx("dockLauncherTitle")}>{s.dock.openTabTitle}</p>
             {TAB_REGISTRY.filter(
               (entry) => !noProject || (entry.kind !== "git" && entry.kind !== "file"),
             ).map((entry) => {
@@ -345,11 +345,11 @@ export function DockPanel({
                 <button
                   key={entry.kind}
                   type="button"
-                  className="dockLauncherItem"
+                  className={dockCx("dockLauncherItem")}
                   onClick={() => launch(entry.kind)}
                 >
                   <Icon name={entry.icon} />
-                  <span className="dockLauncherText">
+                  <span className={dockCx("dockLauncherText")}>
                     <strong>{meta.label}</strong>
                     <small>{meta.description}</small>
                   </span>

@@ -2776,3 +2776,178 @@ summary.error {
   font-size: var(--fs-13);
 }
 .followQueue span { flex: 1; }
+
+/* --------------------------------------------------------------------------
+   右侧边栏容器（Dock 布局壳、拖拽分隔条、通用 Toast 与旋转/翻转工具类）
+   -------------------------------------------------------------------------- */
+.gitDock {
+  --dock-w: clamp(200px, var(--width, var(--default-panel-width)), min(48vw, 100vw - 765px));
+  position: relative;
+  flex: none;
+  width: var(--dock-w);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--divider);
+  background: var(--bg);
+  font-size: var(--fs-13);
+  min-height: 0;
+}
+.gGrip {
+  position: absolute;
+  left: -4px;
+  width: 8px;
+  top: 0;
+  bottom: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.gGrip::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: var(--grip-w, 2px);
+  border-radius: 1px;
+  background: var(--grip-color, color-mix(in srgb, var(--accent) 65%, transparent));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--transition-duration) ease;
+}
+.gGrip:hover::after,
+.gGrip.active::after,
+.gGrip:active::after {
+  opacity: 1;
+}
+.flip svg {
+  transform: scaleX(-1);
+}
+.gitDock svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.gitDock small {
+  border-radius: 6px;
+  background: var(--soft);
+  font: var(--fs-12) var(--font-ui);
+  padding: 1px 5px;
+  color: var(--muted);
+}
+.gToast {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  right: 12px;
+  padding: 10px 13px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 20px #1720391a;
+  border-radius: 9px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  z-index: 6;
+}
+.dark .gToast {
+  background: var(--composer-bg);
+}
+@media (max-width: 1040px) {
+  .gitDock {
+    --dock-w: min(365px, 100vw);
+    position: absolute;
+    right: 0;
+    inset-block: 0;
+    width: var(--dock-w);
+    z-index: 4;
+    box-shadow: -10px 0 32px #0001;
+  }
+  .gGrip {
+    display: none;
+  }
+}
+.workspaceShell.dockClosed .stageCard > .gitDock {
+  margin-right: calc(var(--dock-w) * -1);
+  border-left-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  box-shadow: none;
+}
+.workspaceShell.dockClosed .stageCard > .gitDock .gGrip {
+  display: none;
+}
+@media (max-width: 1040px) {
+  .workspaceShell.dockClosed .stageCard > .gitDock {
+    margin-right: 0;
+    transform: translateX(100%);
+  }
+}
+.workspaceShell.dockMax main {
+  flex: 0 1 0%;
+  opacity: 0;
+  transform: translateX(-18px);
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+.workspaceShell.dockMax .gitDock {
+  position: static;
+  flex-grow: 1;
+  max-width: none;
+  border-left-color: transparent;
+  z-index: auto;
+}
+.workspaceShell.dockMax .gGrip {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stageCard > main {
+    transition:
+      padding-right 200ms var(--transition-ease),
+      flex-grow var(--transition-duration) var(--transition-ease),
+      opacity var(--transition-duration) ease,
+      transform var(--transition-duration) var(--transition-ease),
+      visibility 0s linear 0s;
+  }
+  .workspaceShell.dockMax .stageCard > main {
+    transition:
+      flex-grow var(--transition-duration) var(--transition-ease),
+      opacity var(--transition-duration) ease,
+      transform var(--transition-duration) var(--transition-ease),
+      visibility 0s linear var(--transition-duration);
+  }
+  .stageCard > .gitDock {
+    transition:
+      flex-grow var(--transition-duration) var(--transition-ease),
+      margin-right var(--transition-duration) var(--transition-ease),
+      transform var(--transition-duration) var(--transition-ease),
+      opacity var(--transition-duration) ease,
+      border-left-color var(--transition-duration) ease,
+      visibility 0s linear 0s;
+  }
+  .workspaceShell.dockClosed .stageCard > .gitDock {
+    transition:
+      flex-grow var(--transition-duration) var(--transition-ease),
+      margin-right var(--transition-duration) var(--transition-ease),
+      transform var(--transition-duration) var(--transition-ease),
+      opacity var(--transition-duration) ease,
+      border-left-color var(--transition-duration) ease,
+      visibility 0s linear var(--transition-duration);
+  }
+  .workspaceShell:has(.gGrip:active) .stageCard > main,
+  .workspaceShell:has(.gGrip:active) .stageCard > .gitDock {
+    transition: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pending svg {
+    animation: gitSpin 1s linear infinite;
+  }
+}
+@keyframes gitSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

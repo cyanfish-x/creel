@@ -1,3 +1,4 @@
+import { gitCx, gitStyles } from "./gitStyles";
 import { useEffect, useRef, useState } from "react";
 import { formatError } from "./errors";
 import { useI18n } from "./i18n";
@@ -83,23 +84,23 @@ export function ConflictView({ project, path, revision, busy, act }: Props) {
       : "";
 
   return (
-    <div className="gitPatch gConflictPatch">
-      <div className="gConflictHead">
-        <span className="clip" title={path}>
+    <div className={gitCx("gitPatch gConflictPatch")}>
+      <div className={gitCx("gConflictHead")}>
+        <span className={gitCx("clip")} title={path}>
           {path}
         </span>
-        {info?.code && <em className="gConflictCode">{info.code}</em>}
+        {info?.code && <em className={gitCx("gConflictCode")}>{info.code}</em>}
       </div>
-      {error && <div className="gConflictNotice negative">{error}</div>}
-      {!error && !info && <div className="gConflictNotice">{c.loading}</div>}
+      {error && <div className={gitCx("gConflictNotice negative")}>{error}</div>}
+      {!error && !info && <div className={gitCx("gConflictNotice")}>{c.loading}</div>}
       {!error && info && info.kind === "text" && (
         <>
-          {isRebase && <div className="gConflictNotice">{c.rebaseHint}</div>}
+          {isRebase && <div className={gitCx("gConflictNotice")}>{c.rebaseHint}</div>}
           {info.blocks.map((block) => (
-            <div className="gConflictBlock" key={block.index}>
-              <div className="gConflictActions">
+            <div className={gitCx("gConflictBlock")} key={block.index}>
+              <div className={gitCx("gConflictActions")}>
                 {info.blocks.length > 1 && (
-                  <span className="gConflictIdx">
+                  <span className={gitCx("gConflictIdx")}>
                     {c.blockLabel(block.index + 1, info.blocks.length)}
                   </span>
                 )}
@@ -126,55 +127,55 @@ export function ConflictView({ project, path, revision, busy, act }: Props) {
               </div>
               <pre>
                 {block.beforeContext.map((line, i) => (
-                  <span className="gCtx" key={`b${i}`}>
+                  <span className={gitCx("gCtx")} key={`b${i}`}>
                     {line || " "}
                   </span>
                 ))}
-                <span className="gConflictTag current">
+                <span className={gitCx("gConflictTag current")}>
                   {c.currentTag}
                   {block.currentLabel ? ` · ${block.currentLabel}` : ""}
                 </span>
                 {block.currentLines.length ? (
                   block.currentLines.map((line, i) => (
-                    <span className="gCurrent" key={`c${i}`}>
+                    <span className={gitCx("gCurrent")} key={`c${i}`}>
                       {line || " "}
                     </span>
                   ))
                 ) : (
-                  <span className="gCurrent gEmpty"> </span>
+                  <span className={gitCx("gCurrent gEmpty")}> </span>
                 )}
                 {block.baseLines !== null && (
                   <>
-                    <span className="gConflictTag base">
+                    <span className={gitCx("gConflictTag base")}>
                       {c.baseTag}
                       {block.baseLabel ? ` · ${block.baseLabel}` : ""}
                     </span>
                     {block.baseLines.length ? (
                       block.baseLines.map((line, i) => (
-                        <span className="gBase" key={`o${i}`}>
+                        <span className={gitCx("gBase")} key={`o${i}`}>
                           {line || " "}
                         </span>
                       ))
                     ) : (
-                      <span className="gBase gEmpty"> </span>
+                      <span className={gitCx("gBase gEmpty")}> </span>
                     )}
                   </>
                 )}
-                <span className="gConflictTag incoming">
+                <span className={gitCx("gConflictTag incoming")}>
                   {c.incomingTag}
                   {block.incomingLabel ? ` · ${block.incomingLabel}` : ""}
                 </span>
                 {block.incomingLines.length ? (
                   block.incomingLines.map((line, i) => (
-                    <span className="gIncoming" key={`i${i}`}>
+                    <span className={gitCx("gIncoming")} key={`i${i}`}>
                       {line || " "}
                     </span>
                   ))
                 ) : (
-                  <span className="gIncoming gEmpty"> </span>
+                  <span className={gitCx("gIncoming gEmpty")}> </span>
                 )}
                 {block.afterContext.map((line, i) => (
-                  <span className="gCtx" key={`a${i}`}>
+                  <span className={gitCx("gCtx")} key={`a${i}`}>
                     {line || " "}
                   </span>
                 ))}
@@ -184,13 +185,13 @@ export function ConflictView({ project, path, revision, busy, act }: Props) {
         </>
       )}
       {!error && info && info.kind !== "text" && (
-        <div className="gConflictFallback">
-          <div className="gConflictNotice">{fallbackMessage}</div>
+        <div className={gitCx("gConflictFallback")}>
+          <div className={gitCx("gConflictNotice")}>{fallbackMessage}</div>
           {info.kind !== "submodule" && (
-            <div className="gConflictActions">
+            <div className={gitCx("gConflictActions")}>
               {info.kind === "no_markers" && (
                 <button
-                  className="yes"
+                  className={gitCx("yes")}
                   disabled={busy}
                   onClick={() => resolveFile("mark")}
                 >

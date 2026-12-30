@@ -1,3 +1,4 @@
+import { dockCx, dockStyles } from "./dockStyles";
 import { FileTree } from "./FileTree";
 import { useFileTreeLayout } from "./useFileTreeLayout";
 import { useEffect, useRef, useState } from "react";
@@ -80,10 +81,10 @@ function FileImageStage({
   }, [active, reset]);
 
   return (
-    <div className="fvImageStage">
+    <div className={dockCx("fvImageStage")}>
       <div
         ref={stageRef}
-        className={dragging ? "fvImageViewport dragging" : "fvImageViewport"}
+        className={dockCx(dragging ? "fvImageViewport dragging" : "fvImageViewport")}
       >
         <img
           src={img.dataUrl ?? undefined}
@@ -103,8 +104,8 @@ function FileImageStage({
           onDoubleClick={handleDoubleClick}
         />
       </div>
-      <div className="fvImageFooter">
-        <div className="fvImageMeta">
+      <div className={dockCx("fvImageFooter")}>
+        <div className={dockCx("fvImageMeta")}>
           {imageDim && (
             <span>
               {imageDim.width} × {imageDim.height}
@@ -113,7 +114,7 @@ function FileImageStage({
           <span>{formatBytes(img.size)}</span>
           <span>{img.mime}</span>
         </div>
-        <div className="fvImageZoomBar" role="group" aria-label={s.lightbox.label}>
+        <div className={dockCx("fvImageZoomBar")} role="group" aria-label={s.lightbox.label}>
           <button
             type="button"
             title={s.lightbox.zoomOut}
@@ -125,7 +126,7 @@ function FileImageStage({
           </button>
           <button
             type="button"
-            className="fvImageZoomPct"
+            className={dockCx("fvImageZoomPct")}
             title={s.lightbox.reset}
             aria-label={s.lightbox.reset}
             onClick={reset}
@@ -337,7 +338,7 @@ export function FileTab({
   useEffect(() => {
     if (!menuOpen) return;
     function onPointerDown(e: PointerEvent) {
-      if (!(e.target as Element).closest(".fvMenu,.fvMore")) {
+      if (!(e.target as Element).closest(`.${dockStyles.fvMenu},.${dockStyles.fvMoreWrap},.fvMore`)) {
         setMenuOpen(false);
       }
     }
@@ -390,7 +391,7 @@ export function FileTab({
   function renderImageStage(img: ReadImageResult) {
     if (img.truncated || !img.dataUrl) {
       return (
-        <div className="fvState">
+        <div className={dockCx("fvState")}>
           <span>
             {s.fileTab.imageTooLarge(formatBytes(img.size))}
           </span>
@@ -413,32 +414,32 @@ export function FileTab({
   }
 
   return (
-    <div className="fvRoot">
-        <div className="fvBar">
-          <div className="fvCrumb clip" title={absPathTitle}>
-            {!external && <span className="fvSeg muted">{projectLabel}</span>}
+    <div className={dockCx("fvRoot")}>
+        <div className={dockCx("fvBar")}>
+          <div className={dockCx("fvCrumb clip")} title={absPathTitle}>
+            {!external && <span className={dockCx("fvSeg muted")}>{projectLabel}</span>}
             {isEmpty ? (
-              <span className="fvSeg">
-                <span className="fvSep">/</span>
-                <span className="fvLeaf">{s.openFile.label}</span>
+              <span className={dockCx("fvSeg")}>
+                <span className={dockCx("fvSep")}>/</span>
+                <span className={dockCx("fvLeaf")}>{s.openFile.label}</span>
               </span>
             ) : (
               segments.map((seg, idx) => (
-                <span className="fvSeg" key={`${idx}-${seg}`}>
-                  {(!external || idx > 0) && <span className="fvSep">/</span>}
-                  <span className={idx === segments.length - 1 ? "fvLeaf" : "muted"}>
+                <span className={dockCx("fvSeg")} key={`${idx}-${seg}`}>
+                  {(!external || idx > 0) && <span className={dockCx("fvSep")}>/</span>}
+                  <span className={dockCx(idx === segments.length - 1 ? "fvLeaf" : "muted")}>
                     {idx === segments.length - 1 && displayName ? displayName : seg}
                   </span>
                 </span>
               ))
             )}
           </div>
-          <div className="fvActions">
+          <div className={dockCx("fvActions")}>
             {!isEmpty && hasPreviewToggle && (
-              <div className="fvModeSwitch" role="group" aria-label={s.fileTab.viewMode}>
+              <div className={dockCx("fvModeSwitch")} role="group" aria-label={s.fileTab.viewMode}>
                 <button
                   type="button"
-                  className={viewMode === "preview" ? "active" : ""}
+                  className={dockCx(viewMode === "preview" ? "active" : "")}
                   aria-pressed={viewMode === "preview"}
                   onClick={() => switchViewMode("preview")}
                 >
@@ -446,7 +447,7 @@ export function FileTab({
                 </button>
                 <button
                   type="button"
-                  className={viewMode === "raw" ? "active" : ""}
+                  className={dockCx(viewMode === "raw" ? "active" : "")}
                   aria-pressed={viewMode === "raw"}
                   onClick={() => switchViewMode("raw")}
                 >
@@ -455,9 +456,9 @@ export function FileTab({
               </div>
             )}
             {!isEmpty && (
-              <div className="fvMoreWrap">
+              <div className={dockCx("fvMoreWrap")}>
                 <button
-                  className="fvIconBtn fvMore"
+                  className={dockCx("fvIconBtn fvMore")}
                   title={s.fileTab.moreActions}
                   aria-label={s.fileTab.moreActions}
                   aria-expanded={menuOpen}
@@ -466,7 +467,7 @@ export function FileTab({
                   <Icon name="more" />
                 </button>
                 {menuOpen && (
-                  <div className="fvMenu" role="menu">
+                  <div className={dockCx("fvMenu")} role="menu">
                     <button
                       role="menuitem"
                       disabled={!data?.content}
@@ -497,7 +498,7 @@ export function FileTab({
             )}
             {!isEmpty && (
               <button
-                className="fvIconBtn"
+                className={dockCx("fvIconBtn")}
                 title={s.fileTab.refreshFile}
                 aria-label={s.fileTab.refreshFile}
                 onClick={() => void loadFile()}
@@ -508,7 +509,7 @@ export function FileTab({
             {!external && (
               <button
                 ref={treeButton}
-                className={treeOpen ? "fvIconBtn fvTreeToggle active" : "fvIconBtn fvTreeToggle"}
+                className={dockCx(treeOpen ? "fvIconBtn fvTreeToggle active" : "fvIconBtn fvTreeToggle")}
                 title={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
                 aria-label={treeOpen ? s.fileTab.hideTree : s.fileTab.showTree}
                 aria-pressed={treeOpen}
@@ -523,8 +524,8 @@ export function FileTab({
           </div>
         </div>
       {searchOpen && (
-        <div className="fvSearchBar" role="search" aria-label={s.fileTab.searchAria}>
-          <div className="fvSearchInputWrap">
+        <div className={dockCx("fvSearchBar")} role="search" aria-label={s.fileTab.searchAria}>
+          <div className={dockCx("fvSearchInputWrap")}>
             <input
               ref={searchInputRef}
               type="text"
@@ -544,10 +545,10 @@ export function FileTab({
                 }
               }}
             />
-            <div className="fvSearchFlags">
+            <div className={dockCx("fvSearchFlags")}>
               <button
                 type="button"
-                className={caseSensitive ? "fvSearchFlag active" : "fvSearchFlag"}
+                className={dockCx(caseSensitive ? "fvSearchFlag active" : "fvSearchFlag")}
                 title={s.fileTab.caseSensitive}
                 aria-pressed={caseSensitive}
                 onClick={() => setCaseSensitive((v) => !v)}
@@ -556,7 +557,7 @@ export function FileTab({
               </button>
               <button
                 type="button"
-                className={wholeWord ? "fvSearchFlag active" : "fvSearchFlag"}
+                className={dockCx(wholeWord ? "fvSearchFlag active" : "fvSearchFlag")}
                 title={s.fileTab.wholeWord}
                 aria-pressed={wholeWord}
                 onClick={() => setWholeWord((v) => !v)}
@@ -565,7 +566,7 @@ export function FileTab({
               </button>
               <button
                 type="button"
-                className={regexp ? "fvSearchFlag active" : "fvSearchFlag"}
+                className={dockCx(regexp ? "fvSearchFlag active" : "fvSearchFlag")}
                 title={s.fileTab.regex}
                 aria-pressed={regexp}
                 onClick={() => setRegexp((v) => !v)}
@@ -574,7 +575,7 @@ export function FileTab({
               </button>
             </div>
           </div>
-          <span className="fvSearchCount">
+          <span className={dockCx("fvSearchCount")}>
             {searchStatus.invalid
               ? s.fileTab.invalidRegex
               : searchQuery
@@ -585,7 +586,7 @@ export function FileTab({
           </span>
           <button
             type="button"
-            className="fvIconBtn fvFlip"
+            className={dockCx("fvIconBtn fvFlip")}
             title={s.fileTab.prevMatch}
             aria-label={s.fileTab.prevAria}
             disabled={!searchStatus.count}
@@ -598,7 +599,7 @@ export function FileTab({
           </button>
           <button
             type="button"
-            className="fvIconBtn"
+            className={dockCx("fvIconBtn")}
             title={s.fileTab.nextMatch}
             aria-label={s.fileTab.nextAria}
             disabled={!searchStatus.count}
@@ -611,7 +612,7 @@ export function FileTab({
           </button>
           <button
             type="button"
-            className="fvIconBtn"
+            className={dockCx("fvIconBtn")}
             title={s.fileTab.closeFind}
             aria-label={s.fileTab.closeFindAria}
             onClick={closeSearch}
@@ -623,25 +624,25 @@ export function FileTab({
 
       <div
         ref={bodyRef}
-        className={`fvBody${overlay ? " treeOverlay" : ""}${treeOpen ? " treeOpen" : ""}${treeResizing ? " treeResizing" : ""}`}
+        className={dockCx(`fvBody${overlay ? " treeOverlay" : ""}${treeOpen ? " treeOpen" : ""}${treeResizing ? " treeResizing" : ""}`)}
         style={{ "--fv-tree-w": `${visibleWidth}px` } as React.CSSProperties}
       >
-        <div className="fvViewer">
+        <div className={dockCx("fvViewer")}>
           {isEmpty ? (
-            <div className="fvEmptyState">
+            <div className={dockCx("fvEmptyState")}>
               <button
                 type="button"
                 ref={emptyButton}
-                className="fvEmptyOpenBtn"
+                className={dockCx("fvEmptyOpenBtn")}
                 onClick={() => onRequestOpenFileSearch?.()}
               >
                 <span>{s.fileTab.openFileAction}</span>
                 <kbd>Ctrl+P</kbd>
               </button>
               {visibleRecent.length > 0 && (
-                <div className="fvRecent">
-                  <div className="fvRecentTitle">{s.fileTab.recentFilesTitle}</div>
-                  <div className="fvRecentList">
+                <div className={dockCx("fvRecent")}>
+                  <div className={dockCx("fvRecentTitle")}>{s.fileTab.recentFilesTitle}</div>
+                  <div className={dockCx("fvRecentList")}>
                     {visibleRecent.map((relPath) => {
                       const name = baseName(relPath);
                       const dir = relPath.includes("/")
@@ -651,13 +652,13 @@ export function FileTab({
                         <button
                           key={relPath}
                           type="button"
-                          className="fvRecentItem"
+                          className={dockCx("fvRecentItem")}
                           title={relPath}
                           onClick={() => onOpenFile(relPath)}
                         >
                           <Icon name="file" />
-                          <span className="fvRecentName clip">{name}</span>
-                          {dir && <span className="fvRecentDir clip">{dir}</span>}
+                          <span className={dockCx("fvRecentName clip")}>{name}</span>
+                          {dir && <span className={dockCx("fvRecentDir clip")}>{dir}</span>}
                         </button>
                       );
                     })}
@@ -666,9 +667,9 @@ export function FileTab({
               )}
             </div>
           ) : loading && !data && !imageData ? (
-            <div className="fvState">{s.fileTab.loadingFile}</div>
+            <div className={dockCx("fvState")}>{s.fileTab.loadingFile}</div>
           ) : error ? (
-            <div className="fvState error">
+            <div className={dockCx("fvState error")}>
               <span>{error}</span>
               <button onClick={() => void loadFile()}>{s.fileTab.retry}</button>
             </div>
@@ -676,13 +677,13 @@ export function FileTab({
             imageData ? (
               renderImageStage(imageData)
             ) : (
-              <div className="fvState">{s.fileTab.loadingImage}</div>
+              <div className={dockCx("fvState")}>{s.fileTab.loadingImage}</div>
             )
           ) : isSvg && viewMode === "preview" ? (
             imageData ? (
               renderImageStage(imageData)
             ) : (
-              <div className="fvState">
+              <div className={dockCx("fvState")}>
                 <span>{s.fileTab.svgError}</span>
                 <button onClick={() => void reveal()}>
                   {s.fileTab.revealInExplorer}
@@ -690,14 +691,14 @@ export function FileTab({
               </div>
             )
           ) : data?.binary ? (
-            <div className="fvState">
+            <div className={dockCx("fvState")}>
               <span>{s.fileTab.binaryFile(formatBytes(data.size))}</span>
               <button onClick={() => void reveal()}>
                 {s.fileTab.revealInExplorer}
               </button>
             </div>
           ) : data?.truncated ? (
-            <div className="fvState">
+            <div className={dockCx("fvState")}>
               <span>{s.fileTab.fileTooLarge(formatBytes(data.size))}</span>
               <button onClick={() => void reveal()}>
                 {s.fileTab.revealInExplorer}

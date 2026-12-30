@@ -16,6 +16,7 @@ import {
   type TerminalEvent,
 } from "./terminal";
 import styles from "./terminal.module.css";
+import { dockCx } from "./dockStyles";
 
 type Phase = "starting" | "running" | "exited" | "error" | "desktopOnly";
 
@@ -339,7 +340,7 @@ export function TerminalTab({ active, projectId }: Props) {
         <div className={styles.termActions}>
           <button
             type="button"
-            className="fvIconBtn"
+            className={dockCx("fvIconBtn")}
             title={s.terminal.clear}
             aria-label={s.terminal.clear}
             disabled={phase === "desktopOnly"}
@@ -349,7 +350,7 @@ export function TerminalTab({ active, projectId }: Props) {
           </button>
           <button
             type="button"
-            className="fvIconBtn"
+            className={dockCx("fvIconBtn")}
             title={s.terminal.restart}
             aria-label={s.terminal.restart}
             disabled={phase === "desktopOnly"}
@@ -363,12 +364,12 @@ export function TerminalTab({ active, projectId }: Props) {
       <div className={styles.termBody}>
         <div className={styles.termHost} ref={hostRef} />
         {phase === "desktopOnly" && (
-          <div className={`fvState ${styles.termOverlay}`}>
+          <div className={dockCx("fvState", styles.termOverlay)}>
             <span>{s.terminal.desktopOnly}</span>
           </div>
         )}
         {phase === "error" && (
-          <div className={`fvState error ${styles.termOverlay}`}>
+          <div className={dockCx("fvState error", styles.termOverlay)}>
             <span>{errorMsg}</span>
             <button type="button" onClick={handleRestart}>
               {s.terminal.retry}

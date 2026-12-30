@@ -104,7 +104,7 @@ export function Select({
                 aria-selected={active}
                 className={
                   risky
-                    ? `${styles["ui-select-option"]} ui-select-option ${styles.risky}`
+                    ? `${styles["ui-select-option"]} ui-select-option ${styles.risky} risky`
                     : `${styles["ui-select-option"]} ui-select-option`
                 }
                 onClick={() => {

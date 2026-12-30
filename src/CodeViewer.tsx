@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef } from "react";
+import { dockCx } from "./dockStyles";
 import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
 import {
   Decoration,
@@ -489,6 +490,6 @@ export const CodeViewer = forwardRef<CodeViewerHandle, Props>(
       });
     }, [content]);
 
-    return <div className="cmHost" ref={hostRef} />;
+    return <div className={dockCx("cmHost")} ref={hostRef} />;
   },
 );

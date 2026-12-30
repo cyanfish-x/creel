@@ -9,6 +9,7 @@ import {
 import { en } from "../src/locales/en";
 import { MarkdownPreview, splitFrontmatter } from "../src/MarkdownPreview";
 import mentionStyles from "../src/mention.module.css";
+import { dockStyles } from "../src/dockStyles";
 import {
   clampImageScale,
   computeDoubleClickZoomState,
@@ -96,7 +97,7 @@ test("splitFrontmatter 与 MarkdownPreview 正确渲染 SKILL.md 的 YAML 元信
       onOpenFile={() => {}}
     />,
   );
-  expect(html).toContain('class="fvMdFrontmatter"');
+  expect(html).toContain(`class="${dockStyles.fvMdFrontmatter}"`);
   expect(html).toContain("<dt>name</dt><dd>plan-review</dd>");
   expect(html).toContain("<h1>Plan Review</h1>");
   expect(html).not.toContain("<h2>");

@@ -20,6 +20,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { isInlineMathClass, isMathLanguage, preprocessMath } from "./math";
 import { MathBlock, MathInline } from "./MathView";
 import mentionStyles from "./mention.module.css";
+import { dockCx } from "./dockStyles";
 import {
   isImageFile,
   isSvgFile,
@@ -134,11 +135,11 @@ function LocalImage({
   }
   if (isLocalSupported && !failed) {
     return (
-      <span className="fvMdImgPlaceholder">{alt || resolved}</span>
+      <span className={dockCx("fvMdImgPlaceholder")}>{alt || resolved}</span>
     );
   }
   return (
-    <span className="fvMdImgFallback" title={src}>
+    <span className={dockCx("fvMdImgFallback")} title={src}>
       {alt || src}
     </span>
   );
@@ -380,12 +381,12 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   );
 
   return (
-    <div className="fvMdScroll" ref={scrollRef}>
-      <article className="fvMdBody reply">
+    <div className={dockCx("fvMdScroll")} ref={scrollRef}>
+      <article className={dockCx("fvMdBody reply")}>
         {frontmatter.length > 0 && (
-          <dl className="fvMdFrontmatter">
+          <dl className={dockCx("fvMdFrontmatter")}>
             {frontmatter.map((item, idx) => (
-              <div className="fvMdFrontmatterRow" key={`${item.key}-${idx}`}>
+              <div className={dockCx("fvMdFrontmatterRow")} key={`${item.key}-${idx}`}>
                 <dt>{item.key}</dt>
                 <dd>{item.value || "—"}</dd>
               </div>

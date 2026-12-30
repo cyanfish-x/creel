@@ -1,3 +1,4 @@
+import { dockCx, dockStyles } from "./dockStyles";
 import { useMemo, useState } from "react";
 import parser from "gitdiff-parser";
 import { Icon } from "./Icon";
@@ -60,40 +61,40 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
   }
 
   return (
-    <div className="fvRoot dvRoot">
-      <div className="fvBar">
-        <div className="fvCrumb clip" title={payload.path}>
+    <div className={dockCx("fvRoot dvRoot")}>
+      <div className={dockCx("fvBar")}>
+        <div className={dockCx("fvCrumb clip")} title={payload.path}>
           {payload.inProject !== false && (
-            <span className="fvSeg muted">{projectLabel}</span>
+            <span className={dockCx("fvSeg muted")}>{projectLabel}</span>
           )}
           {segments.map((seg, idx) => (
-            <span className="fvSeg" key={`${idx}-${seg}`}>
+            <span className={dockCx("fvSeg")} key={`${idx}-${seg}`}>
               {(payload.inProject !== false || idx > 0) && (
-                <span className="fvSep">/</span>
+                <span className={dockCx("fvSep")}>/</span>
               )}
               <span
-                className={idx === segments.length - 1 ? "fvLeaf" : "muted"}
+                className={dockCx(idx === segments.length - 1 ? "fvLeaf" : "muted")}
               >
                 {seg}
               </span>
             </span>
           ))}
         </div>
-        <div className="fvActions dvActions">
+        <div className={dockCx("fvActions dvActions")}>
           {(payload.additions != null || payload.deletions != null) && (
-            <span className="dvStats" aria-label={s.diffTab.statsLabel}>
+            <span className={dockCx("dvStats")} aria-label={s.diffTab.statsLabel}>
               {payload.additions != null && (
-                <span className="dvAdd">+{payload.additions}</span>
+                <span className={dockCx("dvAdd")}>+{payload.additions}</span>
               )}
               {payload.deletions != null && (
-                <span className="dvDel">-{payload.deletions}</span>
+                <span className={dockCx("dvDel")}>-{payload.deletions}</span>
               )}
             </span>
           )}
           {canOpenFile && (
             <button
               type="button"
-              className="dvOpenBtn"
+              className={dockCx("dvOpenBtn")}
               title={s.diffTab.openLatest}
               onClick={() => onOpenFile?.(payload.path, firstNewLine, isExternal)}
             >
@@ -104,7 +105,7 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
           {payload.diff && (
             <button
               type="button"
-              className="fvIconBtn"
+              className={dockCx("fvIconBtn")}
               title={copied ? s.diffTab.copiedDiff : s.diffTab.copyDiff}
               aria-label={s.diffTab.copyDiff}
               onClick={() => void copyDiff()}
@@ -115,9 +116,9 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
         </div>
       </div>
 
-      <div className="dvBody">
+      <div className={dockCx("dvBody")}>
         {parsed.empty ? (
-          <div className="fvState">
+          <div className={dockCx("fvState")}>
             <span>{s.diffTab.emptyDiff}</span>
             {canOpenFile && (
               <button
@@ -129,7 +130,7 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
             )}
           </div>
         ) : parsed.binary ? (
-          <div className="fvState">
+          <div className={dockCx("fvState")}>
             <span>{s.diffTab.binaryDiff}</span>
             {canOpenFile && (
               <button
@@ -141,12 +142,12 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
             )}
           </div>
         ) : parsed.hunks.length === 0 ? (
-          <pre className="dvRaw">{payload.diff}</pre>
+          <pre className={dockCx("dvRaw")}>{payload.diff}</pre>
         ) : (
-          <div className="dvPatch" role="region" aria-label={s.diffTab.regionLabel}>
+          <div className={dockCx("dvPatch")} role="region" aria-label={s.diffTab.regionLabel}>
             {parsed.hunks.map((hunk, hi) => (
-              <div className="dvHunk" key={hi}>
-                <div className="dvHunkHead">{hunk.content}</div>
+              <div className={dockCx("dvHunk")} key={hi}>
+                <div className={dockCx("dvHunkHead")}>{hunk.content}</div>
                 {hunk.changes.map((c, ci) => {
                   const oldNo =
                     c.type === "normal"
@@ -167,28 +168,28 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
                         ? "−"
                         : " ";
                   return (
-                    <div className={`dvLine ${c.type}`} key={ci}>
-                      <span className="dvGutter" aria-hidden="true">
+                    <div className={dockCx(`dvLine ${c.type}`)} key={ci}>
+                      <span className={dockCx("dvGutter")} aria-hidden="true">
                         {oldNo ?? ""}
                       </span>
                       {canOpenFile && newNo != null ? (
                         <button
                           type="button"
-                          className="dvGutter dvGutterBtn"
+                          className={dockCx("dvGutter dvGutterBtn")}
                           title={s.diffTab.jumpLine(newNo)}
                           onClick={() => onOpenFile?.(payload.path, newNo, isExternal)}
                         >
                           {newNo}
                         </button>
                       ) : (
-                        <span className="dvGutter" aria-hidden="true">
+                        <span className={dockCx("dvGutter")} aria-hidden="true">
                           {newNo ?? ""}
                         </span>
                       )}
-                      <span className="dvSign" aria-hidden="true">
+                      <span className={dockCx("dvSign")} aria-hidden="true">
                         {mark}
                       </span>
-                      <span className="dvCode">{c.content}</span>
+                      <span className={dockCx("dvCode")}>{c.content}</span>
                     </div>
                   );
                 })}
@@ -197,7 +198,7 @@ export function DiffTab({ payload, projectLabel, onOpenFile }: Props) {
           </div>
         )}
         {payload.truncated && (
-          <div className="dvTruncated" role="status">
+          <div className={dockCx("dvTruncated")} role="status">
             <span>{s.diffTab.truncatedHint}</span>
             {canOpenFile && (
               <button

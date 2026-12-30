@@ -1,5 +1,5 @@
 /* 动态右侧边栏容器（沿用 .gitDock 的宽度拖拽、最大化与过渡动画） */
-.gitDock {
+:global(.gitDock) {
   container-type: inline-size;
   container-name: dock;
 }
@@ -667,27 +667,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-.cmHost .cm-searchMatch {
+.cmHost :global(.cm-searchMatch) {
   background-color: #fb923c59 !important;
   border-radius: 2px;
 }
-.cmHost .cm-searchMatch.cm-searchMatch-selected {
+.cmHost :global(.cm-searchMatch.cm-searchMatch-selected) {
   background-color: #fb923ccc !important;
   outline: 1px solid #ea580c;
   border-radius: 2px;
 }
-.dark .cmHost .cm-searchMatch {
+:global(.dark) .cmHost :global(.cm-searchMatch) {
   background-color: #fb923c4a !important;
 }
-.dark .cmHost .cm-searchMatch.cm-searchMatch-selected {
+:global(.dark) .cmHost :global(.cm-searchMatch.cm-searchMatch-selected) {
   background-color: #f97316b8 !important;
   outline: 1px solid #fb923c;
 }
-.cmHost .cm-creelJumpLine {
+.cmHost :global(.cm-creelJumpLine) {
   background-color: color-mix(in srgb, var(--accent) 16%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.dark .cmHost .cm-creelJumpLine {
+:global(.dark) .cmHost :global(.cm-creelJumpLine) {
   background-color: color-mix(in srgb, var(--accent) 24%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }

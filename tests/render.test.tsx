@@ -13,6 +13,7 @@ import { I18nProvider } from "../src/i18n";
 import { en } from "../src/locales/en";
 import { SettingsDialog } from "../src/SettingsDialog";
 import { settingsStyles } from "../src/settingsStyles";
+import { dockStyles } from "../src/dockStyles";
 import { receive, type Chat, type Event } from "../src/chat";
 
 test("Codex 浏览器指令按消息识别，流式、历史、摘要与复制一致", () => {
@@ -567,15 +568,15 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
       onOpenFile={() => {}}
     />,
   );
-  expect(diffHtml).toContain('class="dvPatch"');
-  expect(diffHtml).toContain('class="dvLine insert"');
-  expect(diffHtml).toContain('class="dvLine delete"');
+  expect(diffHtml).toContain(`class="${dockStyles.dvPatch}"`);
+  expect(diffHtml).toContain(`class="${dockStyles.dvLine} ${dockStyles.insert}"`);
+  expect(diffHtml).toContain(`class="${dockStyles.dvLine} ${dockStyles.delete}"`);
   expect(diffHtml).toContain("src");
   expect(diffHtml).toContain("style.css");
   expect(diffHtml).toContain(en.diffTab.openFileBtn);
   expect(diffHtml).toContain("new2");
   expect(diffHtml).toContain("@@ -1,2 +1,3 @@");
-  expect(diffHtml).not.toContain("dvTruncated");
+  expect(diffHtml).not.toContain(dockStyles.dvTruncated);
 
   // 截断时展示提示，且项目外相对路径不渲染无效的打开文件按钮
   const truncHtml = renderToStaticMarkup(
@@ -593,7 +594,7 @@ test("文件读写与编辑活动渲染为文件/Diff 动作行，不再内联�
     />,
   );
   expect(truncHtml).toContain(en.diffTab.truncatedHint);
-  expect(truncHtml).not.toContain("dvOpenBtn");
+  expect(truncHtml).not.toContain(dockStyles.dvOpenBtn);
 });
 
 test("Reply 操作栏独立成行并展示完成时间（回退开始时间与文本时间）", () => {

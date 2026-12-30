@@ -45,6 +45,7 @@ import { resolveMode, selectModel, trySelectModel, type Catalog } from "./models
 import { Select } from "./Select";
 import mentionStyles from "./mention.module.css";
 import { settingsCx } from "./settingsStyles";
+import { dockCx } from "./dockStyles";
 import {
   getAgentDescriptor,
   getAgentDisplayName,
@@ -4693,7 +4694,7 @@ function App({
               {effectiveScope === "files" ? (
                 <>
                   {!trimmedSearch && fileList.length > 0 && (
-                    <div className="openFileGroup">
+                    <div className={dockCx("openFileGroup")}>
                       {strings.openFile.recentGroup}
                     </div>
                   )}
@@ -4721,7 +4722,7 @@ function App({
                                 {highlight(name, trimmedSearch)}
                               </span>
                               {dir && (
-                                <span className="openFileDir clip">
+                                <span className={dockCx("openFileDir clip")}>
                                   {highlight(dir, trimmedSearch)}
                                 </span>
                               )}
