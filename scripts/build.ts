@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const SCRIPT_TAG_RE = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["'][^>]*>/i;
-const ROOT_MOUNT_MARKER = 'getElementById("root")';
+const ROOT_MOUNT_RE = /getElementById\(["'`]root["'`]\)/;
 
 export function verifyBuiltEntry(distDir: string): string {
   const indexPath = join(distDir, "index.html");
@@ -21,7 +21,7 @@ export function verifyBuiltEntry(distDir: string): string {
     throw new Error(`dist/index.html 引用的入口文件不存在：${src}`);
   }
   const content = readFileSync(entryPath, "utf8");
-  if (!content.includes(ROOT_MOUNT_MARKER)) {
+  if (!ROOT_MOUNT_RE.test(content)) {
     throw new Error(
       `dist/index.html 引用的入口文件不含应用挂载逻辑（${src}），请检查打包器 --splitting 兼容性`,
     );
@@ -31,16 +31,9 @@ export function verifyBuiltEntry(distDir: string): string {
 
 export function buildFrontend(distDir = resolve("dist")): string {
   rmSync(distDir, { recursive: true, force: true });
+  const viteBin = resolve("node_modules", "vite", "bin", "vite.js");
   const result = Bun.spawnSync(
-    [
-      process.execPath,
-      "build",
-      "./index.html",
-      "--minify",
-      "--splitting",
-      `--outdir=${distDir}`,
-      "--production",
-    ],
+    [process.execPath, viteBin, "build", "--outDir", distDir],
     { stdout: "inherit", stderr: "inherit" },
   );
   if (!result.success) {

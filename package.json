@@ -5,7 +5,7 @@
   "packageManager": "bun@1.5.0",
   "scripts": {
     "dev:verify": "bun scripts/dev-verify.ts",
-    "dev": "bun --port=1420 ./index.html",
+    "dev": "vite --port 1420 --strictPort",
     "build": "bun run check && bun scripts/build.ts",
     "check": "tsc --noEmit",
     "coverage": "bun scripts/coverage.ts",
@@ -67,7 +67,9 @@
     "@types/katex": "^0.16.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.4.0",
     "playwright-core": "1.66.1",
-    "typescript": "^5.9"
+    "typescript": "^5.9",
+    "vite": "^8.4.6"
   }
 }

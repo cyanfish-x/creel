@@ -39,7 +39,7 @@ if (isDev && !hasCustomConfig && !isHelp) {
   const configOverride = JSON.stringify({
     build: {
       devUrl,
-      beforeDevCommand: `bun --port=${port} ./index.html`,
+      beforeDevCommand: `bunx vite --port ${port} --strictPort`,
     },
   });
   if (port !== 1420) {
