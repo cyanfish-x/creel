@@ -1,5 +1,18 @@
 # 更新日志
 
+## [0.1.0-alpha.13](https://github.com/cyanfish-x/creel/compare/v0.1.0-alpha.12...v0.1.0-alpha.13) - 2026-12-30
+
+### 新功能
+
+- Git 面板会在工作区文件或仓库状态变化时自动刷新。
+- Creel 的网络代理设置现已支持 Git 操作和应用更新。应用更新请使用 HTTP 代理，暂不支持 SOCKS5。
+
+### 问题修复
+
+- 修复 ZCode 执行浏览器任务后，最终回复被折叠到操作记录中的问题。
+- 修复部分状态标签误显示红色背景的问题。
+- 减少深色主题下调整窗口大小时的白屏闪烁。
+
 ## [0.1.0-alpha.12](https://github.com/cyanfish-x/creel/compare/v0.1.0-alpha.11...v0.1.0-alpha.12) - 2026-12-30
 
 ### 重要提示
