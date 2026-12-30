@@ -240,3 +240,149 @@ async fn image_input_requires_explicit_model_support() {
     assert_eq!(result.unwrap(), RunOutcome::Completed);
     assert!(trace.contains("session/send"));
 }
+
+#[tokio::test]
+async fn permission_reannounce_dedupes_and_ignores_stale_retries() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = tokio::io::duplex(8192);
+    let (output, input) = tokio::io::split(a);
+    let client = Client::from_pipes(None, input, output);
+    let (_cancel, stop) = tokio::sync::oneshot::channel();
+    let (approve, approvals) = tokio::sync::mpsc::channel(4);
+    let (_tx, steering) = tokio::sync::mpsc::channel(1);
+    let events = Mutex::new(Vec::new());
+    let choice = json!({});
+    let approval_ids = Mutex::new(Vec::<String>::new());
+    let req = RunRequest {
+        cwd: dir.path(),
+        native: None,
+        manual_path: None,
+        app_data_dir: None,
+        images: &[],
+        prompt: ("test", &choice),
+        stop,
+        approvals,
+        steering,
+        on_sent: Box::new(|_| {}),
+        emit: Box::new(|e| {
+            if let Some(id) = e["approval"]["id"].as_str() {
+                approval_ids.lock().unwrap().push(id.to_owned());
+            }
+            if e["approvalResolved"]["id"] == "a2" && e["approvalResolved"]["outcome"] == "expired"
+            {
+                // 确保 server-1/server-2/server-3 与 permission.resolved 全部处理完再答复 a1。
+                approve.try_send(("a1".into(), "allow_once".into())).unwrap();
+            }
+            events.lock().unwrap().push(e);
+            Ok(())
+        }),
+    };
+    let perm_msg = |rpc_id: &str, rid: &str| {
+        json!({
+            "method": "interaction/requestPermission",
+            "id": rpc_id,
+            "params": {
+                "sessionId": "s",
+                "turnId": "t",
+                "requestId": rid,
+                "toolName": "Bash",
+                "input": {"command": "echo hi"},
+                "options": [
+                    {"kind": "allow_once", "optionId": "allow_once"},
+                    {"kind": "deny", "optionId": "deny"}
+                ]
+            }
+        })
+    };
+    let server = async {
+        let (rd, mut wr) = tokio::io::split(b);
+        let mut lines = BufReader::new(rd).lines();
+        let event = |ty: &str, payload: Value| {
+            json!({"method":"session/event","params":{"type":ty,"sessionId":"s","turnId":"t","payload":payload}})
+        };
+        let mut replied_ids = Vec::<Value>::new();
+        while let Some(line) = lines.next_line().await.unwrap() {
+            let m: Value = serde_json::from_str(&line).unwrap();
+            let method = m["method"].as_str().unwrap_or_default();
+            let ok = |result: Value| json!({"id":m["id"],"result":result});
+            match method {
+                "session/create" => {
+                    wr.write_all(
+                        format!("{}\n", ok(json!({"session":{"sessionId":"s"}}))).as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                }
+                "session/setMode" => {
+                    wr.write_all(
+                        format!(
+                            "{}\n",
+                            ok(json!({"settings":{"permission":{"mode":"guarded"}}}))
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                }
+                "session/subscribe" => {
+                    wr.write_all(format!("{}\n", ok(json!({}))).as_bytes())
+                        .await
+                        .unwrap();
+                }
+                "session/send" => {
+                    for reply in [
+                        ok(json!({"accepted":true})),
+                        event("turn.started", json!({"messageId":"q"})),
+                        perm_msg("server-1", "req-1"),
+                        perm_msg("server-2", "req-1"),
+                        perm_msg("server-3", "req-2"),
+                        event("permission.resolved", json!({"requestId":"req-2"})),
+                        perm_msg("server-4", "req-2"),
+                    ] {
+                        wr.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                    }
+                }
+                "" => {
+                    replied_ids.push(m["id"].clone());
+                    assert_eq!(m["result"]["decision"], "allow");
+                    // 答复后模拟滞留在管道中的同 requestId 重发，不应再弹新卡也不应回包 deny。
+                    wr.write_all(format!("{}\n", perm_msg("server-5", "req-1")).as_bytes())
+                        .await
+                        .unwrap();
+                    wr.write_all(
+                        format!("{}\n", event("turn.completed", json!({}))).as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                }
+                "session/messages" => {
+                    wr.write_all(format!("{}\n", ok(json!({"messages":[]}))).as_bytes())
+                        .await
+                        .unwrap();
+                }
+                _ => {
+                    wr.write_all(format!("{}\n", ok(json!({}))).as_bytes())
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+        replied_ids
+    };
+    let (result, replied_ids) = timeout(Duration::from_secs(5), async {
+        tokio::join!(run_client(client, req), server)
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.unwrap(), RunOutcome::Completed);
+    // req-1 与 req-2 各只产生一次卡片，答复使用 req-1 最新的 server-2。
+    assert_eq!(*approval_ids.lock().unwrap(), vec!["a1", "a2"]);
+    assert_eq!(replied_ids, vec![json!("server-2")]);
+    let events = events.into_inner().unwrap();
+    assert!(events.iter().any(|e| {
+        e["approvalResolved"]["id"] == "a2" && e["approvalResolved"]["outcome"] == "expired"
+    }));
+    assert!(events.iter().any(|e| {
+        e["approvalResolved"]["id"] == "a1" && e["approvalResolved"]["outcome"] == "allowed"
+    }));
+}

@@ -172,7 +172,7 @@ Windows，Desktop 4.2.1.11467，CLI 0.18.4，Node 22.22.0。以下是独立进�
 
 - 模型列表来自空会话，未找到等价的只读模型枚举方法。临时工作区创建后按 sessionId 查询列表返回 0 条，不能据此保证没有初始化成本。沿用现有模型缓存。若提供独立模型查询，优先切换，避免初始化 MCP。
 - 会话列表只有 limit，没有游标。首批请求 512 条，满批时扩大窗口，达到 65536 条仍满批则明确报错。若上游增加游标，改用按页增量读取。
-- 审批以 kind 区分 allow_once 和 deny，界面保留原始 optionId，interaction/requestPermission 回包只传 decision=allow 或 deny。实测只传 optionId 时允许一次也会报 Permission request failed。不要暴露项目永久授权。发送已写入但仍未确认时收到停止，应绑定原生 ID 并发送 session/stop。
+- 审批以 kind 区分 allow_once 和 deny，界面保留原始 optionId，interaction/requestPermission 回包只传 decision=allow 或 deny。实测只传 optionId 时允许一次也会报 Permission request failed。不要暴露项目永久授权。ZCode 0.18.4 对未决的 `interaction/requestPermission` 与 `interaction/requestUserInput` 启用了 `reannounceIntervalMs: 1000`（退避上限 10s，未见默认超时），每次重发更换外层 JSON-RPC `id` 但保持 `params.requestId` 不变；适配器按 `requestId` 去重并原地刷新回复用的外层 `id`，同时记录已答复/已结算的 `requestId` 以忽略在途滞留重发。发送已写入但仍未确认时收到停止，应绑定原生 ID 并发送 session/stop。
 - 实测工具流包含 tool.updated 和 streamRecovery.updated，增量有时没有完整输入。终态使用 turn.started 的 messageId 作为 afterMessageId，向前读取本轮快照并与冷读历史共用分段转换。若读取失败或跨入下一轮，保留已有增量。
 - 离线回放覆盖审批允许与拒绝、权限及推理档位回读失败、发送确认前停止、断流、跨轮事件、工具和正文纠正。真实模型测试核对正文增量、终态快照和重新加载的原生历史。独立 CLI 在临时目录验证了 build 模式下 Write 的单次审批，以及生成中停止后历史记录 model_request_cancelled。桌面退出后的认证和同会话双写仍未验证。
 

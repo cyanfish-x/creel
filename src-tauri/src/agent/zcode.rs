@@ -387,6 +387,7 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
     let mut turn: Option<String> = None;
     let mut pending =
         std::collections::HashMap::<String, (String, super::approval::PendingApproval)>::new();
+    let mut resolved_requests = std::collections::HashSet::<String>::new();
     let mut stream = Stream::default();
     let mut seq = 0;
     let mut started_message = None;
@@ -395,6 +396,9 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
             biased;
             _ = &mut req.stop => {
                 bind();
+                for (aid, _) in pending.drain() {
+                    let _ = (req.emit)(json!({"approvalResolved":{"id":aid,"outcome":"cancelled","label":"Cancelled"}}));
+                }
                 let stop = c.call("session/stop", json!({"sessionId":id}));
                 timeout(Duration::from_secs(5),stop).await.map_err(|_|"ZCode 未确认停止")??;
                 return Ok(RunOutcome::Stopped)
@@ -406,8 +410,11 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
                 return Err("ZCode 未确认发送".into())
             },
             Some((aid,opt)) = req.approvals.recv() => {
-                if let Some((_,entry)) = pending.remove(&aid) {
+                if let Some((rid,entry)) = pending.remove(&aid) {
                     let (msg,outcome,kind,label) = entry.build_reply(&opt).ok_or("无效的审批选项")?;
+                    if !rid.is_empty() {
+                        resolved_requests.insert(rid);
+                    }
                     c.write(msg).await?;
                     (req.emit)(json!({"approvalResolved":{
                         "id":aid,"outcome":outcome,"selectedKind":kind,"label":label
@@ -437,15 +444,34 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
                 && e["sessionId"] == id
                 && turn.as_deref().is_none_or(|t| e["turnId"] == t)
             {
-                seq += 1;
-                let aid = format!("a{seq}");
-                if let Some((event, entry)) = super::approval::parse_request(&m, &aid) {
-                    pending.insert(
-                        aid,
-                        (e["requestId"].as_str().unwrap_or_default().into(), entry),
-                    );
-                    (req.emit)(json!({"approval":event}))?;
+                let rid = e["requestId"].as_str().unwrap_or_default();
+                if !rid.is_empty() && resolved_requests.contains(rid) {
+                    // 忽略已答复或已结算请求在管道中滞留的 reannounce，避免覆盖原决策或重新弹窗。
                     continue;
+                }
+                let existing = (!rid.is_empty())
+                    .then(|| {
+                        pending
+                            .iter()
+                            .find(|(_, (r, _))| r == rid)
+                            .map(|(a, _)| a.clone())
+                    })
+                    .flatten();
+                if let Some(aid) = existing {
+                    if let Some((_, entry)) = super::approval::parse_request(&m, &aid) {
+                        if let Some(slot) = pending.get_mut(&aid) {
+                            slot.1 = entry;
+                        }
+                        continue;
+                    }
+                } else {
+                    seq += 1;
+                    let aid = format!("a{seq}");
+                    if let Some((event, entry)) = super::approval::parse_request(&m, &aid) {
+                        pending.insert(aid, (rid.into(), entry));
+                        (req.emit)(json!({"approval":event}))?;
+                        continue;
+                    }
                 }
             }
             c.respond(&m).await?;
@@ -468,15 +494,17 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
         }
         match e["type"].as_str() {
             Some("permission.resolved") => {
-                if let Some(aid) = pending
-                    .iter()
-                    .find(|(_, (rid, _))| !rid.is_empty() && e["payload"]["requestId"] == **rid)
-                    .map(|(a, _)| a.clone())
-                {
-                    pending.remove(&aid);
-                    (req.emit)(
-                        json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"Expired"}}),
-                    )?;
+                if let Some(rid) = e["payload"]["requestId"].as_str().filter(|s| !s.is_empty()) {
+                    resolved_requests.insert(rid.to_owned());
+                    let matched: Vec<String> = pending
+                        .iter()
+                        .filter(|(_, (r, _))| r == rid)
+                        .map(|(a, _)| a.clone())
+                        .collect();
+                    for aid in matched {
+                        pending.remove(&aid);
+                        (req.emit)(json!({"approvalResolved":{"id":aid,"outcome":"expired","label":"Expired"}}))?;
+                    }
                 }
             }
             Some("turn.completed" | "turn.failed") => {
