@@ -19,6 +19,7 @@ import { isMermaidLanguage } from "./mermaid";
 import { MermaidBlock } from "./MermaidBlock";
 import { isInlineMathClass, isMathLanguage, preprocessMath } from "./math";
 import { MathBlock, MathInline } from "./MathView";
+import mentionStyles from "./mention.module.css";
 import {
   isImageFile,
   isSvgFile,
@@ -330,7 +331,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
           return (
             <button
               type="button"
-              className="fileRefLink"
+              className={mentionStyles.fileRefLink}
               title={title || href}
               onClick={() => {
                 const root = scrollRef.current;
@@ -354,7 +355,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
             return (
               <button
                 type="button"
-                className="fileRefLink"
+                className={mentionStyles.fileRefLink}
                 title={title || s.markdown.clickToPreview(resolved)}
                 onClick={() => onOpenFileRef.current(resolved)}
               >

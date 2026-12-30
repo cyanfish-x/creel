@@ -20,7 +20,7 @@ import { useStrings } from "./i18n";
 import { Icon } from "./Icon";
 import { hasAnyReadyCli, onboardingAgentSummary } from "./onboarding";
 import type { StorageStats } from "./storage";
-import "./onboarding.css";
+import styles from "./onboarding.module.css";
 
 function copyText(text: string, onDone: () => void) {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -138,17 +138,17 @@ export function OnboardingDialog({
     <dialog
       ref={dialogRef}
       tabIndex={-1}
-      className="onboarding-dialog"
+      className={styles["onboarding-dialog"]}
       aria-labelledby="onboarding-title"
       onCancel={(e) => {
         e.preventDefault();
         onComplete();
       }}
     >
-      <div className="onboarding-shell">
-        <div className="onboarding-head">
-          <div className="onboarding-brand">
-            <img src={logoSrc} alt="" className="onboarding-logo" />
+      <div className={styles["onboarding-shell"]}>
+        <div className={styles["onboarding-head"]}>
+          <div className={styles["onboarding-brand"]}>
+            <img src={logoSrc} alt="" className={styles["onboarding-logo"]} />
             <div>
               <h2 id="onboarding-title">{strings.onboarding.title}</h2>
               <p>{strings.onboarding.subtitle}</p>
@@ -156,7 +156,7 @@ export function OnboardingDialog({
           </div>
           <button
             type="button"
-            className="onboarding-close"
+            className={`${styles["onboarding-close"]} onboarding-close`}
             title={strings.onboarding.skipGuide}
             aria-label={strings.onboarding.skipGuide}
             onClick={onComplete}
@@ -165,16 +165,16 @@ export function OnboardingDialog({
           </button>
         </div>
 
-        <div className="onboarding-body">
-          <section className="onboarding-section">
-            <div className="onboarding-label onboarding-label-row">
+        <div className={styles["onboarding-body"]}>
+          <section className={styles["onboarding-section"]}>
+            <div className={`${styles["onboarding-label"]} ${styles["onboarding-label-row"]}`}>
               <span>{strings.onboarding.agentsLabel}</span>
               <button
                 type="button"
                 className={
                   cliChecking
-                    ? "onboarding-icon-btn spinning"
-                    : "onboarding-icon-btn"
+                    ? `${styles["onboarding-icon-btn"]} ${styles.spinning}`
+                    : styles["onboarding-icon-btn"]
                 }
                 title={
                   cliChecking
@@ -188,7 +188,7 @@ export function OnboardingDialog({
                 <Icon name="refresh" />
               </button>
             </div>
-            <div className="onboarding-content">
+            <div className={styles["onboarding-content"]}>
               {agents.map(({ id: a, icon, capabilities }) => {
                 const env = cliEnv[a];
                 const name = agentDisplayName(a);
@@ -225,39 +225,39 @@ export function OnboardingDialog({
                 return (
                   <div
                     key={a}
-                    className="onboarding-item-wrap"
+                    className={styles["onboarding-item-wrap"]}
                     data-onboarding-agent={a}
                   >
-                    <div className="onboarding-row">
-                      <div className="onboarding-row-lead">
-                        <span className="onboarding-row-icon">
+                    <div className={styles["onboarding-row"]}>
+                      <div className={styles["onboarding-row-lead"]}>
+                        <span className={styles["onboarding-row-icon"]}>
                           <Icon name={icon} />
                         </span>
-                        <div className="onboarding-row-text">
+                        <div className={styles["onboarding-row-text"]}>
                           <strong>{name}</strong>
                           <span title={summary}>{summary}</span>
                         </div>
                       </div>
 
-                      <div className="onboarding-row-action">
+                      <div className={styles["onboarding-row-action"]}>
                         {env.status === "checking" ? (
-                          <span className="onboarding-status checking">
+                          <span className={`${styles["onboarding-status"]} ${styles.checking}`}>
                             {strings.cli.checking}
                           </span>
                         ) : env.status === "ready" ? (
-                          <span className="onboarding-status ready">
+                          <span className={`${styles["onboarding-status"]} ${styles.ready}`}>
                             <Icon name="check" />
                             <span>{strings.cliStatus.ready}</span>
                           </span>
                         ) : env.status === "not_logged_in" ? (
                           isLoggingIn ? (
                             <>
-                              <span className="onboarding-status waiting">
+                              <span className={`${styles["onboarding-status"]} ${styles.waiting}`}>
                                 {strings.cli.waitingBrowser}
                               </span>
                               <button
                                 type="button"
-                                className="onboarding-btn"
+                                className={`onboarding-btn ${styles["onboarding-btn"]}`}
                                 onClick={() => onCancelCliLogin(a)}
                               >
                                 {strings.common.cancel}
@@ -266,7 +266,7 @@ export function OnboardingDialog({
                           ) : (
                             <button
                               type="button"
-                              className="onboarding-btn onboarding-btn-primary"
+                              className={`onboarding-btn onboarding-btn-primary ${styles["onboarding-btn"]}`}
                               onClick={() => onStartCliLogin(a)}
                             >
                               {strings.cli.signIn}
@@ -277,7 +277,7 @@ export function OnboardingDialog({
                           <>
                             {isInstalling ? (
                               <>
-                                <span className="onboarding-status waiting">
+                                <span className={`${styles["onboarding-status"]} ${styles.waiting}`}>
                                   {installState?.startedAt &&
                                   Math.floor((updateNow - installState.startedAt) / 1000) > 0
                                     ? strings.cli.installingElapsed(
@@ -287,7 +287,7 @@ export function OnboardingDialog({
                                 </span>
                                 <button
                                   type="button"
-                                  className="onboarding-btn"
+                                  className={`onboarding-btn ${styles["onboarding-btn"]}`}
                                   onClick={() => onCancelCliInstall?.(a)}
                                 >
                                   {strings.common.cancel}
@@ -296,7 +296,7 @@ export function OnboardingDialog({
                             ) : env.status === "not_found" && capabilities.selfInstall && onStartCliInstall ? (
                               <button
                                 type="button"
-                                className="onboarding-btn onboarding-btn-primary"
+                                className={`onboarding-btn onboarding-btn-primary ${styles["onboarding-btn"]}`}
                                 onClick={() => onStartCliInstall(a)}
                               >
                                 {installState?.phase === "failed"
@@ -307,7 +307,7 @@ export function OnboardingDialog({
                             {isManual && (
                               <button
                                 type="button"
-                                className="onboarding-btn"
+                                className={`onboarding-btn ${styles["onboarding-btn"]}`}
                                 onClick={() => onClearCli(a)}
                               >
                                 {strings.onboarding.restoreAutoShort}
@@ -315,7 +315,7 @@ export function OnboardingDialog({
                             )}
                             <button
                               type="button"
-                              className="onboarding-btn"
+                              className={`onboarding-btn ${styles["onboarding-btn"]}`}
                               onClick={() => onPickCli(a)}
                             >
                               {strings.cli.locateFile}
@@ -325,7 +325,7 @@ export function OnboardingDialog({
                           <>
                             {isUpdating ? (
                               <>
-                                <span className="onboarding-status waiting">
+                                <span className={`${styles["onboarding-status"]} ${styles.waiting}`}>
                                   {updateState?.startedAt &&
                                   Math.floor((updateNow - updateState.startedAt) / 1000) > 0
                                     ? strings.cli.updatingElapsed(
@@ -335,7 +335,7 @@ export function OnboardingDialog({
                                 </span>
                                 <button
                                   type="button"
-                                  className="onboarding-btn"
+                                  className={`onboarding-btn ${styles["onboarding-btn"]}`}
                                   onClick={() => onCancelCliUpdate?.(a)}
                                 >
                                   {strings.common.cancel}
@@ -344,7 +344,7 @@ export function OnboardingDialog({
                             ) : canUpdate && isLoginUnsupported && onStartCliUpdate ? (
                               <button
                                 type="button"
-                                className="onboarding-btn onboarding-btn-primary"
+                                className={`onboarding-btn onboarding-btn-primary ${styles["onboarding-btn"]}`}
                                 onClick={() => onStartCliUpdate(a)}
                               >
                                 {updateState?.phase === "failed"
@@ -354,7 +354,7 @@ export function OnboardingDialog({
                             ) : null}
                             <button
                               type="button"
-                              className="onboarding-btn"
+                              className={`onboarding-btn ${styles["onboarding-btn"]}`}
                               disabled={cliChecking}
                               onClick={() => onRecheckCli(a)}
                             >
@@ -362,7 +362,7 @@ export function OnboardingDialog({
                             </button>
                             <button
                               type="button"
-                              className="onboarding-btn"
+                              className={`onboarding-btn ${styles["onboarding-btn"]}`}
                               onClick={() => onPickCli(a)}
                             >
                               {strings.cli.locateFile}
@@ -373,22 +373,22 @@ export function OnboardingDialog({
                     </div>
 
                     {showFallback && (
-                      <div className="onboarding-subhint">
+                      <div className={styles["onboarding-subhint"]}>
                         {loginState?.phase === "failed" &&
                           formatLoginMessage(loginState, strings) && (
-                            <span className="onboarding-subhint-err">
+                            <span className={styles["onboarding-subhint-err"]}>
                               {formatLoginMessage(loginState, strings)}
                             </span>
                           )}
                         {installState?.phase === "failed" &&
                           formatInstallMessage(installState, strings) && (
-                            <span className="onboarding-subhint-err">
+                            <span className={styles["onboarding-subhint-err"]}>
                               {formatInstallMessage(installState, strings)}
                             </span>
                           )}
                         {isInstalling && (
                           <span
-                            className="onboarding-subhint-log"
+                            className={styles["onboarding-subhint-log"]}
                             title={installState?.lastLine}
                           >
                             {installState?.lastLine || strings.cli.waitingOutput}
@@ -396,13 +396,13 @@ export function OnboardingDialog({
                         )}
                         {updateState?.phase === "failed" &&
                           formatUpdateMessage(updateState, strings) && (
-                            <span className="onboarding-subhint-err">
+                            <span className={styles["onboarding-subhint-err"]}>
                               {formatUpdateMessage(updateState, strings)}
                             </span>
                           )}
                         {isUpdating && (
                           <span
-                            className="onboarding-subhint-log"
+                            className={styles["onboarding-subhint-log"]}
                             title={updateState?.lastLine}
                           >
                             {updateState?.lastLine || strings.cli.waitingOutput}
@@ -411,7 +411,7 @@ export function OnboardingDialog({
                         {loginState?.authUrl && (
                           <button
                             type="button"
-                            className="onboarding-link-btn"
+                            className={styles["onboarding-link-btn"]}
                             onClick={() =>
                               copyText(loginState.authUrl!, () =>
                                 flashCopied(`url:${a}`),
@@ -425,7 +425,7 @@ export function OnboardingDialog({
                         )}
                         <button
                           type="button"
-                          className="onboarding-link-btn"
+                          className={styles["onboarding-link-btn"]}
                           onClick={() =>
                             copyText(cmd, () => flashCopied(`cmd:${a}`))
                           }
@@ -441,22 +441,22 @@ export function OnboardingDialog({
               })}
 
               {cliError && (
-                <div className="onboarding-inline-error" role="alert">
+                <div className={styles["onboarding-inline-error"]} role="alert">
                   {cliError}
                 </div>
               )}
             </div>
           </section>
 
-          <section className="onboarding-section">
-            <div className="onboarding-label">{strings.onboarding.projectsLabel}</div>
-            <div className="onboarding-content">
-              <div className="onboarding-row">
-                <div className="onboarding-row-lead">
-                  <span className="onboarding-row-icon">
+          <section className={styles["onboarding-section"]}>
+            <div className={styles["onboarding-label"]}>{strings.onboarding.projectsLabel}</div>
+            <div className={styles["onboarding-content"]}>
+              <div className={styles["onboarding-row"]}>
+                <div className={styles["onboarding-row-lead"]}>
+                  <span className={styles["onboarding-row-icon"]}>
                     <Icon name="folder" />
                   </span>
-                  <div className="onboarding-row-text">
+                  <div className={styles["onboarding-row-text"]}>
                     <strong>{strings.onboarding.localProjectTitle}</strong>
                     <span>
                       {projectCount > 0
@@ -465,10 +465,10 @@ export function OnboardingDialog({
                     </span>
                   </div>
                 </div>
-                <div className="onboarding-row-action">
+                <div className={styles["onboarding-row-action"]}>
                   <button
                     type="button"
-                    className="onboarding-btn"
+                    className={`onboarding-btn ${styles["onboarding-btn"]}`}
                     onClick={onPickProject}
                   >
                     {projectCount > 0
@@ -480,19 +480,19 @@ export function OnboardingDialog({
             </div>
           </section>
 
-          <section className="onboarding-section">
-            <div className="onboarding-label">{strings.onboarding.storageLabel}</div>
-            <div className="onboarding-content">
-              <div className="onboarding-row">
-                <div className="onboarding-row-lead">
-                  <span className="onboarding-row-icon">
+          <section className={styles["onboarding-section"]}>
+            <div className={styles["onboarding-label"]}>{strings.onboarding.storageLabel}</div>
+            <div className={styles["onboarding-content"]}>
+              <div className={styles["onboarding-row"]}>
+                <div className={styles["onboarding-row-lead"]}>
+                  <span className={styles["onboarding-row-icon"]}>
                     <Icon name="file" />
                   </span>
-                  <div className="onboarding-row-text">
+                  <div className={styles["onboarding-row-text"]}>
                     <strong>
                       {strings.onboarding.attachmentDirTitle}
                       {storageStats && (
-                        <span className="onboarding-tag">
+                        <span className={styles["onboarding-tag"]}>
                           {storageStats.isDefault
                             ? strings.storageUi.tagDefault
                             : strings.storageUi.tagCustom}
@@ -500,7 +500,7 @@ export function OnboardingDialog({
                       )}
                     </strong>
                     <span
-                      className="onboarding-path"
+                      className={styles["onboarding-path"]}
                       title={storageStats?.dir ?? ""}
                     >
                       {storageStats
@@ -511,10 +511,10 @@ export function OnboardingDialog({
                     </span>
                   </div>
                 </div>
-                <div className="onboarding-row-action">
+                <div className={styles["onboarding-row-action"]}>
                   <button
                     type="button"
-                    className="onboarding-btn"
+                    className={`onboarding-btn ${styles["onboarding-btn"]}`}
                     disabled={storageBusy}
                     onClick={onPickStorageDir}
                   >
@@ -525,7 +525,7 @@ export function OnboardingDialog({
                 </div>
               </div>
               {storageError && (
-                <div className="onboarding-inline-error" role="alert">
+                <div className={styles["onboarding-inline-error"]} role="alert">
                   {storageError}
                 </div>
               )}
@@ -533,8 +533,8 @@ export function OnboardingDialog({
           </section>
         </div>
 
-        <div className="onboarding-foot">
-          <span className="onboarding-foot-tip">
+        <div className={styles["onboarding-foot"]}>
+          <span className={styles["onboarding-foot-tip"]}>
             {anyReady
               ? strings.onboarding.tipReady
               : strings.onboarding.tipSkip}

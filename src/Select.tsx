@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import "./select.css";
+import styles from "./select.module.css";
 
 export type SelectOption = {
   value: string;
@@ -59,15 +59,16 @@ export function Select({
   }, [open]);
 
   const triggerClass = [
+    styles["ui-select-trigger"],
     "ui-select-trigger",
-    variant === "ghost" ? "ghost" : "",
-    isRisky(current?.tone) ? "risky" : "",
+    variant === "ghost" ? styles.ghost : "",
+    isRisky(current?.tone) ? styles.risky : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div ref={rootRef} className="ui-select">
+    <div ref={rootRef} className={`${styles["ui-select"]} ui-select`}>
       <button
         type="button"
         className={triggerClass}
@@ -81,17 +82,17 @@ export function Select({
           setOpen((v) => !v);
         }}
       >
-        <span className="ui-select-label">{current?.label ?? value}</span>
+        <span className={styles["ui-select-label"]}>{current?.label ?? value}</span>
         {showArrow && <Icon name="down" />}
       </button>
       {open && (
         <div
-          className={`ui-select-menu ${align} ${placement}`}
+          className={`${styles["ui-select-menu"]} ui-select-menu ${styles[align]} ${styles[placement]}`}
           role="listbox"
           aria-label={label}
           onClick={(e) => e.stopPropagation()}
         >
-          {header && <div className="ui-select-header">{header}</div>}
+          {header && <div className={styles["ui-select-header"]}>{header}</div>}
           {options.map((opt) => {
             const active = opt.value === current?.value;
             const risky = isRisky(opt.tone);
@@ -102,14 +103,16 @@ export function Select({
                 role="option"
                 aria-selected={active}
                 className={
-                  risky ? "ui-select-option risky" : "ui-select-option"
+                  risky
+                    ? `${styles["ui-select-option"]} ui-select-option ${styles.risky}`
+                    : `${styles["ui-select-option"]} ui-select-option`
                 }
                 onClick={() => {
                   setOpen(false);
                   if (opt.value !== value) onChange(opt.value);
                 }}
               >
-                <span className="ui-select-copy">
+                <span className={styles["ui-select-copy"]}>
                   <strong>{opt.label}</strong>
                   {opt.description && <small>{opt.description}</small>}
                 </span>

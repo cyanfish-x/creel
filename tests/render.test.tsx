@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageActions, formatReplyTime } from "../src/MessageActions";
 import { Reply, partitionReplyBlocks, pieces } from "../src/Reply";
+import mentionStyles from "../src/mention.module.css";
 import { turnSummaryText } from "../src/TurnIndicator";
 import { DiffTab } from "../src/DiffTab";
 import { BranchPicker } from "../src/BranchPicker";
@@ -330,12 +331,12 @@ test("Reply 将项目内文件链接、@路径 和路径型行内代码渲染为
       onOpenFile={() => {}}
     />,
   );
-  expect(html).toContain('class="fileRefLink"');
-  expect(html).toContain('class="inlineFileCode"');
-  expect(html).toContain('class="mentionPill"');
+  expect(html).toContain(`class="${mentionStyles.fileRefLink}"`);
+  expect(html).toContain(`class="${mentionStyles.inlineFileCode}"`);
+  expect(html).toContain(mentionStyles.mentionPill);
   expect(html).toContain("<code>G:\\下载</code>");
   expect(html).toContain("<code>src/inside-fence.ts\n</code>");
-  expect(html).not.toContain("inlineFileCode\">src/inside-fence.ts");
+  expect(html).not.toContain(`${mentionStyles.inlineFileCode}">src/inside-fence.ts`);
 });
 
 test("Reply 解码中文相对路径和 file:// 链接为可点击文件按钮", () => {

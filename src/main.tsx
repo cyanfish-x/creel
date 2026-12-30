@@ -43,6 +43,7 @@ import { UsagePopover } from "./UsagePopover";
 import type { UsageSnapshot } from "./usage";
 import { resolveMode, selectModel, trySelectModel, type Catalog } from "./models";
 import { Select } from "./Select";
+import mentionStyles from "./mention.module.css";
 import {
   getAgentDescriptor,
   getAgentDisplayName,
@@ -3945,7 +3946,7 @@ function App({
                               <button
                                 key={`m-${idx}`}
                                 type="button"
-                                className="mentionPill"
+                                className={`${mentionStyles.mentionPill} mentionPill`}
                                 title={strings.markdown.clickToPreview(
                                   `${part.ref.path}${part.ref.line ? `:${part.ref.line}` : ""}`,
                                 )}
@@ -3954,7 +3955,7 @@ function App({
                                 }
                               >
                                 <Icon name="file" />
-                                <span className="mentionPillText">{label}</span>
+                                <span className={mentionStyles.mentionPillText}>{label}</span>
                               </button>
                             );
                           }
@@ -3972,14 +3973,14 @@ function App({
                                   <button
                                     key={`s-${idx}-${sidx}`}
                                     type="button"
-                                    className="skillPill"
+                                    className={mentionStyles.skillPill}
                                     title={strings.markdown.clickToPreview(
                                       targetPath,
                                     )}
                                     onClick={() => openFilePreview(targetPath)}
                                   >
                                     <Icon name={iconName} />
-                                    <span className="skillPillText">
+                                    <span className={mentionStyles.skillPillText}>
                                       {label}
                                     </span>
                                   </button>
@@ -3988,11 +3989,11 @@ function App({
                               return (
                                 <span
                                   key={`s-${idx}-${sidx}`}
-                                  className="skillPill isCommand"
+                                  className={`${mentionStyles.skillPill} ${mentionStyles.isCommand}`}
                                   title={cmd.description || `/${cmd.name}`}
                                 >
                                   <Icon name={iconName} />
-                                  <span className="skillPillText">{label}</span>
+                                  <span className={mentionStyles.skillPillText}>{label}</span>
                                 </span>
                               );
                             },

@@ -38,6 +38,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { isInlineMathClass, isMathLanguage, preprocessMath } from "./math";
 import { MathBlock, MathInline } from "./MathView";
 import { MessageActions } from "./MessageActions";
+import mentionStyles from "./mention.module.css";
 import type {
   ActivityKindKey,
   ActivityStatusKey,
@@ -112,12 +113,12 @@ function renderMentions(
         <button
           key={i}
           type="button"
-          className="mentionPill"
+          className={`${mentionStyles.mentionPill} mentionPill`}
           title={clickToPreview ? clickToPreview(fullPath) : fullPath}
           onClick={() => onOpenFile(part.ref.path, part.ref.line)}
         >
           <Icon name="file" />
-          <span className="mentionPillText">{label}</span>
+          <span className={mentionStyles.mentionPillText}>{label}</span>
         </button>
       );
     });
@@ -161,7 +162,7 @@ function InlineCode({
       return (
         <button
           type="button"
-          className="inlineFileCode"
+          className={mentionStyles.inlineFileCode}
           title={s.markdown.clickToPreview(fullPath)}
           onClick={() => onOpenFile(ref.path, ref.line)}
         >
@@ -240,7 +241,7 @@ export const TextBlock = memo(function TextBlock({
             return (
               <button
                 type="button"
-                className="fileRefLink"
+                className={mentionStyles.fileRefLink}
                 title={s.markdown.clickToPreview(fullPath)}
                 onClick={() => onOpenFile(ref.path, ref.line)}
               >

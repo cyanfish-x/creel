@@ -3,7 +3,7 @@
   width: 100%;
 }
 
-.composerEditor .cm-editor {
+.composerEditor :global(.cm-editor) {
   background: transparent;
   color: inherit;
   font: inherit;
@@ -12,27 +12,27 @@
   max-height: 220px;
 }
 
-.composerEditor .cm-editor.cm-focused {
+.composerEditor :global(.cm-editor.cm-focused) {
   outline: none;
 }
 
-.composerEditor .cm-scroller {
+.composerEditor :global(.cm-scroller) {
   overflow: auto;
   font-family: inherit;
   line-height: 1.55;
 }
 
-.composerEditor .cm-content {
+.composerEditor :global(.cm-content) {
   padding: 2px 6px;
   min-height: 57px;
   caret-color: var(--ink);
 }
 
-.composerEditor .cm-line {
+.composerEditor :global(.cm-line) {
   padding: 0;
 }
 
-.composerEditor .cm-placeholder {
+.composerEditor :global(.cm-placeholder) {
   color: var(--muted, #68747e);
   opacity: 0.85;
 }
@@ -183,7 +183,7 @@
   z-index: 40;
 }
 
-.dark .mentionPopup {
+:global(.dark) .mentionPopup {
   box-shadow: 0 14px 36px #00000066;
 }
 

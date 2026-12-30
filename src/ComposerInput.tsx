@@ -50,7 +50,7 @@ import {
   type SlashCommand,
 } from "./slashCommand";
 import { extractPastedImages } from "./attachments";
-import "./mention.css";
+import styles from "./mention.module.css";
 
 export type ComposerInputHandle = {
   focus: () => void;
@@ -112,14 +112,14 @@ class MentionPillWidget extends WidgetType {
   toDOM() {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "mentionPill";
+    btn.className = `${styles.mentionPill} mentionPill`;
     btn.setAttribute("contenteditable", "false");
     btn.title = this.tooltip;
 
     const svg = createIconSvg("file");
 
     const label = document.createElement("span");
-    label.className = "mentionPillText";
+    label.className = styles.mentionPillText;
     const name = baseName(this.fileRef.path);
     label.textContent = this.fileRef.line ? `${name}:${this.fileRef.line}` : name;
 
@@ -174,7 +174,9 @@ class SlashPillWidget extends WidgetType {
     if (el instanceof HTMLButtonElement) {
       el.type = "button";
     }
-    el.className = canPreview ? "skillPill" : "skillPill isCommand";
+    el.className = canPreview
+      ? styles.skillPill
+      : `${styles.skillPill} ${styles.isCommand}`;
     el.setAttribute("contenteditable", "false");
     if (this.tooltip) {
       el.title = this.tooltip;
@@ -182,7 +184,7 @@ class SlashPillWidget extends WidgetType {
 
     const svg = createIconSvg(this.iconName);
     const label = document.createElement("span");
-    label.className = "skillPillText";
+    label.className = styles.skillPillText;
     label.textContent = this.cmd.displayName || this.cmd.name;
 
     el.appendChild(svg);
@@ -731,7 +733,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     useEffect(() => {
       if (!mention && !slash) return;
       const el = mentionListRef.current?.querySelector<HTMLElement>(
-        ".mentionItem.active",
+        `.${styles.mentionItem}.${styles.active}`,
       );
       el?.scrollIntoView({ block: "nearest" });
     }, [mention, slash, activeIdx, list.length, slashList.length]);
@@ -786,19 +788,19 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
     }, [mention?.query, mention !== null, projectId, native, trimmedQuery]);
 
     return (
-      <div className="composerInputWrap">
+      <div className={styles.composerInputWrap}>
         {slash && (
           <div
-            className="mentionPopup"
+            className={styles.mentionPopup}
             role="listbox"
             aria-label={strings.composer.slashAria}
             onMouseDown={(e) => e.preventDefault()}
           >
-            <div className="mentionHead">
+            <div className={styles.mentionHead}>
               <span>{strings.composer.slashTitle}</span>
               {slashList.length > 0 && <small>{slashList.length}</small>}
             </div>
-            <div className="mentionList" ref={mentionListRef}>
+            <div className={styles.mentionList} ref={mentionListRef}>
               {slashList.length ? (
                 slashList.map((cmd, i) => {
                   const title = cmd.displayName || cmd.name;
@@ -810,13 +812,15 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                       role="option"
                       aria-selected={i === activeIdx}
                       className={
-                        i === activeIdx ? "mentionItem active" : "mentionItem"
+                        i === activeIdx
+                          ? `${styles.mentionItem} ${styles.active}`
+                          : styles.mentionItem
                       }
                       onMouseEnter={() => setActiveIdx(i)}
                       onClick={() => pickCommand(cmd)}
                     >
                       <Icon name={commandIconName(cmd)} />
-                      <span className="mentionName">
+                      <span className={styles.mentionName}>
                         {highlightText(title, slash.query).map((p, idx) =>
                           typeof p === "string" ? (
                             p
@@ -825,12 +829,12 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                           ),
                         )}
                       </span>
-                      {desc && <span className="mentionDir clip">{desc}</span>}
+                      {desc && <span className={`${styles.mentionDir} clip`}>{desc}</span>}
                     </button>
                   );
                 })
               ) : (
-                <div className="mentionEmpty">
+                <div className={styles.mentionEmpty}>
                   {commands.length
                     ? strings.composer.slashNoMatches
                     : native
@@ -843,12 +847,12 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
         )}
         {mention && !slash && (
           <div
-            className="mentionPopup"
+            className={styles.mentionPopup}
             role="listbox"
             aria-label={strings.composer.mentionAria}
             onMouseDown={(e) => e.preventDefault()}
           >
-            <div className="mentionHead">
+            <div className={styles.mentionHead}>
               <span>
                 {trimmedQuery
                   ? strings.composer.mentionFiles
@@ -856,9 +860,9 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
               </span>
               {loading && <small>{strings.composer.searching}</small>}
             </div>
-            <div className="mentionList" ref={mentionListRef}>
+            <div className={styles.mentionList} ref={mentionListRef}>
               {error ? (
-                <div className="mentionEmpty">{error}</div>
+                <div className={styles.mentionEmpty}>{error}</div>
               ) : list.length ? (
                 list.map((relPath, i) => {
                   const name = baseName(relPath);
@@ -874,13 +878,15 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                       role="option"
                       aria-selected={i === activeIdx}
                       className={
-                        i === activeIdx ? "mentionItem active" : "mentionItem"
+                        i === activeIdx
+                          ? `${styles.mentionItem} ${styles.active}`
+                          : styles.mentionItem
                       }
                       onMouseEnter={() => setActiveIdx(i)}
                       onClick={() => pickFile(relPath)}
                     >
                       <Icon name="file" />
-                      <span className="mentionName">
+                      <span className={styles.mentionName}>
                         {nameParts.map((p, idx) =>
                           typeof p === "string" ? (
                             p
@@ -890,7 +896,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                         )}
                       </span>
                       {dir && (
-                        <span className="mentionDir clip">
+                        <span className={`${styles.mentionDir} clip`}>
                           {dirParts.map((p, idx) =>
                             typeof p === "string" ? (
                               p
@@ -904,7 +910,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
                   );
                 })
               ) : (
-                <div className="mentionEmpty">
+                <div className={styles.mentionEmpty}>
                   {trimmedQuery
                     ? loading
                       ? strings.composer.searchingFiles
@@ -915,7 +921,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(
             </div>
           </div>
         )}
-        <div className="composerEditor" ref={hostRef} />
+        <div className={`${styles.composerEditor} composerEditor`} ref={hostRef} />
       </div>
     );
   },

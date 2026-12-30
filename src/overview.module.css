@@ -572,12 +572,12 @@
   border-color: var(--accent);
 }
 
-.reply details.locateFlash > summary {
+:global(.reply details.locateFlash > summary) {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   transition: background var(--transition-duration) ease;
 }
 
-section[data-turn-index].locateFlash {
+:global(section[data-turn-index].locateFlash) {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-radius: 8px;
   transition: background var(--transition-duration) ease;

@@ -68,7 +68,7 @@
 .ui-select-trigger.risky .ui-select-label {
   color: #f59e0b;
 }
-.app:not(.dark) .ui-select-trigger.risky .ui-select-label {
+:global(.app:not(.dark)) .ui-select-trigger.risky .ui-select-label {
   color: #c2410c;
 }
 .ui-select-menu {
@@ -153,7 +153,7 @@
 .ui-select-option.risky .ui-select-copy strong {
   color: #f59e0b;
 }
-.app:not(.dark) .ui-select-option.risky .ui-select-copy strong {
+:global(.app:not(.dark)) .ui-select-option.risky .ui-select-copy strong {
   color: #c2410c;
 }
 .ui-select-option svg {

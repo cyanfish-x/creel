@@ -8,6 +8,7 @@ import {
 } from "../src/fs";
 import { en } from "../src/locales/en";
 import { MarkdownPreview, splitFrontmatter } from "../src/MarkdownPreview";
+import mentionStyles from "../src/mention.module.css";
 import {
   clampImageScale,
   computeDoubleClickZoomState,
@@ -139,7 +140,7 @@ test("MarkdownPreview 渲染 GFM 语法与安全 HTML（如居中标题/logo/锚
   expect(html).toContain("#快速开始");
   expect(html).toContain("<table>");
   expect(html).toContain("text-align:right");
-  expect(html).toContain('class="fileRefLink"');
+  expect(html).toContain(`class="${mentionStyles.fileRefLink}"`);
   expect(html).toContain(en.markdown.clickToPreview("guide.md"));
   expect(html).toContain("本地图");
   expect(html).toContain("外链图");

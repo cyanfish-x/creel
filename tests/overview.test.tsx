@@ -8,6 +8,7 @@ import {
   overviewBounds,
 } from "../src/overview";
 import { OverviewPopover } from "../src/OverviewPopover";
+import overviewStyles from "../src/overview.module.css";
 import { I18nProvider } from "../src/i18n";
 import { zhCN } from "../src/locales/zh-CN";
 
@@ -308,7 +309,7 @@ test("OverviewPopover 仅有前台进行中命令时不显示角标", () => {
       />
     </I18nProvider>,
   );
-  expect(html).not.toContain('class="overviewBadge"');
+  expect(html).not.toContain(`class="${overviewStyles.overviewBadge}"`);
   expect(html).not.toContain(zhCN.overview.triggerActiveAria(1));
 });
 
@@ -349,10 +350,10 @@ test("OverviewPopover 触发器显示进行中任务角标并使用本地化文�
       />
     </I18nProvider>,
   );
-  expect(html).toContain('class="overviewBadge">1</span>');
+  expect(html).toContain(`class="${overviewStyles.overviewBadge}">1</span>`);
   expect(html).toContain(zhCN.overview.triggerActiveAria(1));
   expect(html).toContain(zhCN.overview.terminal);
-  expect(html).toContain('class="overviewPopover"');
+  expect(html).toContain(overviewStyles.overviewPopover);
   expect(html).toContain('aria-hidden="true"');
 });
 

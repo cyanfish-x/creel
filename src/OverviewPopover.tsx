@@ -14,7 +14,7 @@ import {
   type OverviewTask,
 } from "./overview";
 import type { ActivityStatusKey } from "./locales/en";
-import "./overview.css";
+import styles from "./overview.module.css";
 
 type Props = {
   open: boolean;
@@ -80,14 +80,14 @@ function stepStatusIcon(status: StepStatus) {
     case "completed":
       return <Icon name="check" />;
     case "in_progress":
-      return <span className="overviewStepDot active" aria-hidden="true" />;
+      return <span className={`${styles.overviewStepDot} ${styles.active}`} aria-hidden="true" />;
     case "failed":
       return <Icon name="x" />;
     case "skipped":
     case "stopped":
       return <Icon name="minus" />;
     default:
-      return <span className="overviewStepDot" aria-hidden="true" />;
+      return <span className={styles.overviewStepDot} aria-hidden="true" />;
   }
 }
 
@@ -256,10 +256,10 @@ export function OverviewPopover({
     : 0;
 
   return (
-    <div className="overviewWrap" ref={wrapRef}>
+    <div className={`${styles.overviewWrap} overviewWrap`} ref={wrapRef}>
       <button
         type="button"
-        className={`tbIcon overviewTrigger${badgeCount > 0 || hasLiveSteps ? " hasLive" : ""}`}
+        className={`tbIcon ${styles.overviewTrigger} overviewTrigger${badgeCount > 0 || hasLiveSteps ? ` ${styles.hasLive}` : ""}`}
         title={s.overview.title}
         aria-label={
           badgeCount > 0
@@ -271,21 +271,21 @@ export function OverviewPopover({
         onClick={onToggle}
       >
         <Icon name="overview" />
-        {badgeCount > 0 && <span className="overviewBadge">{badgeCount}</span>}
+        {badgeCount > 0 && <span className={styles.overviewBadge}>{badgeCount}</span>}
       </button>
 
       <div
-        className={`overviewPopover${open ? " open" : ""}`}
+        className={`${styles.overviewPopover} overviewPopover${open ? ` ${styles.open} open` : ""}`}
         role="dialog"
         aria-label={s.overview.title}
         aria-hidden={!open}
       >
-          <div className="overviewHead">
-            <span className="overviewHeading">{s.overview.title}</span>
-            <div className="overviewHeadActions">
+          <div className={styles.overviewHead}>
+            <span className={styles.overviewHeading}>{s.overview.title}</span>
+            <div className={styles.overviewHeadActions}>
               <button
                 type="button"
-                className="overviewIconBtn"
+                className={styles.overviewIconBtn}
                 aria-label={s.overview.moreActions}
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
@@ -293,7 +293,7 @@ export function OverviewPopover({
                 <Icon name="more" />
               </button>
               <div
-                className={`overviewMenu${menuOpen ? " open" : ""}`}
+                className={`${styles.overviewMenu}${menuOpen ? ` ${styles.open}` : ""}`}
                 role="menu"
                 aria-hidden={!menuOpen}
               >
@@ -332,10 +332,10 @@ export function OverviewPopover({
             </div>
           </div>
 
-          <div className="overviewNav">
+          <div className={styles.overviewNav}>
             <button
               type="button"
-              className="overviewNavItem"
+              className={`${styles.overviewNavItem} overviewNavItem`}
               disabled={noProject}
               onClick={() => {
                 onOpenGit();
@@ -343,20 +343,20 @@ export function OverviewPopover({
               }}
             >
               <Icon name="diff" />
-              <span className="overviewNavLabel">{s.overview.review}</span>
+              <span className={styles.overviewNavLabel}>{s.overview.review}</span>
               {gitHasConflicts ? (
-                <span className="overviewNavMeta err">
+                <span className={`${styles.overviewNavMeta} ${styles.err}`}>
                   {s.overview.gitConflicts}
                 </span>
               ) : gitFileCount > 0 ? (
-                <span className="overviewNavMeta">
+                <span className={styles.overviewNavMeta}>
                   {s.overview.gitChanges(gitFileCount)}
                 </span>
               ) : null}
             </button>
             <button
               type="button"
-              className="overviewNavItem"
+              className={`${styles.overviewNavItem} overviewNavItem`}
               disabled={noProject}
               onClick={() => {
                 onOpenFiles();
@@ -364,55 +364,55 @@ export function OverviewPopover({
               }}
             >
               <Icon name="file" />
-              <span className="overviewNavLabel">{s.overview.files}</span>
+              <span className={styles.overviewNavLabel}>{s.overview.files}</span>
             </button>
             <button
               type="button"
-              className="overviewNavItem"
+              className={`${styles.overviewNavItem} overviewNavItem`}
               onClick={() => {
                 onOpenTerminal();
                 setOpen(false);
               }}
             >
               <Icon name="term" />
-              <span className="overviewNavLabel">{s.overview.terminal}</span>
+              <span className={styles.overviewNavLabel}>{s.overview.terminal}</span>
             </button>
           </div>
 
           {stepInfo && (
-            <div className="overviewSection">
+            <div className={styles.overviewSection}>
               <button
                 type="button"
-                className="overviewSectionToggle"
+                className={styles.overviewSectionToggle}
                 aria-expanded={stepsOpen}
                 onClick={toggleSteps}
               >
-                <span className="overviewSectionLabel">{s.overview.steps}</span>
-                <span className={`overviewCount${hasLiveSteps ? " live" : ""}`}>
+                <span className={styles.overviewSectionLabel}>{s.overview.steps}</span>
+                <span className={`${styles.overviewCount}${hasLiveSteps ? ` ${styles.live}` : ""}`}>
                   {doneSteps}/{stepInfo.plan.steps.length}
                 </span>
-                <span className={`overviewChevron${stepsOpen ? " open" : ""}`}>
+                <span className={`${styles.overviewChevron}${stepsOpen ? ` ${styles.open}` : ""}`}>
                   <Icon name="right" />
                 </span>
               </button>
 
               <div
-                className={`overviewCollapse${stepsOpen ? " open" : ""}`}
+                className={`${styles.overviewCollapse}${stepsOpen ? ` ${styles.open}` : ""}`}
                 aria-hidden={!stepsOpen}
               >
-                <div className="overviewCollapseInner">
-                  <div className="overviewStepList">
+                <div className={styles.overviewCollapseInner}>
+                  <div className={styles.overviewStepList}>
                     {stepInfo.plan.explanation && (
-                      <div className="overviewStepExplanation">
+                      <div className={styles.overviewStepExplanation}>
                         {stepInfo.plan.explanation}
                       </div>
                     )}
-                    <ol className="overviewSteps">
+                    <ol className={styles.overviewSteps}>
                       {stepInfo.plan.steps.map((st, idx) => (
-                        <li key={idx} className={`overviewStepItem ${st.status}`}>
+                        <li key={idx} className={`${styles.overviewStepItem}${styles[st.status] ? ` ${styles[st.status]}` : ""}`}>
                           <button
                             type="button"
-                            className="overviewStepBtn"
+                            className={styles.overviewStepBtn}
                             onClick={() => {
                               if (st.anchorId) {
                                 onLocateActivity(st.anchorId);
@@ -421,10 +421,10 @@ export function OverviewPopover({
                               }
                             }}
                           >
-                            <span className="overviewStepIcon">
+                            <span className={styles.overviewStepIcon}>
                               {stepStatusIcon(st.status)}
                             </span>
-                            <span className="overviewStepTitle">{st.title}</span>
+                            <span className={styles.overviewStepTitle}>{st.title}</span>
                           </button>
                         </li>
                       ))}
@@ -435,39 +435,39 @@ export function OverviewPopover({
             </div>
           )}
 
-          <div className="overviewSection">
+          <div className={styles.overviewSection}>
             <button
               type="button"
-              className="overviewSectionToggle"
+              className={styles.overviewSectionToggle}
               aria-expanded={tasksOpen}
               onClick={toggleTasks}
             >
-              <span className="overviewSectionLabel">{s.overview.tasks}</span>
+              <span className={styles.overviewSectionLabel}>{s.overview.tasks}</span>
               <span
-                className={`overviewCount${summary.activeCount > 0 ? " live" : ""}`}
+                className={`${styles.overviewCount}${summary.activeCount > 0 ? ` ${styles.live}` : ""}`}
               >
                 {summary.activeCount > 0
                   ? `${summary.activeCount}/${summary.tasks.length}`
                   : summary.tasks.length}
               </span>
-              <span className={`overviewChevron${tasksOpen ? " open" : ""}`}>
+              <span className={`${styles.overviewChevron}${tasksOpen ? ` ${styles.open}` : ""}`}>
                 <Icon name="right" />
               </span>
               {onlyActive && (
-                <span className="overviewFilterPill">
+                <span className={styles.overviewFilterPill}>
                   {s.overview.activeOnlyBadge}
                 </span>
               )}
             </button>
 
             <div
-              className={`overviewCollapse${tasksOpen ? " open" : ""}`}
+              className={`${styles.overviewCollapse}${tasksOpen ? ` ${styles.open}` : ""}`}
               aria-hidden={!tasksOpen}
             >
-              <div className="overviewCollapseInner">
-                <div className="overviewTaskList">
+              <div className={styles.overviewCollapseInner}>
+                <div className={styles.overviewTaskList}>
                 {displayedTasks.length === 0 ? (
-                  <div className="overviewEmpty">
+                  <div className={styles.overviewEmpty}>
                     {onlyActive
                       ? s.overview.noActiveTasks
                       : s.overview.emptyTasks}
@@ -496,11 +496,11 @@ export function OverviewPopover({
                     return (
                       <div
                         key={task.key}
-                        className={`overviewTask${expanded ? " expanded" : ""}`}
+                        className={`${styles.overviewTask}${expanded ? ` ${styles.expanded}` : ""}`}
                       >
                         <button
                           type="button"
-                          className="overviewTaskRow"
+                          className={styles.overviewTaskRow}
                           aria-expanded={expanded}
                           onClick={() =>
                             setExpandedKey((cur) =>
@@ -508,15 +508,15 @@ export function OverviewPopover({
                             )
                           }
                         >
-                          <span className={`overviewTaskIcon ${tone}`}>
+                          <span className={`${styles.overviewTaskIcon}${styles[tone] ? ` ${styles[tone]}` : ""}`}>
                             <Icon name={taskIcon(task)} />
                           </span>
-                          <span className="overviewTaskMain">
-                            <span className="overviewTaskTitle clip" title={displayTitle}>
+                          <span className={styles.overviewTaskMain}>
+                            <span className={`${styles.overviewTaskTitle} clip`} title={displayTitle}>
                               {displayTitle}
                             </span>
-                            <span className="overviewTaskSub clip">
-                              <span className={`overviewStatusText ${tone}`}>
+                            <span className={`${styles.overviewTaskSub} clip`}>
+                              <span className={`${styles.overviewStatusText} overviewStatusText${tone === "live" ? ` ${styles.live} live` : styles[tone] ? ` ${styles[tone]}` : ""}`}>
                                 {statusLabel}
                               </span>
                               {(task.start != null || task.duration != null) && (
@@ -538,17 +538,17 @@ export function OverviewPopover({
                         </button>
 
                         {expanded && (
-                          <div className="overviewTaskDetail">
+                          <div className={styles.overviewTaskDetail}>
                             {task.subtitle && (
-                              <div className="overviewMetaLine">{task.subtitle}</div>
+                              <div className={styles.overviewMetaLine}>{task.subtitle}</div>
                             )}
                             {task.subAgent?.lastMessage && (
-                              <pre className="overviewDetailPre">
+                              <pre className={styles.overviewDetailPre}>
                                 {task.subAgent.lastMessage}
                               </pre>
                             )}
                             {(task.command || task.detail) && (
-                              <pre className="overviewDetailPre">
+                              <pre className={styles.overviewDetailPre}>
                                 {[
                                   task.command,
                                   task.truncated
@@ -561,11 +561,11 @@ export function OverviewPopover({
                                   .join("\n")}
                               </pre>
                             )}
-                            <div className="overviewTaskActions">
+                            <div className={styles.overviewTaskActions}>
                               {task.locatable && (
                                 <button
                                   type="button"
-                                  className="overviewActBtn"
+                                  className={`overviewActBtn ${styles.overviewActBtn}`}
                                   onClick={() => {
                                     onLocateActivity(task.id);
                                     setOpen(false);
@@ -577,7 +577,7 @@ export function OverviewPopover({
                               {hasDetail && (
                                 <button
                                   type="button"
-                                  className="overviewActBtn"
+                                  className={`overviewActBtn ${styles.overviewActBtn}`}
                                   onClick={() => void copyDetail(task)}
                                 >
                                   {copiedKey === task.key
@@ -588,7 +588,7 @@ export function OverviewPopover({
                               {task.active && canStopTurn && (
                                 <button
                                   type="button"
-                                  className="overviewActBtn danger"
+                                  className={`overviewActBtn danger ${styles.overviewActBtn}`}
                                   onClick={() => {
                                     onStopTurn();
                                     setOpen(false);
