@@ -137,16 +137,16 @@ Creel 会话 ID 从新建到绑定保持稳定，首次原生身份确认后原�
 
 离线样本覆盖 T01～T08、T10 中的部分状态转换，不能代替调度并发、实际审批投递、历史回放和桌面验收。T09 需在 M3 以原生消息和实时结果对照。
 
-### M1～M5 · 分阶段交付
+### M1～M5 · 分阶段交付与实现现状
 
-| 阶段 | 进入下一阶段前的验收重点 |
-| --- | --- |
-| M1 跨端契约 | 确定身份、事件格式、受理、调度、状态推导、失败与快照恢复规则。为 T01～T10 定义可执行测试或桌面场景 |
-| M2a Rust 运行时基础设施 | 验证单读循环、多路响应、实例代次、维护互斥、安全排空和进程树清理，保留未迁移适配器的原路径 |
-| M2b 前端与桌面公共能力 | 实现会话订阅与快照恢复，拆分 `receive`，接入队列出队、审批、托盘计数和维护互斥。用受控运行时验证跨轮回写，新旧路径不得重复投递。未迁移助手的发送、停止、审批、排队、历史与通知行为不变 |
-| M3 ZCode | 三名审查者跨轮存活，切换项目并追问后各自结果完整，自动汇总只展示一次，历史与实时一致 |
-| M4 Codex | 以子线程原生终态验收，回归审批、权限回读、排队发送和 Steer，覆盖断开 stdin 对照 |
-| M5 Agy | 根据 M0 决定是否改变关闭时机，保留现有登录更新保护、代次、空闲回收、热复用和回读守卫 |
+| 阶段 | 状态 | 关键实现与验收结果 |
+| --- | --- | --- |
+| M1 跨端契约 | 已完成 | [runtime_contract.rs](../../src-tauri/src/runtime_contract.rs)、[runtimeControl.ts](../../src/runtimeControl.ts) 与共享样本 [runtime-control.json](../../tests/runtime-control.json) 已落地并限定去重表上限 |
+| M2a Rust 运行时基础设施 | 已完成 | [process_tree.rs](../../src-tauri/src/runtime/process_tree.rs)（Windows Job Object `CREATE_SUSPENDED` 挂接与 4 路径清理测试）、[transport.rs](../../src-tauri/src/runtime/transport.rs)（单读多路复用与 `InboundItem` 计数）、[manager.rs](../../src-tauri/src/runtime/manager.rs)（代次、单写者、配置排空、维护互斥与带栅栏空闲回收） |
+| M2b 前端与桌面公共能力 | 已完成 | [session_hub.rs](../../src-tauri/src/runtime/session_hub.rs)（长订阅序号、恢复快照、`session_id`+`generation`+`approval_id` 三元组审批路由与 `append` 尾部截断）、[chat.ts](../../src/chat.ts) 独立 `receiveManagedEvent`/`applyManagedSnapshot` 与 [main.tsx](../../src/main.tsx) 先订阅后同步恢复循环，托盘活跃计数去重 |
+| M3 ZCode | 已完成 | [zcode/managed.rs](../../src-tauri/src/agent/zcode/managed.rs) 与 [zcode/transcript.rs](../../src-tauri/src/agent/zcode/transcript.rs) 已接入 `runtime_send`/`runtime_stop`，保留后台审查者跨轮存活、因果排空跨轮审批、异步轮末快照与 `autoTurn` 自动汇总分轮 |
+| M4 Codex | 已完成 | [codex_runtime/managed.rs](../../src-tauri/src/agent/codex_runtime/managed.rs) 接入 `runtime_send`/`runtime_stop`/`runtime_steer`，主轮结束不再关闭 stdin，子线程通知与跨轮审批按原轮回写；实测确认 Codex 0.180.0 对已加载线程直接 `thread/resume` 会忽略新权限，故无后台任务时先 `thread/unsubscribe` 再 `thread/resume` 并核验 `confirmed_policy`，有后台任务运行时拒绝切换权限以防误杀子线程；支持 `send_input` 复用子线程二次分配任务 ID。离线协议测试与真实 Tauri 窗口回归（`bun run test:desktop`）均已通过 |
+| M5 Agy | 已评估并整合 | 按 M0 实测未观察到 Agy 跨轮存活子任务，故保持 [acp_pool.rs](../../src-tauri/src/agent/acp_pool.rs) 现有 5 分钟空闲复用池与热复用策略；确认登录/更新保护（[env.rs](../../src-tauri/src/agent/env.rs) 同时持有 `RuntimeManager` 维护锁与 `acp_pool::pause_and_clear`）、代理/配置失效（[cli_commands.rs](../../src-tauri/src/cli_commands.rs)）、退出清理及活跃会话回读守卫（[main.rs](../../src-tauri/src/main.rs)）均与统一运行时共存无冲突。若后续 Agy 版本出现跨轮子任务样本，再按 M3/M4 模式迁入 `RuntimeManager` |
 
 ### 核心回归场景
 
