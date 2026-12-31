@@ -1220,6 +1220,10 @@ async fn load_agy_pooled(
         let times = task.await.unwrap_or_default();
         apply_agy_transcript_times(&mut loaded, &times);
     }
+    let sid = native_id.to_owned();
+    if let Ok(evidence) = tokio::task::spawn_blocking(move || super::agy_subagents::load(&sid, Default::default())).await {
+        evidence.replay(&mut loaded);
+    }
     Ok(loaded)
 }
 

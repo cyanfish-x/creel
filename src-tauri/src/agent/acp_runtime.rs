@@ -605,6 +605,7 @@ where
     let mut active_session: Option<String> = native.map(str::to_owned);
     let mut thought_seq: u64 = 0;
     let mut thought_open: Option<String> = None;
+    let mut reviewers = super::agy_subagents::Tracker::default();
     let mut step_tool_ids: HashSet<String> = HashSet::new();
     let mut stopping = false;
     let mut interrupted = false;
@@ -753,6 +754,11 @@ where
                     }
                     emit(json!({"phase":"generating"}))?;
                 } else if msg_id.is_some() && msg_id == prompt_req_id {
+                    if let Some(sid) = active_session.as_deref() {
+                        for update in reviewers.refresh(sid).await {
+                            emit(update)?;
+                        }
+                    }
                     break match result["stopReason"].as_str() {
                         Some("end_turn") => Ok(RunOutcome::Completed),
                         Some("cancelled") => Ok(RunOutcome::Stopped),
@@ -826,6 +832,13 @@ where
                                 }
                             } else if let Some(event) = activity(&msg) {
                                 emit(event)?;
+                                if name == "agy" && matches!(su, "tool_call" | "tool_call_update") {
+                                    if let Some(sid) = active_session.as_deref() {
+                                        for update in reviewers.update(sid, &p["update"]).await {
+                                            emit(update)?;
+                                        }
+                                    }
+                                }
                             }
                         }
                         if p["update"]["sessionUpdate"] == "usage_update" {
