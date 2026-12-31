@@ -1,0 +1,15 @@
+{
+  "binding": { "sessionId": "chat", "generation": "instance-1" },
+  "revision": 8,
+  "control": {
+    "foreground": null,
+    "requests": { "q": "accepted" },
+    "tasks": {
+      "a": { "turnId": "first", "status": "running" },
+      "b": { "turnId": "first", "status": "running" },
+      "c": { "turnId": "first", "status": "running" }
+    },
+    "approvals": { "permission": { "task": "a" } },
+    "disconnected": false
+  }
+}
