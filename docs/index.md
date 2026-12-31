@@ -7,6 +7,7 @@
 | 桌面更新、签名与发版 | [发版流程](release.md)、[更新日志](../CHANGELOG.md)、[发版脚本](../scripts/release.ts) | Windows x64，首次签名发布后启用 main 根目录清单 |
 | 产品范围和交互 | [验收场景](product.md)、[交互原型](../prototype/index.html) | 0.1 目标。原型包含模拟功能；终端、浏览器、在线编辑文件及部分跨重启布局/草稿持久化尚未接入 |
 | 技术选型与进程生命周期 | [架构决策](architecture.md)、[协议实现](../src-tauri/src/agent.rs) | 先看实现边界再推断资源开销 |
+| 主轮结束后子 Agent 丢失、后台回传与进程复用 | [运行时生命周期设计](intent/runtime-lifecycle.md) | 含三种原生 CLI 的两轮实验。统一托管尚未实现，跨项目共享仍需隔离验证 |
 | 会话治理与多 Agent 适配器演进 | [设计方案](intent/agent-adapter-and-sessions.md)、[外部 ACP 接入规范](acp-extension.md) | M0~M3 已落地（四源会话治理、内部适配器抽象、通用外部 ACP 接入） |
 | 升级 CLI、排查丢消息或停止失败 | [本机协议实测](protocol.md) | 旧版 Node 探针的观察只适用于记录版本。重测时区分原生协议可用和桌面端已接入 |
 | 选择测试、复现失败、维护用例 | [测试维护](testing.md) | 区分离线回放、桌面交互与真实 CLI 验收 |
