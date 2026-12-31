@@ -439,3 +439,53 @@ async fn permission_reannounce_dedupes_and_ignores_stale_retries() {
         e["approvalResolved"]["id"] == "a1" && e["approvalResolved"]["outcome"] == "allowed"
     }));
 }
+
+#[test]
+fn background_launch_is_not_completion() {
+    let mut stream = Stream::default();
+    let bash = json!({"type":"tool","tool":"Bash","callId":"b","state":{"status":"completed","input":{"command":"check","run_in_background":true},"output":"Command running in background with ID: exec_1"}});
+    let event = json!({"type":"part.upserted","payload":{"part":bash}});
+    let a = &stream.update(&event)[0]["activity"];
+    assert_eq!(a["kind"], "commandExecution");
+    assert_eq!(a["background"], true);
+    assert_eq!(a["status"], "in_progress");
+    assert!(a["detail"].as_str().unwrap().contains("exec_1"));
+    let running = json!({"taskId":"exec_1","toolCallId":"b","toolName":"Bash","status":"running"});
+    assert!(stream.job(&running).is_some());
+    let mut done = running.clone();
+    done["status"] = json!("failed");
+    assert_eq!(stream.job(&done).unwrap()["activity"]["status"], "failed");
+    assert!(stream.job(&running).is_none());
+    assert_eq!(stream.update(&event)[0]["activity"]["status"], "failed");
+    let answer = json!({"info":{"role":"assistant"},"parts":[bash,{"type":"tool","tool":"Bash","callId":"fg","state":{"status":"completed","input":{"command":"echo"}}}]});
+    let mut snapshot = transcript::final_blocks(&[answer]).unwrap();
+    let blocks = snapshot["transcriptBlocks"].as_array_mut().unwrap();
+    stream.reconcile(blocks);
+    assert_eq!(blocks[0]["status"], "failed");
+    assert_eq!(blocks[1]["kind"], "tool");
+}
+
+#[test]
+fn background_agent_lifecycle_and_history() {
+    let mut stream = Stream::default();
+    let mut job =
+        json!({"agentId":"a","background":true,"parentToolCallId":"c","childSessionId":"child"});
+    assert_eq!(
+        stream.job(&job).unwrap()["activity"]["status"],
+        "in_progress"
+    );
+    job["status"] = json!("completed");
+    assert_eq!(stream.job(&job).unwrap()["activity"]["status"], "completed");
+    let mut history = replay(&[
+        json!({"info":{"role":"user"},"parts":[{"type":"text","text":"review"}]}),
+        json!({"info":{"role":"assistant"},"parts":[{"type":"tool","tool":"Agent","callId":"c","metadata":{"background":true,"childSessionId":"child"},"state":{"status":"completed","input":{"description":"inspect"}}}]}),
+    ]);
+    let agent = &history["turns"][0]["blocks"][0];
+    assert_eq!(agent["kind"], "subAgent");
+    assert_eq!(agent["subAgent"]["role"], "inspect");
+    transcript::restore_agents(
+        &mut history,
+        &json!({"ended":{"items":[{"toolCallId":"c","childSessionId":"other","status":"completed"},{"toolCallId":"c","childSessionId":"child","status":"lost"}]}}),
+    );
+    assert_eq!(history["turns"][0]["blocks"][0]["status"], "unknown");
+}

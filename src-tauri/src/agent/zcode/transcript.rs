@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-fn tool(id: &Value, name: &Value, state: &Value) -> Value {
+fn tool(id: &Value, name: &Value, state: &Value, meta: &Value) -> Value {
     let status = match state["status"].as_str() {
         Some("completed" | "success" | "succeeded") => "completed",
         Some("error" | "failed") => "failed",
@@ -15,6 +15,27 @@ fn tool(id: &Value, name: &Value, state: &Value) -> Value {
         .as_i64()
         .zip(state["startedAt"].as_i64())
         .map(|(b, a)| b.saturating_sub(a));
+    let input = &state["input"];
+    // completed 只确认启动调用返回，后台任务的终态由 session.updated 提供。
+    let agent = name == "Agent"
+        && (meta["background"] == true || detail.starts_with("Async agent launched successfully."));
+    let bash = name == "Bash"
+        && (input["run_in_background"] == true
+            || detail.starts_with("Command running in background with ID:"));
+    if agent || bash {
+        let mut a = json!({"id":id,"kind":if agent {"subAgent"} else {"commandExecution"},
+            "toolName":name,"background":true,"start":state["startedAt"],"label":input["description"],
+            "status":if status=="completed" {"in_progress"} else {status}});
+        if agent {
+            a["subAgent"] = json!({"threadId":meta["childSessionId"],"role":input["description"],"typeName":input["subagent_type"]});
+        } else {
+            a["command"] = input["command"].clone();
+        }
+        if !detail.is_empty() {
+            a["detail"] = json!(detail.chars().take(64000).collect::<String>());
+        }
+        return a;
+    }
     json!({"id":id,"kind":"tool","toolName":name,"label":state["title"].as_str().or_else(||name.as_str()),
  "command":state["input"]["command"],"status":status,"detail":detail.chars().take(64000).collect::<String>(),
  "start":state["startedAt"],"duration":duration})
@@ -27,7 +48,7 @@ fn part(p: &Value) -> Option<Value> {
         "reasoning" => Some(
             json!({"id":p["partId"],"kind":"reasoning","status":"completed","detail":p["text"].as_str()?}),
         ),
-        "tool" => Some(tool(&p["callId"], &p["tool"], &p["state"])),
+        "tool" => Some(tool(&p["callId"], &p["tool"], &p["state"], &p["metadata"])),
         "file" | "attachment" => Some(
             json!({"kind":"file","label":p["filename"].as_str().or_else(||p["name"].as_str()).unwrap_or("Attachment")}),
         ),
@@ -118,8 +139,58 @@ pub(super) fn replay(messages: &[Value]) -> Value {
 #[derive(Default)]
 pub(super) struct Stream {
     thought: Option<String>,
+    jobs: std::collections::HashMap<String, Value>,
 }
 impl Stream {
+    pub fn job(&mut self, p: &Value) -> Option<Value> {
+        let (id, name) = if p["background"] == true
+            && p["agentId"].is_string()
+            && p["childSessionId"].is_string()
+        {
+            (p["parentToolCallId"].as_str()?, "Agent")
+        } else {
+            let name = p["toolName"].as_str()?;
+            if !matches!(name, "Agent" | "Bash") || !p["taskId"].is_string() {
+                return None;
+            }
+            (p["toolCallId"].as_str()?, name)
+        };
+        let mut a = json!({"id":id,"toolName":name,"background":true,
+            "kind":if name=="Agent" {"subAgent"} else {"commandExecution"},
+            "command":p["command"],"label":p["description"],"start":p["startedAt"]});
+        if name == "Agent" {
+            a["subAgent"] = json!({"threadId":p["childSessionId"]});
+        }
+        if p["status"].is_null() && p["background"] == true && p["parentToolCallId"].is_string() {
+            a["status"] = json!("in_progress");
+        } else {
+            settle(&mut a, p)?;
+        }
+        if self
+            .jobs
+            .get(id)
+            .is_some_and(|v| v["status"] != "in_progress")
+        {
+            return None;
+        }
+        self.jobs.insert(id.into(), a.clone());
+        Some(json!({"activity":a}))
+    }
+    // 迟到的启动记录和轮末快照不能覆盖已收到的任务终态。
+    pub fn reconcile(&self, blocks: &mut [Value]) {
+        for a in blocks {
+            if let Some(job) = a["id"].as_str().and_then(|id| self.jobs.get(id)) {
+                if a["toolName"] == job["toolName"] {
+                    for (key, v) in job.as_object().unwrap() {
+                        if !v.is_null() && (key != "subAgent" || a[key].is_null()) {
+                            a[key] = v.clone();
+                        }
+                    }
+                    a["duration"] = job["duration"].clone();
+                }
+            }
+        }
+    }
     pub fn close(&mut self) -> Option<Value> {
         self.thought
             .take()
@@ -153,15 +224,21 @@ impl Stream {
                 out.push(json!({"messageId":p["assistantMessageId"],"delta":p["delta"]}))
             }
             "tool.updated" if p["toolCallId"].is_string() => {
+                if self.jobs.contains_key(p["toolCallId"].as_str().unwrap()) {
+                    return out;
+                }
                 let state = if p["state"].is_object() {
                     &p["state"]
                 } else {
                     p
                 };
-                out.push(json!({"activity":tool(&p["toolCallId"],&p["toolName"],state)}))
+                out.push(
+                    json!({"activity":tool(&p["toolCallId"],&p["toolName"],state,&p["metadata"])}),
+                )
             }
             "part.upserted" => {
-                if let Some(a) = part(&p["part"]).filter(Value::is_object) {
+                if let Some(mut a) = part(&p["part"]).filter(Value::is_object) {
+                    self.reconcile(std::slice::from_mut(&mut a));
                     out.push(json!({"activity":a}))
                 }
             }
@@ -185,4 +262,55 @@ pub(super) fn final_blocks(messages: &[Value]) -> Option<Value> {
         }
     }
     (!blocks.is_empty()).then(|| json!({"transcriptBlocks":blocks}))
+}
+
+fn settle(a: &mut Value, job: &Value) -> Option<()> {
+    let status = match job["status"].as_str()? {
+        "running" | "pending" => "in_progress",
+        "completed" | "success" | "succeeded" => "completed",
+        "error" | "failed" => "failed",
+        "cancelled" | "canceled" | "stopped" => "stopped",
+        "lost" | "unknown" => "unknown",
+        _ => return None,
+    };
+    a["status"] = json!(status);
+    if job["totalDurationMs"].is_u64() {
+        a["duration"] = job["totalDurationMs"].clone();
+    }
+    if let (Some(start), Some(end)) = (
+        job["startedAt"].as_i64(),
+        job["completedAt"]
+            .as_i64()
+            .or_else(|| job["endedAt"].as_i64()),
+    ) {
+        a["duration"] = json!(end.saturating_sub(start).max(0));
+    }
+    Some(())
+}
+
+pub(super) fn agents(history: &mut Value) -> impl Iterator<Item = &mut Value> {
+    history["turns"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["blocks"].as_array_mut().into_iter().flatten())
+        .filter(|a| a["kind"] == "subAgent")
+}
+
+pub(super) fn restore_agents(history: &mut Value, data: &Value) {
+    for a in agents(history) {
+        if let Some(job) = data["ended"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|j| {
+                j["toolCallId"].is_string()
+                    && j["toolCallId"] == a["id"]
+                    && (a["subAgent"]["threadId"].is_null()
+                        || a["subAgent"]["threadId"] == j["childSessionId"])
+            })
+        {
+            settle(a, job);
+        }
+    }
 }

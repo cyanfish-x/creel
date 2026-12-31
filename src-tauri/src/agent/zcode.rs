@@ -168,9 +168,18 @@ pub(crate) async fn load(cwd: &Path, id: &str, path: Option<&str>) -> Result<Val
             json!({"sessionId":id,"direction":"forward"}),
         )
         .await?;
-    Ok(replay(
-        d["messages"].as_array().ok_or("ZCode 消息列表无效")?,
-    ))
+    let mut history = replay(d["messages"].as_array().ok_or("ZCode 消息列表无效")?);
+    if transcript::agents(&mut history).next().is_some() {
+        if let Ok(Ok(data)) = timeout(
+            Duration::from_secs(3),
+            c.call("session/subagents", json!({"sessionId":id})),
+        )
+        .await
+        {
+            transcript::restore_agents(&mut history, &data);
+        }
+    }
+    Ok(history)
 }
 fn model_key(r: &Value) -> Option<String> {
     Some(format!(
@@ -486,6 +495,15 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
             bind();
             awaiting_ack = false;
         }
+        if e["type"] == "session.updated"
+            && turn
+                .as_deref()
+                .is_some_and(|t| e["turnId"].is_null() || e["turnId"] == t)
+        {
+            if let Some(event) = stream.job(&e["payload"]) {
+                (req.emit)(event)?;
+            }
+        }
         if turn.as_deref().is_none_or(|t| e["turnId"] != t) {
             continue;
         }
@@ -523,7 +541,10 @@ async fn run_client(mut c: Client, mut req: RunRequest<'_>) -> Result<RunOutcome
                     .await;
                     if let Ok(Ok(d)) = result {
                         if let Some(ms) = d["messages"].as_array() {
-                            if let Some(snapshot) = transcript::final_blocks(ms) {
+                            if let Some(mut snapshot) = transcript::final_blocks(ms) {
+                                if let Some(blocks) = snapshot["transcriptBlocks"].as_array_mut() {
+                                    stream.reconcile(blocks);
+                                }
                                 (req.emit)(snapshot)?;
                             }
                         }
