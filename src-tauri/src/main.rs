@@ -591,6 +591,7 @@ fn stop_session(
 #[tauri::command]
 async fn fork_session(
     state: State<'_, Shared>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     attachment_store: State<'_, attachments::AttachmentStore>,
     local_config: State<'_, config::LocalConfigStore>,
     project: usize,
@@ -607,7 +608,9 @@ async fn fork_session(
         let store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
-        if is_session_busy_for_load(&store, project, &agent, chat.as_deref(), &native_id) {
+        if is_session_busy_for_load(&store, project, &agent, chat.as_deref(), &native_id)
+            || runtime_mgr.is_session_or_native_busy(&agent, chat.as_deref(), &native_id)
+        {
             return Err("[CREEL_ERR:SESSION_BUSY] Session is currently running.".into());
         }
         let dir = store
@@ -632,6 +635,7 @@ async fn fork_session(
 #[tauri::command]
 async fn load_session(
     state: State<'_, Shared>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
     attachment_store: State<'_, attachments::AttachmentStore>,
@@ -649,7 +653,9 @@ async fn load_session(
         let store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
         ensure_no_project_dir(&store, project, &cwd)?;
-        if is_session_busy_for_load(&store, project, &agent, chat.as_deref(), &native_id) {
+        if is_session_busy_for_load(&store, project, &agent, chat.as_deref(), &native_id)
+            || runtime_mgr.is_session_or_native_busy(&agent, chat.as_deref(), &native_id)
+        {
             return Err("[CREEL_ERR:SESSION_BUSY] Session is currently running.".into());
         }
         let dir = store
@@ -730,6 +736,33 @@ fn respond_permission(
         let _ = tx.try_send((approval_id, option_id));
     }
     Ok(())
+}
+
+#[tauri::command]
+fn runtime_snapshots(
+    hub: State<'_, runtime::SessionEventHub>,
+) -> Vec<runtime::SessionRecoverySnapshot> {
+    hub.all_snapshots()
+}
+
+#[tauri::command]
+fn runtime_session_snapshot(
+    hub: State<'_, runtime::SessionEventHub>,
+    session_id: String,
+) -> Option<runtime::SessionRecoverySnapshot> {
+    hub.snapshot_session(&session_id)
+}
+
+#[tauri::command]
+async fn runtime_respond_permission(
+    hub: State<'_, runtime::SessionEventHub>,
+    session_id: String,
+    generation: String,
+    approval_id: String,
+    option_id: String,
+) -> Result<(), String> {
+    hub.respond_permission(&session_id, &generation, &approval_id, &option_id)
+        .await
 }
 
 #[cfg(target_os = "windows")]
@@ -1395,6 +1428,7 @@ fn main() {
             app.manage(local_config.clone());
             app.manage(cli_tasks);
             app.manage(runtime::RuntimeManager::default());
+            app.manage(runtime::SessionEventHub::default());
             app.manage(terminal::TerminalManager::default());
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
@@ -1580,6 +1614,9 @@ fn main() {
             stop,
             steer,
             respond_permission,
+            runtime_snapshots,
+            runtime_session_snapshot,
+            runtime_respond_permission,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,

@@ -633,17 +633,53 @@ impl RuntimeManager {
             .and_then(|entry| serde_json::to_value(&entry.contract).ok())
     }
 
-    /// 按会话去重统计有活跃工作（前台轮次、后台任务、待审批或待确认发送）的数量；
+    /// 按会话去重返回有活跃工作（前台轮次、后台任务、待审批或待确认发送）的会话 ID 集合；
     /// 仅有空闲常驻进程或已断连失效的绑定不计入活跃。
-    pub(crate) fn active_work_session_count(&self) -> usize {
+    pub(crate) fn active_work_session_ids(&self) -> std::collections::HashSet<String> {
         let state = self.inner.lock().unwrap();
         state
             .sessions
-            .values()
-            .filter(|entry| {
+            .iter()
+            .filter(|(_, entry)| {
                 !entry.contract.control().is_disconnected() && entry.contract.control().has_work()
             })
-            .count()
+            .map(|(sid, _)| sid.clone())
+            .collect()
+    }
+
+    pub(crate) fn active_work_session_count(&self) -> usize {
+        self.active_work_session_ids().len()
+    }
+
+    /// 供 `load_session` / `fork_session` 检查受管会话或同原生会话是否处于活跃状态（含自动续轮宽限期）。
+    pub(crate) fn is_session_or_native_busy(
+        &self,
+        agent: &str,
+        session_id: Option<&str>,
+        native_id: &str,
+    ) -> bool {
+        let state = self.inner.lock().unwrap();
+        let now = Instant::now();
+        let entry_busy = |entry: &SessionEntry| {
+            entry.agent == agent
+                && !entry.contract.control().is_disconnected()
+                && (entry.contract.control().has_work()
+                    || entry
+                        .pending_auto_turn_until
+                        .is_some_and(|until| now < until))
+        };
+        if let Some(sid) = session_id {
+            if state.sessions.get(sid).is_some_and(entry_busy) {
+                return true;
+            }
+        }
+        state.sessions.values().any(|entry| {
+            entry_busy(entry)
+                && entry
+                    .identity
+                    .as_ref()
+                    .is_some_and(|id| id.native_id == native_id)
+        })
     }
 
     pub(crate) fn agent_has_active_work(&self, agent: &str) -> bool {

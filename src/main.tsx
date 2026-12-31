@@ -123,13 +123,16 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   applyHistoryError,
   applyLoadedHistory,
+  applyManagedSnapshot,
   canSteerQueued,
   clearQueuedInterrupt,
   defaultSourceForAgent,
   eventQueue,
   isChatReading,
   isDeliveredEvent,
+  matchesManagedSession,
   promoteQueuedInterrupt,
+  receiveManagedEvent,
   removeQueuedItem,
   taskNotice,
   chatHistory,
@@ -150,6 +153,16 @@ import {
   type Chat,
   type Event,
 } from "./chat";
+import {
+  beginSync,
+  canSendManaged,
+  createSyncState,
+  onEnvelope,
+  onRecoverySnapshot,
+  type ManagedSyncState,
+  type RuntimeEventEnvelope,
+  type RuntimeRecoverySnapshot,
+} from "./runtimeControl";
 import {
   chatKey,
   chatSortAt,
@@ -1866,7 +1879,8 @@ function App({
   const selectFromTray = useRef<(id: string) => void>(() => {});
   useLayoutEffect(() => {
     selectFromTray.current = id => {
-      if (!chats.some(c => c.id === id)) return;
+      const target = chats.find(c => matchesManagedSession(c, id));
+      if (!target) return;
       if (settingsOpen) setSettingsSuspended(true);
       setOnboardingOpen(false);
       setSearchOpen(false);
@@ -1877,7 +1891,7 @@ function App({
       closeImageMenu();
       setDockMax(false);
       if (innerWidth <= 1040) setDock(false);
-      select(id, true);
+      select(target.id, true);
     };
   });
   useEffect(() => {
@@ -1890,6 +1904,142 @@ function App({
     if (!native) return;
     const subscription = listen<string>("tray-select", e => selectFromTray.current(e.payload));
     return () => { void subscription.then(unlisten => unlisten()); };
+  }, [native]);
+
+  // M2b：会话级长订阅与 WebView 重载快照恢复（先按会话缓冲，再拉取权威快照并重放其后事件）。
+  useEffect(() => {
+    if (!native) return;
+    let disposed = false;
+    let initialSyncing = true;
+    const syncStates = new Map<string, ManagedSyncState>();
+    const resyncing = new Set<string>();
+
+    const applyEnvelopes = (envelopes: RuntimeEventEnvelope[]) => {
+      if (!envelopes.length || disposed) return;
+      setChats((prev) =>
+        envelopes.reduce((acc, ev) => {
+          const matched = acc.find((c) =>
+            matchesManagedSession(c, ev.binding.sessionId),
+          );
+          const bg =
+            !foregroundRef.current ||
+            (matched ? matched.id !== selectedId.current : true);
+          return receiveManagedEvent(acc, ev, Date.now(), bg);
+        }, prev),
+      );
+    };
+
+    const resyncSession = async (sessionId: string) => {
+      if (disposed || resyncing.has(sessionId)) return;
+      resyncing.add(sessionId);
+      try {
+        for (let attempt = 0; attempt < 3 && !disposed; attempt++) {
+          const prev = syncStates.get(sessionId) ?? createSyncState(true);
+          syncStates.set(sessionId, beginSync(prev));
+          const snap = await invoke<RuntimeRecoverySnapshot | null>(
+            "runtime_session_snapshot",
+            { sessionId },
+          );
+          if (disposed) return;
+          if (!snap) {
+            syncStates.delete(sessionId);
+            return;
+          }
+          setChats((list) => {
+            const projectMap = new Map(list.map((c) => [c.project.id, c.project]));
+            return applyManagedSnapshot(list, snap, projectMap);
+          });
+          const cur = syncStates.get(sessionId) ?? createSyncState(true);
+          const res = onRecoverySnapshot(cur, snap);
+          syncStates.set(sessionId, res.state);
+          applyEnvelopes(res.apply);
+          if (!res.needsResync) return;
+        }
+        // 超过重试上限时清理死状态，待下次事件触发恢复。
+        const latest = syncStates.get(sessionId);
+        if (latest?.syncing) {
+          syncStates.delete(sessionId);
+        }
+      } catch (err) {
+        syncStates.delete(sessionId);
+        console.warn("runtime_session_snapshot failed:", err);
+      } finally {
+        resyncing.delete(sessionId);
+      }
+    };
+
+    const unlistenPromise = listen<RuntimeEventEnvelope>(
+      "runtime-session-event",
+      ({ payload }) => {
+        if (disposed || !payload?.binding?.sessionId) return;
+        const sid = payload.binding.sessionId;
+        if (initialSyncing) {
+          const cur = syncStates.get(sid) ?? createSyncState(true);
+          syncStates.set(sid, onEnvelope(cur, payload).state);
+          return;
+        }
+        const existing = syncStates.get(sid);
+        if (!existing) {
+          const created = onEnvelope(createSyncState(true), payload);
+          syncStates.set(sid, created.state);
+          void resyncSession(sid);
+          return;
+        }
+        const res = onEnvelope(existing, payload);
+        syncStates.set(sid, res.state);
+        applyEnvelopes(res.apply);
+        if (res.needsResync) {
+          void resyncSession(sid);
+        }
+      },
+    );
+
+    void unlistenPromise
+      .then(async () => {
+        if (disposed) return;
+        const snapshots = await invoke<RuntimeRecoverySnapshot[]>(
+          "runtime_snapshots",
+        );
+        if (disposed) return;
+        initialSyncing = false;
+
+        const restoredIds = new Set<string>();
+        if (snapshots.length) {
+          setChats((list) => {
+            const projectMap = new Map(list.map((c) => [c.project.id, c.project]));
+            return snapshots.reduce(
+              (acc, snap) => applyManagedSnapshot(acc, snap, projectMap),
+              list,
+            );
+          });
+          for (const snap of snapshots) {
+            const sid = snap.binding.sessionId;
+            restoredIds.add(sid);
+            const seeded = syncStates.get(sid) ?? createSyncState(true);
+            const res = onRecoverySnapshot(seeded, snap);
+            syncStates.set(sid, res.state);
+            applyEnvelopes(res.apply);
+            if (res.needsResync) {
+              void resyncSession(sid);
+            }
+          }
+        }
+        for (const sid of [...syncStates.keys()]) {
+          if (!restoredIds.has(sid)) {
+            void resyncSession(sid);
+          }
+        }
+      })
+      .catch((err) => {
+        initialSyncing = false;
+        syncStates.clear();
+        console.warn("runtime_snapshots failed:", err);
+      });
+
+    return () => {
+      disposed = true;
+      void unlistenPromise.then((unlisten) => unlisten());
+    };
   }, [native]);
 
   function select(id: string, fromTray = false) {
@@ -2479,6 +2629,15 @@ function App({
   }
   const { modes: permissionModes, mode: effectiveMode } = permissionsFor(current);
   const respondPermission = useCallback((approvalId: string, optionId: string) => {
+    const binding = current.runtimeBinding;
+    if (binding) {
+      return invoke<void>("runtime_respond_permission", {
+        sessionId: binding.sessionId,
+        generation: binding.generation,
+        approvalId,
+        optionId,
+      });
+    }
     return invoke<void>("respond_permission", {
       agent,
       project: project.id,
@@ -2486,7 +2645,7 @@ function App({
       approvalId,
       optionId,
     });
-  }, [active, agent, project.id]);
+  }, [active, agent, current.runtimeBinding, project.id]);
   const openDiffPreview = useCallback(
     (input: {
       key: string;
@@ -2555,6 +2714,10 @@ function App({
     const skills = supportsStructuredSkillInput(agent, registeredAgents)
       ? extractSelectedSkills(draft, catalog?.commands) : [];
     const next: FollowUp = {
+      requestId:
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       text: draft, images: attachments,
       choice: { model: catalog?.model, effort: catalog?.effort,
         ...(skills.length && { skills }) },
@@ -2664,8 +2827,12 @@ function App({
   useEffect(() => {
     for (const chat of chats) {
       const next = chat.queue?.[0];
+      const managedBlocked = Boolean(
+        chat.runtimeControl && !canSendManaged(chat.runtimeControl.control),
+      );
       if (
         chat.status ||
+        managedBlocked ||
         chat.steering ||
         !next ||
         chat.queuePaused ||

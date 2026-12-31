@@ -5,6 +5,7 @@
 
 pub(crate) mod manager;
 pub(crate) mod process_tree;
+pub(crate) mod session_hub;
 pub(crate) mod transport;
 
 #[allow(unused_imports)]
@@ -14,6 +15,11 @@ pub(crate) use manager::{
 };
 #[allow(unused_imports)]
 pub(crate) use process_tree::ManagedProcess;
+#[allow(unused_imports)]
+pub(crate) use session_hub::{
+    ApprovalDelivery, ManagedTurnSnapshot, SessionEventEnvelope, SessionEventHub,
+    SessionEventKind, SessionMetadata, SessionRecoverySnapshot, RUNTIME_SESSION_EVENT,
+};
 #[allow(unused_imports)]
 pub(crate) use transport::{
     InboundItem, JsonRpcTransport, Notification, RpcError, ServerRequest, TransportConfig,

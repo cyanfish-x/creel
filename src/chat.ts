@@ -5,6 +5,17 @@ import {
 } from "./agents";
 import type { ChatImage } from "./attachments";
 import { en, type ApprovalOptionKind, type ApprovalTitleKey, type Strings } from "./locales/en";
+import {
+  deriveManagedChatStatus,
+  hasManagedWork,
+  latestControl,
+  sameBinding,
+  type RuntimeBinding,
+  type RuntimeDelivery,
+  type RuntimeEventEnvelope,
+  type RuntimeRecoverySnapshot,
+  type RuntimeSnapshot,
+} from "./runtimeControl";
 
 export type Agent = string;
 export type SessionSource = string;
@@ -36,7 +47,7 @@ export type HistoryState = "ready" | "unloaded" | "loading";
 
 export function shouldLoadChatHistory(
   target:
-    | Pick<Chat, "nativeId" | "status" | "historyState" | "turns">
+    | Pick<Chat, "nativeId" | "status" | "historyState" | "turns" | "runtimeBinding">
     | undefined,
   native: boolean,
 ): boolean {
@@ -44,6 +55,7 @@ export function shouldLoadChatHistory(
     native &&
       target?.nativeId &&
       !target.status &&
+      !target.runtimeBinding &&
       target.historyState === "unloaded" &&
       target.turns.length === 0,
   );
@@ -185,6 +197,7 @@ export type StepPlan = {
 };
 export type TurnNoticeCode = "approval_denied" | "missing_reply";
 export type FollowUp = {
+  requestId?: string;
   text: string;
   images: ChatImage[];
   choice: Record<string, unknown>;
@@ -237,6 +250,9 @@ export function removeQueuedItem(chat: Chat, item: FollowUp): Chat {
 export type MemoryReference = { location: string; note: string };
 
 export type Turn = {
+  turnId?: string;
+  requestId?: string;
+  autoTurn?: boolean;
   automation?: boolean;
   automationDecision?: "NOTIFY" | "DONT_NOTIFY";
   memoryReferences?: MemoryReference[];
@@ -286,6 +302,8 @@ export type Chat = {
   loading?: string;
   retryModel?: string;
   problem?: string;
+  runtimeBinding?: RuntimeBinding;
+  runtimeControl?: RuntimeSnapshot;
 };
 export type SessionSummary = {
   agent: Agent;
@@ -395,10 +413,14 @@ export function mergeRemoteSessions(
   let pruned = false;
   const working = incomingIds
     ? chats.filter((c) => {
+        const hasLiveManaged = Boolean(
+          c.runtimeControl && hasManagedWork(c.runtimeControl.control),
+        );
         if (
           c.agent === reconcileAgent &&
           c.nativeId &&
           !c.status &&
+          !hasLiveManaged &&
           c.id !== keepId &&
           !incomingIds.has(c.nativeId)
         ) {
@@ -435,8 +457,10 @@ export function mergeRemoteSessions(
       const nextModel = cur.historyModel ?? s.model;
       const nextEffort = cur.historyEffort ?? s.effort;
       const nextIsNoProject = Boolean(cur.project.isNoProject || s.isNoProject);
+      const nextProjectPath = cur.project.path || s.cwd || "";
       const projectChanged =
-        nextIsNoProject !== Boolean(cur.project.isNoProject);
+        nextIsNoProject !== Boolean(cur.project.isNoProject) ||
+        nextProjectPath !== cur.project.path;
       if (
         nextUpdatedAt !== cur.updatedAt ||
         nextTitle !== cur.title ||
@@ -449,7 +473,13 @@ export function mergeRemoteSessions(
         updated[existingIdx] = {
           ...cur,
           ...(projectChanged
-            ? { project: { ...cur.project, isNoProject: nextIsNoProject } }
+            ? {
+                project: {
+                  ...cur.project,
+                  path: nextProjectPath,
+                  ...(nextIsNoProject ? { isNoProject: true } : {}),
+                },
+              }
             : {}),
           updatedAt: nextUpdatedAt,
           title: nextTitle,
@@ -1030,4 +1060,618 @@ export function eventQueue(
       flush();
     } else timer ??= setTimeout(flush, 24);
   };
+}
+
+/** 受管会话按稳定 requestId 确认队列出队；受理未知时暂停队列，绝不自动重发。 */
+export function confirmQueuedRequest(
+  chat: Chat,
+  requestId: string,
+  delivery: RuntimeDelivery,
+): Chat {
+  const queue = chat.queue;
+  if (!queue?.length) return chat;
+  const idx = queue.findIndex((item) => item.requestId === requestId);
+  if (idx < 0) return chat;
+  if (delivery === "accepted") {
+    const next = [...queue.slice(0, idx), ...queue.slice(idx + 1)];
+    return {
+      ...chat,
+      queue: next,
+      queuePaused: next.length === 0 ? false : chat.queuePaused,
+    };
+  }
+  if (delivery === "rejected" || delivery === "unknown") {
+    return {
+      ...chat,
+      queuePaused: true,
+    };
+  }
+  return chat;
+}
+
+export function matchesManagedSession(
+  chat: Pick<Chat, "id" | "runtimeBinding">,
+  sessionId: string,
+): boolean {
+  return chat.id === sessionId || chat.runtimeBinding?.sessionId === sessionId;
+}
+
+/** 仅明确终态视为已结算；`"unknown"` 允许对账恢复。 */
+function isTerminalTaskStatus(status?: string): boolean {
+  return (
+    status === "completed" ||
+    status === "failed" ||
+    status === "stopped" ||
+    status === "cancelled" ||
+    status === "canceled" ||
+    status === "error"
+  );
+}
+
+function mergeManagedActivityBlock(
+  blocks: (string | Activity)[],
+  incoming: Activity,
+  now: number,
+  protectSettledBackground: boolean,
+): (string | Activity)[] {
+  const nextBlocks = [...blocks];
+  const i = incoming.id
+    ? nextBlocks.findIndex((b) => typeof b !== "string" && b.id === incoming.id)
+    : -1;
+  if (i >= 0) {
+    const prev = nextBlocks[i] as Activity;
+    if (protectSettledBackground && prev.background && isTerminalTaskStatus(prev.status)) {
+      return nextBlocks;
+    }
+    const merged: Activity = { ...prev };
+    for (const [k, v] of Object.entries(incoming)) {
+      if (v != null && v !== "" && k !== "append" && k !== "files" && k !== "subAgent") {
+        Object.assign(merged, { [k]: v });
+      }
+    }
+    const mergedFiles = mergeActivityFiles(prev.files, incoming.files);
+    if (mergedFiles) merged.files = mergedFiles;
+    const mergedSubAgent = mergeSubAgent(prev.subAgent, incoming.subAgent);
+    if (mergedSubAgent) merged.subAgent = mergedSubAgent;
+    const detail = incoming.append
+      ? (prev.detail ?? "") + incoming.append
+      : merged.detail;
+    if (detail) {
+      if (detail.length > 65536) {
+        merged.detail = detail.slice(-64000);
+        merged.truncated = true;
+      } else {
+        merged.detail = detail;
+      }
+    }
+    if (running(merged)) merged.start ??= now;
+    else if (prev.start != null && merged.duration == null) {
+      merged.duration = Math.max(0, now - prev.start);
+    }
+    nextBlocks[i] = merged;
+    return nextBlocks;
+  }
+  const created: Activity = { ...incoming };
+  if (created.append) {
+    created.detail = created.append;
+    delete created.append;
+  }
+  if (running(created)) created.start ??= now;
+  nextBlocks.push(created);
+  return nextBlocks;
+}
+
+function applyDisconnectToTurns(turns: Turn[]): Turn[] {
+  return turns.map((turn) => {
+    if (!turn.blocks?.length) return turn;
+    let changed = false;
+    const nextBlocks = turn.blocks.map((block) => {
+      if (typeof block === "string" || !running(block)) return block;
+      changed = true;
+      if (block.kind === "approval" && block.approval) {
+        return {
+          ...block,
+          status: "expired",
+          approval: {
+            ...block.approval,
+            outcome: "expired",
+          },
+        };
+      }
+      return {
+        ...block,
+        status: "unknown",
+        ...(block.subAgent
+          ? { subAgent: { ...block.subAgent, state: "unknown" } }
+          : {}),
+      };
+    });
+    return changed ? { ...turn, blocks: nextBlocks } : turn;
+  });
+}
+
+function managedTurnFromSnapshot(
+  snap: RuntimeRecoverySnapshot["turns"][number],
+): Turn {
+  return {
+    turnId: snap.turnId,
+    ...(snap.requestId ? { requestId: snap.requestId } : {}),
+    ...(snap.autoTurn ? { autoTurn: true } : {}),
+    question: snap.question,
+    reply: snap.reply,
+    notice: snap.notice,
+    ...(snap.noticeCode ? { noticeCode: snap.noticeCode } : {}),
+    ...(snap.error ? { error: snap.error } : {}),
+    ...(snap.outcome ? { outcome: snap.outcome } : {}),
+    ...(snap.started != null ? { started: snap.started } : {}),
+    ...(snap.ended != null ? { ended: snap.ended } : {}),
+    ...(snap.messages && Object.keys(snap.messages).length
+      ? { messages: { ...snap.messages } }
+      : {}),
+    blocks: snap.blocks,
+  };
+}
+
+/**
+ * WebView 重载或序号缺口重同步时，应用后端权威恢复快照（T02）：
+ * 完整恢复绑定、控制状态、后台运行中任务与待审批卡片，不把活任务降级为 unknown。
+ */
+export function applyManagedSnapshot(
+  chats: Chat[],
+  snapshot: RuntimeRecoverySnapshot,
+  projects?: Map<number, Project>,
+  now = Date.now(),
+): Chat[] {
+  const { binding } = snapshot;
+  const idx = chats.findIndex(
+    (c) =>
+      matchesManagedSession(c, binding.sessionId) ||
+      (snapshot.nativeId &&
+        c.agent === snapshot.agent &&
+        c.nativeId === snapshot.nativeId),
+  );
+  const existing = idx >= 0 ? chats[idx] : undefined;
+  const nextControl =
+    latestControl(
+      binding,
+      sameBinding(existing?.runtimeBinding, binding)
+        ? existing?.runtimeControl
+        : undefined,
+      snapshot.control,
+    ) ?? snapshot.control;
+
+  const snapTurns = snapshot.turns.map(managedTurnFromSnapshot);
+  let mergedTurns = snapTurns;
+  if (existing?.turns.length && snapTurns.length) {
+    const byId = new Map(snapTurns.map((t) => [t.turnId, t]));
+    const byRequestId = new Map<string, Turn>();
+    for (const t of snapTurns) {
+      if (t.requestId) byRequestId.set(t.requestId, t);
+    }
+    const consumedTurnIds = new Set<string>();
+    const kept = existing.turns.map((t) => {
+      if (t.turnId && byId.has(t.turnId)) {
+        consumedTurnIds.add(t.turnId);
+        return byId.get(t.turnId)!;
+      }
+      if (!t.turnId && t.requestId && byRequestId.has(t.requestId)) {
+        const matched = byRequestId.get(t.requestId)!;
+        if (matched.turnId) consumedTurnIds.add(matched.turnId);
+        return matched;
+      }
+      return t;
+    });
+    for (const t of snapTurns) {
+      if (!t.turnId || !consumedTurnIds.has(t.turnId)) {
+        kept.push(t);
+      }
+    }
+    mergedTurns = kept;
+  } else if (existing?.turns.length && !snapTurns.length) {
+    mergedTurns = existing.turns;
+  }
+
+  const derivedStatus = deriveManagedChatStatus(
+    nextControl.control,
+    existing?.status ?? "",
+  );
+
+  if (existing) {
+    const backfilledProject =
+      !existing.project.path && snapshot.cwd
+        ? {
+            ...existing.project,
+            path: snapshot.cwd,
+            ...(snapshot.isNoProject ? { isNoProject: true } : {}),
+          }
+        : existing.project;
+    let nextChat: Chat = {
+      ...existing,
+      project: backfilledProject,
+      runtimeBinding: binding,
+      runtimeControl: nextControl,
+      status: derivedStatus,
+      historyState: "ready",
+      historyError: "",
+      ...(snapshot.nativeId ? { nativeId: snapshot.nativeId } : {}),
+      ...(snapshot.source ? { source: snapshot.source } : {}),
+      ...(snapshot.contextUsage ? { contextUsage: snapshot.contextUsage } : {}),
+      turns: nextControl.control.disconnected
+        ? applyDisconnectToTurns(mergedTurns)
+        : mergedTurns,
+    };
+    for (const [reqId, delivery] of Object.entries(nextControl.control.requests)) {
+      nextChat = confirmQueuedRequest(nextChat, reqId, delivery);
+    }
+    return chats.map((c, i) => (i === idx ? nextChat : c));
+  }
+
+  const project = projects?.get(snapshot.project) ?? {
+    id: snapshot.project,
+    path: snapshot.cwd ?? "",
+    ...(snapshot.isNoProject ? { isNoProject: true } : {}),
+  };
+  const created: Chat = {
+    id: binding.sessionId,
+    project,
+    agent: snapshot.agent,
+    source: snapshot.source ?? defaultSourceForAgent(snapshot.agent),
+    ...(snapshot.nativeId ? { nativeId: snapshot.nativeId } : {}),
+    turns: nextControl.control.disconnected
+      ? applyDisconnectToTurns(snapTurns)
+      : snapTurns,
+    draft: "",
+    status: derivedStatus,
+    historyState: "ready",
+    updatedAt: now,
+    ...(snapshot.contextUsage ? { contextUsage: snapshot.contextUsage } : {}),
+    runtimeBinding: binding,
+    runtimeControl: nextControl,
+  };
+  return [created, ...chats];
+}
+
+/**
+ * M2b 受管会话事件归约器：
+ * - 严格按 `(sessionId, generation)` 隔离，拒绝跨代/跨会话事件；
+ * - 严格按 `turnId` 路由正文、活动、后台任务更新与审批，绝不猜测归属末轮；
+ * - 主轮 `turnFinished` 保留 `background: true` 任务与任务级审批，迟到旧轮终态不结束新轮；
+ * - 原生自动轮直接创建 `autoTurn: true` 且无伪造用户问题的轮次。
+ */
+export function receiveManagedEvent(
+  chats: Chat[],
+  envelope: RuntimeEventEnvelope,
+  now = Date.now(),
+  background = false,
+): Chat[] {
+  const { binding } = envelope;
+  const idx = chats.findIndex((c) => matchesManagedSession(c, binding.sessionId));
+  if (idx < 0) return chats;
+  const chat = chats[idx];
+  if (chat.runtimeBinding && !sameBinding(chat.runtimeBinding, binding)) {
+    return chats;
+  }
+
+  const nextControl = envelope.control
+    ? latestControl(binding, chat.runtimeControl, envelope.control) ?? chat.runtimeControl
+    : chat.runtimeControl;
+
+  let turns = [...chat.turns];
+  let status = chat.status;
+  let unread = chat.unread;
+  let updatedAt = chat.updatedAt;
+  let nativeId = chat.nativeId;
+  let contextUsage = chat.contextUsage;
+  let queuePaused = chat.queuePaused;
+  let queue = chat.queue;
+  const payload = envelope.payload ?? {};
+
+  const findTurnIndex = (turnId?: string) =>
+    turnId ? turns.findIndex((t) => t.turnId === turnId) : -1;
+
+  switch (envelope.kind) {
+    case "control": {
+      if (typeof payload.nativeId === "string" && payload.nativeId) {
+        nativeId = payload.nativeId;
+      }
+      if (nextControl?.control.disconnected) {
+        turns = applyDisconnectToTurns(turns);
+        if (queue?.length) queuePaused = true;
+      }
+      break;
+    }
+    case "turnStarted": {
+      const turnId = envelope.turnId;
+      if (!turnId) break;
+      const existingTurnIdx = findTurnIndex(turnId);
+      if (existingTurnIdx < 0) {
+        const placeholderIdx = envelope.requestId
+          ? turns.findIndex((t) => !t.turnId && t.requestId === envelope.requestId)
+          : -1;
+        const autoTurn = Boolean(payload.auto);
+        const question = autoTurn
+          ? ""
+          : typeof payload.question === "string"
+            ? payload.question
+            : "";
+        const started =
+          typeof payload.started === "number" ? payload.started : now;
+        if (placeholderIdx >= 0) {
+          turns[placeholderIdx] = {
+            ...turns[placeholderIdx],
+            turnId,
+          };
+        } else {
+          turns.push({
+            turnId,
+            ...(envelope.requestId ? { requestId: envelope.requestId } : {}),
+            ...(autoTurn ? { autoTurn: true } : {}),
+            question,
+            reply: "",
+            notice: "",
+            started,
+            time: new Date(started).toTimeString().slice(0, 5),
+            blocks: [],
+          });
+        }
+      }
+      status = "generating";
+      break;
+    }
+    case "turnDelta": {
+      const tIdx = findTurnIndex(envelope.turnId);
+      if (tIdx < 0) break;
+      const t = turns[tIdx];
+      const blocks = [...(t.blocks ?? [])];
+      let messages = t.messages;
+      const messageId =
+        typeof payload.messageId === "string" && payload.messageId
+          ? payload.messageId
+          : undefined;
+      const delta = typeof payload.delta === "string" ? payload.delta : undefined;
+      const snapshot =
+        typeof payload.snapshot === "string" ? payload.snapshot : undefined;
+      if (delta == null && snapshot == null) break;
+      const key = messageId ? `m:${messageId}` : undefined;
+      let bi = key ? messages?.[key] : undefined;
+      if (bi == null) {
+        const last = blocks.at(-1);
+        bi =
+          typeof last === "string" && (!key || !last)
+            ? blocks.length - 1
+            : blocks.length;
+        if (key) messages = { ...messages, [key]: bi };
+      }
+      const before = (blocks[bi] as string) ?? "";
+      const value = snapshot ?? before + (delta ?? "");
+      blocks[bi] = value;
+      const reply = blocks
+        .filter((b): b is string => typeof b === "string" && Boolean(b))
+        .join("\n\n");
+      turns[tIdx] = { ...t, blocks, messages, reply };
+      if (!nextControl || nextControl.control.foreground === envelope.turnId) {
+        status = "replying";
+      }
+      break;
+    }
+    case "turnActivity":
+    case "taskUpdated": {
+      const tIdx = findTurnIndex(envelope.turnId);
+      const activity = payload.activity as Activity | undefined;
+      if (tIdx < 0 || !activity || typeof activity !== "object") break;
+      const t = turns[tIdx];
+      const blocks = mergeManagedActivityBlock(
+        t.blocks ?? [],
+        activity,
+        now,
+        envelope.kind === "taskUpdated",
+      );
+      turns[tIdx] = { ...t, blocks };
+      if (
+        envelope.kind === "turnActivity" &&
+        (!nextControl || nextControl.control.foreground === envelope.turnId)
+      ) {
+        status =
+          activity.kind === "reasoning" && running(activity)
+            ? "thinking"
+            : "running";
+      }
+      break;
+    }
+    case "turnBlocksSnapshot": {
+      const tIdx = findTurnIndex(envelope.turnId);
+      const incoming = payload.transcriptBlocks as (string | Activity)[] | undefined;
+      if (tIdx < 0 || !Array.isArray(incoming)) break;
+      const t = turns[tIdx];
+      const existingBlocks = t.blocks ?? [];
+      const approvals = existingBlocks.filter(
+        (b) => typeof b !== "string" && b.approval,
+      );
+      const settledBg = new Map<string, Activity>();
+      for (const b of existingBlocks) {
+        if (typeof b !== "string" && b.background && b.id && isTerminalTaskStatus(b.status)) {
+          settledBg.set(b.id, b);
+        }
+      }
+      const merged = incoming.map((b) =>
+        typeof b !== "string" && b.id && settledBg.has(b.id)
+          ? settledBg.get(b.id)!
+          : b,
+      );
+      const blocks = [...merged, ...approvals];
+      const reply = blocks
+        .filter((b): b is string => typeof b === "string" && Boolean(b))
+        .join("\n\n");
+      turns[tIdx] = { ...t, blocks, messages: {}, reply };
+      break;
+    }
+    case "turnFinished": {
+      const tIdx = findTurnIndex(envelope.turnId);
+      if (tIdx < 0) break;
+      const t = turns[tIdx];
+      if (t.outcome) break;
+      const stopped = Boolean(payload.stopped);
+      const err =
+        typeof payload.error === "string" && payload.error
+          ? payload.error
+          : undefined;
+      const outcome = stopped ? "stopped" : err ? "failed" : "completed";
+      const ended = typeof payload.ended === "number" ? payload.ended : now;
+      const blocks = (t.blocks ?? []).map((b) => {
+        if (typeof b === "string" || !running(b)) return b;
+        // 后台任务不随主轮结束收口，继续跨轮存活。
+        if (b.background) return b;
+        if (b.kind === "approval" && b.approval) {
+          // 归属于后台任务的审批不随主轮结束撤销。
+          if ((b as Activity & { taskId?: string }).taskId) return b;
+          const apOutcome = outcome === "stopped" ? "cancelled" : "expired";
+          return {
+            ...b,
+            status: apOutcome,
+            approval: { ...b.approval, outcome: apOutcome },
+          };
+        }
+        return {
+          ...b,
+          status: outcome === "stopped" ? "stopped" : "unknown",
+        };
+      });
+      turns[tIdx] = {
+        ...t,
+        blocks,
+        outcome,
+        ...(err ? { error: err } : {}),
+        ended,
+      };
+      updatedAt = Math.max(updatedAt ?? 0, ended);
+      unread = background ? true : unread;
+      if (!nextControl) {
+        status = "";
+      }
+      break;
+    }
+    case "approvalRequested": {
+      const tIdx = findTurnIndex(envelope.turnId);
+      const approval = payload.approval as Approval | undefined;
+      if (tIdx < 0 || !approval?.id) break;
+      const t = turns[tIdx];
+      const blockId = `approval:${approval.id}`;
+      const existingBlocks = t.blocks ?? [];
+      if (existingBlocks.some((b) => typeof b !== "string" && b.id === blockId)) {
+        break;
+      }
+      const block: Activity & { taskId?: string } = {
+        id: blockId,
+        kind: "approval",
+        label: approval.title,
+        detail: approval.detail,
+        status: "pending",
+        approval,
+        ...(envelope.taskId ? { taskId: envelope.taskId } : {}),
+      };
+      turns[tIdx] = { ...t, blocks: [...existingBlocks, block] };
+      if (!nextControl || nextControl.control.foreground === envelope.turnId) {
+        status = "waiting_approval";
+      }
+      break;
+    }
+    case "approvalResolved": {
+      const resolved = payload.approvalResolved as ApprovalResolved | undefined;
+      if (!resolved?.id) break;
+      const blockId = `approval:${resolved.id}`;
+      const applyToIndex = (targetIdx: number): boolean => {
+        const t = turns[targetIdx];
+        const blocks = [...(t.blocks ?? [])];
+        const bi = blocks.findIndex(
+          (b) => typeof b !== "string" && b.id === blockId,
+        );
+        if (bi < 0) return false;
+        const prev = blocks[bi] as Activity;
+        blocks[bi] = {
+          ...prev,
+          status: resolved.outcome,
+          approval: prev.approval
+            ? {
+                ...prev.approval,
+                outcome: resolved.outcome,
+                ...(resolved.selectedKind
+                  ? { selectedKind: resolved.selectedKind }
+                  : {}),
+                selectedLabel: resolved.label,
+              }
+            : undefined,
+        };
+        const noticeCode =
+          !t.notice && !t.noticeCode && resolved.outcome === "denied"
+            ? "approval_denied"
+            : t.noticeCode;
+        turns[targetIdx] = {
+          ...t,
+          blocks,
+          ...(noticeCode ? { noticeCode } : {}),
+        };
+        return true;
+      };
+      const directIdx = findTurnIndex(envelope.turnId);
+      let resolvedTurnIdx = -1;
+      if (directIdx >= 0 && applyToIndex(directIdx)) {
+        resolvedTurnIdx = directIdx;
+      } else {
+        for (let i = 0; i < turns.length; i++) {
+          if (applyToIndex(i)) {
+            resolvedTurnIdx = i;
+            break;
+          }
+        }
+      }
+      if (status === "waiting_approval" && resolvedTurnIdx >= 0) {
+        const targetTurn = turns[resolvedTurnIdx];
+        const fgTurnId = nextControl?.control.foreground;
+        if (!fgTurnId || targetTurn.turnId === fgTurnId) {
+          const stillWaiting = (targetTurn.blocks ?? []).some(
+            (b) => typeof b !== "string" && b.kind === "approval" && running(b),
+          );
+          if (!stillWaiting) {
+            status = "generating";
+          }
+        }
+      }
+      break;
+    }
+    case "contextUsage": {
+      const incoming = payload.contextUsage as Chat["contextUsage"] | undefined;
+      if (incoming) {
+        contextUsage = incoming;
+      }
+      break;
+    }
+    case "rateLimits":
+      break;
+  }
+
+  if (nextControl) {
+    status = deriveManagedChatStatus(nextControl.control, status);
+  }
+
+  let updatedChat: Chat = {
+    ...chat,
+    runtimeBinding: binding,
+    runtimeControl: nextControl,
+    status,
+    unread,
+    updatedAt,
+    nativeId,
+    contextUsage,
+    queue,
+    queuePaused,
+    turns,
+  };
+
+  if (nextControl) {
+    for (const [reqId, delivery] of Object.entries(nextControl.control.requests)) {
+      updatedChat = confirmQueuedRequest(updatedChat, reqId, delivery);
+    }
+  }
+
+  return chats.map((c, i) => (i === idx ? updatedChat : c));
 }

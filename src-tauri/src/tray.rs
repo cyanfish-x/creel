@@ -26,18 +26,19 @@ struct Tray {
     quit: MenuItem<tauri::Wry>,
 }
 fn running(app: &AppHandle) -> usize {
-    let legacy = app
+    let mut active: std::collections::HashSet<String> = app
         .state::<Shared>()
         .lock()
         .unwrap()
         .sessions
-        .values()
-        .filter(|s| s.busy)
-        .count();
-    let managed = app
-        .try_state::<crate::runtime::RuntimeManager>()
-        .map_or(0, |m| m.active_work_session_count());
-    legacy + managed
+        .iter()
+        .filter(|(_, s)| s.busy)
+        .map(|((_, _, chat), _)| chat.clone())
+        .collect();
+    if let Some(mgr) = app.try_state::<crate::runtime::RuntimeManager>() {
+        active.extend(mgr.active_work_session_ids());
+    }
+    active.len()
 }
 pub fn refresh(app: &AppHandle) {
     let handle = app.clone();
