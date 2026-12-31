@@ -2773,9 +2773,32 @@ summary.error {
   overflow: auto;
   border-bottom: 1px solid var(--line);
   margin-bottom: 6px;
+  padding-bottom: 4px;
   font-size: var(--fs-13);
 }
-.followQueue span { flex: 1; }
+.followQueue > div {
+  min-height: 24px;
+}
+.followQueue small { flex: none; }
+.followQueue span { flex: 1; min-width: 0; }
+.followQueueAction {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  line-height: 1.4;
+}
+.followQueueAction:hover:where(:enabled) {
+  color: var(--ink);
+  background: var(--soft);
+}
+.followQueueAction:disabled {
+  opacity: .4;
+}
+.followQueueRemove {
+  flex: none;
+}
 
 /* --------------------------------------------------------------------------
    右侧边栏容器（Dock 布局壳、拖拽分隔条、通用 Toast 与旋转/翻转工具类）

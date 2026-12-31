@@ -2,10 +2,14 @@ import { expect, test } from "bun:test";
 import {
   applyHistoryError,
   applyLoadedHistory,
+  canSteerQueued,
   chatHistory,
+  clearQueuedInterrupt,
   mergeRemoteSessions,
   newChatDraft,
+  promoteQueuedInterrupt,
   receive,
+  removeQueuedItem,
   eventQueue,
   isChatReading,
   isDeliveredEvent,
@@ -901,4 +905,60 @@ test("未送达失败时回滚占位轮次并恢复草稿与附件，已送达�
   expect(isDeliveredEvent({ nativeId: "sid-1" })).toBe(true);
   expect(isDeliveredEvent({ phase: "generating" })).toBe(true);
   expect(isDeliveredEvent({ delta: "hi" })).toBe(true);
+});
+
+test("排队项操作区分纯文本引导、打断置顶和精确移除边界", () => {
+  const plain = { text: "先检查测试", images: [], choice: { model: "m" } };
+  const blank = { text: "   ", images: [], choice: {} };
+  const withImg = { text: "看图", images: [{ id: "i1", name: "a.png", path: "a.png", mime: "image/png" }], choice: {} };
+  const withSkill = { text: "/plan", images: [], choice: { skills: [{ name: "plan", path: "p" }] } };
+
+  expect(canSteerQueued(plain)).toBe(true);
+  expect(canSteerQueued(blank)).toBe(false);
+  expect(canSteerQueued(withImg)).toBe(false);
+  expect(canSteerQueued(withSkill)).toBe(false);
+
+  // 多条排队且处于暂停状态：将第二条置顶打断，保留原 pauseAfter，并清除旧报错。
+  const base = {
+    ...chat("q-1"),
+    queuePaused: true,
+    steerError: "old steer err",
+    sendError: "old send err",
+    queue: [plain, withImg],
+  };
+  const promoted = promoteQueuedInterrupt(base, withImg);
+  expect(promoted.queue?.map((q) => q.text)).toEqual(["看图", "先检查测试"]);
+  expect(promoted.queue?.[0].interrupt).toBe(true);
+  expect(promoted.queue?.[0].pauseAfter).toBe(true);
+  expect(promoted.queue?.[1].interrupt).toBeUndefined();
+  expect(promoted.steerError).toBeUndefined();
+  expect(promoted.sendError).toBeUndefined();
+
+  // 已有 interrupt 项或目标项已不在队列时，保持原对象不重复置顶。
+  expect(promoteQueuedInterrupt(promoted, plain)).toBe(promoted);
+  expect(promoteQueuedInterrupt(base, blank)).toBe(base);
+
+  // queuePaused 为 false 时置顶打断，pauseAfter 应为 false。
+  const runningBase = { ...base, queuePaused: false };
+  const promotedRunning = promoteQueuedInterrupt(runningBase, withImg);
+  expect(promotedRunning.queue?.[0].interrupt).toBe(true);
+  expect(promotedRunning.queue?.[0].pauseAfter).toBe(false);
+
+  // 停止失败时清除残留的 interrupt / pauseAfter，避免锁死队列按钮。
+  const cleared = clearQueuedInterrupt(promoted.queue);
+  expect(cleared?.[0].interrupt).toBe(false);
+  expect(cleared?.[0].pauseAfter).toBe(false);
+  expect(cleared?.[1].interrupt).toBe(false);
+  expect(cleared?.[1].pauseAfter).toBe(false);
+  expect(clearQueuedInterrupt(cleared)).toBe(cleared);
+  expect(clearQueuedInterrupt(undefined)).toBeUndefined();
+
+  // 精确移除：不误删其他项，移空时自动解除 queuePaused。
+  const afterRemoveOne = removeQueuedItem(base, plain);
+  expect(afterRemoveOne.queue).toEqual([withImg]);
+  expect(afterRemoveOne.queuePaused).toBe(true);
+  const afterRemoveAll = removeQueuedItem(afterRemoveOne, withImg);
+  expect(afterRemoveAll.queue).toEqual([]);
+  expect(afterRemoveAll.queuePaused).toBe(false);
+  expect(removeQueuedItem(base, blank)).toBe(base);
 });

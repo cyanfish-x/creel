@@ -12,6 +12,13 @@ if (process.argv.includes("--version")) {
 const send = frame => console.log(JSON.stringify(frame));
 const thread = { id: "desktop-permissions" };
 let session;
+let activeTurn;
+let finished = false;
+function complete(turn, status) {
+  if (finished) return;
+  finished = true;
+  send({ method: "turn/completed", params: { turn: { ...turn, status } } });
+}
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (method === "initialized") continue;
@@ -22,19 +29,34 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ id, result: { thread, sandbox: { type }, approvalPolicy, approvalsReviewer } });
   } else if (method === "turn/start") {
     const name = params.input.find(part => part.type === "text").text;
-    if (!["first", "second", "third"].includes(name)) process.exit(1);
+    if (!["first", "second", "third", "jump-now", "later"].includes(name)) process.exit(1);
     const turn = { id: name };
+    activeTurn = turn;
     send({ id, result: { turn } });
+    send({ method: "turn/started", params: { threadId: thread.id, turn } });
     const path = join(root, name);
     writeFileSync(path + ".tmp", JSON.stringify([session, params.threadId, params.sandboxPolicy.type, params.approvalPolicy]));
     renameSync(path + ".tmp", path);
-    const deadline = Date.now() + 30000;
-    while (!existsSync(path + ".finish")) {
-      if (Date.now() >= deadline || process.stdin.readableEnded) process.exit(1);
-      await Bun.sleep(25);
-    }
-    send({ method: "turn/completed", params: { turn: { ...turn, status: "completed" } } });
-    break;
+    void (async () => {
+      const deadline = Date.now() + 30000;
+      while (!finished && !existsSync(path + ".finish")) {
+        if (Date.now() >= deadline || process.stdin.readableEnded) process.exit(1);
+        await Bun.sleep(25);
+      }
+      complete(turn, "completed");
+    })();
+  } else if (method === "turn/steer") {
+    const text = params.input.find(part => part.type === "text")?.text ?? "";
+    const path = join(root, "steer");
+    writeFileSync(path + ".tmp", JSON.stringify([params.expectedTurnId, text]));
+    renameSync(path + ".tmp", path);
+    send({ id, result: { turnId: params.expectedTurnId } });
+  } else if (method === "turn/interrupt") {
+    const path = join(root, "interrupt");
+    writeFileSync(path + ".tmp", JSON.stringify([params.turnId]));
+    renameSync(path + ".tmp", path);
+    send({ id, result: {} });
+    if (activeTurn) complete(activeTurn, "interrupted");
   } else if (method === "initialize") {
     send({ id, result: {} });
   } else {

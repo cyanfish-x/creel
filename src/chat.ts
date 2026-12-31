@@ -192,6 +192,48 @@ export type FollowUp = {
   pauseAfter?: boolean;
 };
 
+/** 判断已排队项是否仅含纯文本且无结构化技能参数，可用于引导当前轮次。 */
+export function canSteerQueued(item: FollowUp): boolean {
+  const hasSkills =
+    Array.isArray(item.choice?.skills) && item.choice.skills.length > 0;
+  return !item.images.length && !hasSkills && Boolean(item.text.trim());
+}
+
+/** 将指定已排队项置顶并标记为打断当前轮次后发送。 */
+export function promoteQueuedInterrupt(chat: Chat, item: FollowUp): Chat {
+  const queue = chat.queue;
+  if (!queue?.includes(item) || queue.some((q) => q.interrupt)) return chat;
+  const promoted: FollowUp = {
+    ...item,
+    interrupt: true,
+    pauseAfter: !!chat.queuePaused,
+  };
+  return {
+    ...chat,
+    steerError: undefined,
+    sendError: undefined,
+    queue: [promoted, ...queue.filter((q) => q !== item)],
+  };
+}
+
+/** 清除排队项上残留的打断与暂停标记（停止失败后恢复队列可操作态）。 */
+export function clearQueuedInterrupt(queue?: FollowUp[]): FollowUp[] | undefined {
+  if (!queue?.some((item) => item.interrupt || item.pauseAfter)) return queue;
+  return queue.map((item) => ({ ...item, interrupt: false, pauseAfter: false }));
+}
+
+/** 从排队列表中移除指定项，队空时顺带解除暂停标记。 */
+export function removeQueuedItem(chat: Chat, item: FollowUp): Chat {
+  const queue = chat.queue;
+  if (!queue?.includes(item)) return chat;
+  const next = queue.filter((q) => q !== item);
+  return {
+    ...chat,
+    queue: next,
+    queuePaused: next.length === 0 ? false : chat.queuePaused,
+  };
+}
+
 export type MemoryReference = { location: string; note: string };
 
 export type Turn = {

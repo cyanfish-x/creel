@@ -364,14 +364,53 @@ try {
     await checkTurn(next, ["thread/resume", "desktop-permissions", sandbox, policy]);
     await page.locator("main footer [role=status]").waitFor({ state: "hidden" });
   }
-  finish("third");
+  // 在 third 运行期间验证排队区「引导」与「立即发送」交互。
+  const queue = page.locator(".followQueue");
+  await editor.click();
+  await page.keyboard.insertText("steer-me");
+  await page.locator(".followActions button.send").click();
+  await queue.getByRole("button", { name: "引导", exact: true }).waitFor();
+  await queue.getByRole("button", { name: "立即发送", exact: true }).waitFor();
+  await queue.getByRole("button", { name: "引导", exact: true }).click();
+  await checkTurn("steer", ["third", "steer-me"]);
+  await queue.waitFor({ state: "hidden" });
+  await page.locator(".question").filter({ hasText: "steer-me" }).waitFor();
+
+  // 含图片排队项不应显示「引导」，仅显示「立即发送」。
+  await editor.evaluate(async el => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise(resolve => canvas.toBlob(resolve));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([png], "queued.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await page.locator(".attThumbBtn").waitFor();
+  await page.locator(".followActions button.send").click();
+  await queue.getByRole("button", { name: "立即发送", exact: true }).waitFor();
+  assert.equal(await queue.getByRole("button", { name: "引导", exact: true }).count(), 0);
+  await queue.locator(".followQueueRemove").click();
+  await queue.waitFor({ state: "hidden" });
+
+  await editor.click();
+  await page.keyboard.insertText("later");
+  await page.locator(".followActions button.send").click();
+  await editor.click();
+  await page.keyboard.insertText("jump-now");
+  await page.locator(".followActions button.send").click();
+  await queue.locator("> div").nth(1).getByRole("button", { name: "立即发送", exact: true }).click();
+  await checkTurn("interrupt", ["third"]);
+  await checkTurn("jump-now", ["thread/resume", "desktop-permissions", "readOnly", "on-request"]);
+  await queue.getByText("later", { exact: true }).waitFor();
+  finish("jump-now");
+  await checkTurn("later", ["thread/resume", "desktop-permissions", "readOnly", "on-request"]);
+  finish("later");
   await page.locator("button.send:disabled").waitFor();
   await page.locator(".thread").first().click({button:"right"});
   await page.locator(".threadMenu").waitFor();
   await page.keyboard.press("Escape");
   await page.locator(".threadMenu").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
-  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览、队列权限切换通过");
+  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览、队列权限切换与引导/立即发送通过");
 } finally {
   await browser.close();
 }

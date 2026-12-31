@@ -123,10 +123,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   applyHistoryError,
   applyLoadedHistory,
+  canSteerQueued,
+  clearQueuedInterrupt,
   defaultSourceForAgent,
   eventQueue,
   isChatReading,
   isDeliveredEvent,
+  promoteQueuedInterrupt,
+  removeQueuedItem,
   taskNotice,
   chatHistory,
   chatTitle,
@@ -2558,6 +2562,41 @@ function App({
     if (next.interrupt) await stopTurn();
   }
 
+  async function steerQueued(item: FollowUp) {
+    if (!native || !status || status === "stopping" || !canSteer) return;
+    if (!canSteerQueued(item) || !steerTurnId || current.steering) return;
+    if (!current.queue?.includes(item) || current.queue.some((q) => q.interrupt)) return;
+    const targetChat = active;
+    patch(targetChat, (c) => ({ ...c, steering: true, steerError: undefined }));
+    try {
+      await invoke("steer", {
+        agent,
+        project: project.id,
+        chat: targetChat,
+        turnId: steerTurnId,
+        text: item.text,
+      });
+      patch(targetChat, (c) => ({
+        ...removeQueuedItem(c, item),
+        steering: false,
+      }));
+    } catch (error) {
+      patch(targetChat, (c) => ({
+        ...c,
+        steering: false,
+        steerError: String(error),
+        ...(!c.status && c.queue?.length ? { queuePaused: true } : {}),
+      }));
+    }
+  }
+
+  async function interruptQueued(item: FollowUp) {
+    if (!native || !status || status === "stopping" || !capabilities?.cancel) return;
+    if (current.steering || !current.queue?.includes(item) || current.queue.some((q) => q.interrupt)) return;
+    patch(active, (c) => promoteQueuedInterrupt(c, item));
+    await stopTurn();
+  }
+
   async function stopTurn() {
     const params = { agent, project: project.id, chat: active };
     if (status) {
@@ -2592,7 +2631,12 @@ function App({
               c.id === active &&
               c.status === "stopping" &&
               c.turns.length === index + 1
-                ? { ...c, status, queuePaused: true }
+                ? {
+                    ...c,
+                    status,
+                    queuePaused: true,
+                    ...(c.queue && { queue: clearQueuedInterrupt(c.queue) }),
+                  }
                 : c,
             ),
             active,
@@ -2610,7 +2654,13 @@ function App({
   useEffect(() => {
     for (const chat of chats) {
       const next = chat.queue?.[0];
-      if (chat.status || !next || chat.queuePaused || dispatching.current.has(chat.id)) continue;
+      if (
+        chat.status ||
+        chat.steering ||
+        !next ||
+        chat.queuePaused ||
+        dispatching.current.has(chat.id)
+      ) continue;
       void sendNext(chat, next, true);
     }
   }, [chats]);
@@ -4213,16 +4263,48 @@ function App({
                     {strings.main.resumeQueue}
                   </button>
                 )}
-                {current.queue.map((item, i) => (
-                  <div key={i}>
-                    <small>{item.interrupt ? strings.main.interruptSend : strings.main.queueSend}</small>
-                    <span className="clip" title={item.text}>{item.text || item.images.map(img => img.name).join(", ")}</span>
-                    <button title={strings.main.removeQueued} disabled={!!item.interrupt && !!status}
-                      onClick={() => patch(active, c => ({ ...c, queue: c.queue?.filter(q => q !== item), queuePaused: c.queue?.length === 1 ? false : c.queuePaused }))}>
-                      <Icon name="x" />
-                    </button>
-                  </div>
-                ))}
+                {(() => {
+                  const hasInterrupt = current.queue.some((q) => q.interrupt);
+                  const canAct = native && !!status && status !== "stopping" && !current.steering && !hasInterrupt;
+                  return current.queue.map((item, i) => {
+                    const showSteer = !!status && !!canSteer && canSteerQueued(item);
+                    const showSendNow = !!status && !!capabilities?.cancel;
+                    return (
+                      <div key={i}>
+                        <small>{item.interrupt ? strings.main.interruptSend : strings.main.queueSend}</small>
+                        <span className="clip" title={item.text}>{item.text || item.images.map(img => img.name).join(", ")}</span>
+                        {showSteer && (
+                          <button
+                            className="followQueueAction"
+                            disabled={!canAct || !steerTurnId}
+                            title={!steerTurnId ? strings.main.waitTurn : strings.main.steerQueuedHint}
+                            onClick={() => void steerQueued(item)}
+                          >
+                            {strings.main.steer}
+                          </button>
+                        )}
+                        {showSendNow && (
+                          <button
+                            className="followQueueAction"
+                            disabled={!canAct}
+                            title={strings.main.interruptSendTitle}
+                            onClick={() => void interruptQueued(item)}
+                          >
+                            {strings.main.sendNow}
+                          </button>
+                        )}
+                        <button
+                          className="followQueueRemove"
+                          title={strings.main.removeQueued}
+                          disabled={(!!item.interrupt && !!status) || !!current.steering}
+                          onClick={() => patch(active, c => removeQueuedItem(c, item))}
+                        >
+                          <Icon name="x" />
+                        </button>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             )}
             {current.steerError && <div className="attNotice">{current.steerError}</div>}
