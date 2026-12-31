@@ -583,6 +583,7 @@ export const en = {
   },
   usage: {
     window5h: "5h limit",
+    windowMcpMonthly: "MCP monthly limit",
     windowWeekly: "Weekly limit",
     windowDays: (d: number) => `${d}d limit`,
     windowHours: (h: number) => `${h}h limit`,

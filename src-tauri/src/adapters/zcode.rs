@@ -1,6 +1,8 @@
 use super::*;
 use crate::agent::{zcode, CliSource};
 
+mod quota;
+
 pub struct ZCode;
 const ID: &str = "zcode-desktop";
 
@@ -53,6 +55,14 @@ impl AgentAdapter for ZCode {
             ],
         ))
     }
+    fn fetch_usage<'a>(
+        &'a self,
+        _cwd: &'a Path,
+        _manual_path: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(quota::fetch())
+    }
+
     fn auth_probe_args(&self) -> &'static [&'static str] {
         &[]
     }
@@ -97,7 +107,7 @@ impl AgentAdapter for ZCode {
                 structured_skill_input: false,
                 slash_commands: false,
                 native_search: false,
-                quota_usage: false,
+                quota_usage: true,
                 token_stats: true,
                 self_install: false,
                 self_update: false,

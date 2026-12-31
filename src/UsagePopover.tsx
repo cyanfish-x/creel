@@ -18,6 +18,7 @@ function formatWindowLabel(
   s: ReturnType<typeof useStrings>,
 ): string {
   if (win === "5h") return s.usage.window5h;
+  if (win === "mcp-monthly") return s.usage.windowMcpMonthly;
   if (win === "weekly") return s.usage.windowWeekly;
   const dm = /^(\d+)d$/.exec(win);
   if (dm) return s.usage.windowDays(Number(dm[1]));

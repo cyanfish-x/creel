@@ -370,6 +370,12 @@ async fn get_usage(
     agent: String,
     force: Option<bool>,
 ) -> Result<Value, String> {
+    // ZCode Desktop 可在进程外切换账号，不能复用按助手保存的快照。
+    if agent == "zcode-desktop" {
+        let cwd = state.lock().unwrap().folders[0].clone();
+        let adapter = adapters::registry().get(&agent).ok_or("Unknown agent")?;
+        return adapter.fetch_usage(&cwd, None).await;
+    }
     let force = force.unwrap_or(false);
     let cwd = state.lock().unwrap().folders[0].clone();
     if !force {
@@ -1440,7 +1446,7 @@ fn main() {
                     }
                 });
 
-                if supports_quota {
+                if supports_quota && agent_name != "zcode-desktop" {
                     spawn_usage_refresh(
                         app_handle.clone(),
                         usage_cache.clone(),

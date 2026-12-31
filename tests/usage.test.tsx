@@ -234,3 +234,18 @@ describe("UsagePopover rendering", () => {
     expect(html).toContain(en.usage.resetsInHours(1, 0));
   });
 });
+
+test("ZCode separates MCP and weekly quota windows", () => {
+  const html = renderToStaticMarkup(
+    <UsagePopover open toggle={() => {}} onRefresh={() => {}} usage={{
+      agent: "zcode-desktop", fetchedAt: 1,
+      groups: [{ name: "Z.ai", buckets: [
+        { id: "0", window: "mcp-monthly", label: "", remainingPercent: 90 },
+        { id: "1", window: "weekly", label: "", remainingPercent: 62 },
+      ] }],
+    }} />,
+  );
+  expect(html).toContain(en.usage.windowMcpMonthly);
+  expect(html).toContain(en.usage.windowWeekly);
+  expect(html).toContain(en.usagePopover.remainingPct(62));
+});

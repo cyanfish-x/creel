@@ -653,7 +653,9 @@ dependencies = [
  "minisign-verify",
  "notify",
  "portable-pty",
+ "reqwest",
  "rfd",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -667,6 +669,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "trash",
+ "uuid",
  "windows-sys 0.59.0",
  "winreg 0.56.0",
 ]

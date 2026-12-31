@@ -1111,11 +1111,18 @@ function App({
       // 后台静默刷新失败时保留现有缓存，避免打断正常使用。
     }
   }
+  const zcodeUsageRequest = useRef(0);
   const loadUsage = useCallback(
     async (target: Agent, force = false) => {
       if (!isTauri()) return;
       if (getAgentDescriptor(target)?.capabilities.quotaUsage === false) {
         return;
+      }
+      const request = target === "zcode-desktop" ? ++zcodeUsageRequest.current : null;
+      const currentRequest = () => request === null || request === zcodeUsageRequest.current;
+      if (request !== null) {
+        setUsageByAgent((prev) => ({ ...prev, [target]: undefined }));
+        setUsageError((prev) => ({ ...prev, [target]: "" }));
       }
       setUsageLoading((prev) => ({ ...prev, [target]: true }));
       if (force) setUsageError((prev) => ({ ...prev, [target]: "" }));
@@ -1124,15 +1131,17 @@ function App({
           agent: target,
           force,
         });
+        if (!currentRequest()) return;
         setUsageByAgent((prev) => ({ ...prev, [target]: snap }));
         setUsageError((prev) => ({ ...prev, [target]: "" }));
       } catch (err) {
+        if (!currentRequest()) return;
         setUsageError((prev) => ({
           ...prev,
           [target]: formatError(err, stringsRef.current.errors),
         }));
       } finally {
-        setUsageLoading((prev) => ({ ...prev, [target]: false }));
+        if (currentRequest()) setUsageLoading((prev) => ({ ...prev, [target]: false }));
       }
     },
     [],
@@ -1155,7 +1164,7 @@ function App({
           );
         })
         .catch(() => {});
-      void loadUsage(target, true);
+      if (target !== "zcode-desktop") void loadUsage(target, true);
       const cur = activeTargetRef.current;
       if (cur.agent === target) {
         void refreshModelsSilently(cur.id, target, cur.projectId);
@@ -2744,7 +2753,7 @@ function App({
           void refreshCliEnv(agent);
         }
         if (ended && ended.delivered !== false && (!ended.stopped || sawContext)) {
-          void loadUsage(agent, true);
+          if (agent !== "zcode-desktop") void loadUsage(agent, true);
         }
       },
       () => selectedId.current !== active || !foregroundRef.current,

@@ -436,6 +436,7 @@ export const zhCN: Strings = {
   },
   usage: {
     window5h: "5h 限额",
+    windowMcpMonthly: "MCP 月限额",
     windowWeekly: "周限额",
     windowDays: (d: number) => `${d}d 限额`,
     windowHours: (h: number) => `${h}h 限额`,
