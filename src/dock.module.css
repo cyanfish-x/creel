@@ -732,10 +732,10 @@
 
 .fvTreeGrip {
   position: absolute;
-  left: -4px;
+  left: -1px;
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: var(--grip-hit);
   cursor: ew-resize;
   touch-action: none;
   z-index: 4;
@@ -743,7 +743,7 @@
 .fvTreeGrip::after {
   content: "";
   position: absolute;
-  left: 3px;
+  left: 0;
   top: 0;
   bottom: 0;
   width: var(--grip-w, 2px);
@@ -751,12 +751,16 @@
   background: var(--grip-color, color-mix(in srgb, var(--accent) 65%, transparent));
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--transition-duration) ease;
+  transition: opacity var(--transition-duration) ease 0s;
 }
-.fvTreeGrip:hover::after,
+.fvTreeGrip:hover::after {
+  opacity: 1;
+  transition-delay: var(--grip-hover-delay);
+}
 .fvTreeGrip.active::after,
 .fvTreeGrip:active::after {
   opacity: 1;
+  transition-delay: 0s;
 }
 
 .fvTreeInner {

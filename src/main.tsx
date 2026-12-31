@@ -624,9 +624,22 @@ function App({
     return chats[0].id;
   });
   const appRef = useRef<HTMLDivElement>(null);
+  const sideRef = useRef<HTMLElement>(null);
+  const sideDragRef = useRef<{ id: number; x: number; width: number } | null>(null);
   const [side, setSide] = useState(savedLayout.side);
   const [sideWidth, setSideWidth] = useState<number | null>(loadSidebarWidth);
   const [sideResizing, setSideResizing] = useState(false);
+  const finishSideDrag = (restore: boolean) => {
+    sideDragRef.current = null;
+    if (restore) {
+      if (sideWidth === null) {
+        appRef.current?.style.removeProperty("--side-w-custom");
+      } else {
+        appRef.current?.style.setProperty("--side-w-custom", `${sideWidth}px`);
+      }
+    }
+    setSideResizing(false);
+  };
   const [hoverCard, setHoverCard] = useState<{
     chat: Chat;
     top: number;
@@ -3373,6 +3386,7 @@ function App({
           .join(" ")}
       >
       <aside
+        ref={sideRef}
         className={navHasMoreBelow ? "navScrollMore" : undefined}
         aria-hidden={!side}
       >
@@ -4215,31 +4229,50 @@ function App({
         aria-label={strings.main.resizeSidebarAria}
         title={strings.main.resizeSidebarTitle}
         onDoubleClick={() => {
+          finishSideDrag(false);
           appRef.current?.style.removeProperty("--side-w-custom");
           setSideWidth(null);
           saveSidebarWidth(null);
         }}
         onPointerDown={(e) => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 || !sideRef.current || sideDragRef.current) return;
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
+          sideDragRef.current = {
+            id: e.pointerId,
+            x: e.clientX,
+            width: sideRef.current.offsetWidth,
+          };
           setSideResizing(true);
         }}
         onPointerMove={(e) => {
-          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const next = clampSidebarWidth(e.clientX, innerWidth);
+          const drag = sideDragRef.current;
+          if (!drag || e.pointerId !== drag.id || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          const next = clampSidebarWidth(drag.width + e.clientX - drag.x, innerWidth);
           appRef.current?.style.setProperty("--side-w-custom", `${next}px`);
         }}
         onPointerUp={(e) => {
-          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          const drag = sideDragRef.current;
+          if (!drag || e.pointerId !== drag.id || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          sideDragRef.current = null;
           e.currentTarget.releasePointerCapture(e.pointerId);
-          const next = clampSidebarWidth(e.clientX, innerWidth);
-          setSideWidth(next);
-          saveSidebarWidth(next);
-          setSideResizing(false);
+          const next = clampSidebarWidth(drag.width + e.clientX - drag.x, innerWidth);
+          if (e.clientX !== drag.x && next !== drag.width) {
+            appRef.current?.style.setProperty("--side-w-custom", `${next}px`);
+            setSideWidth(next);
+            saveSidebarWidth(next);
+            setSideResizing(false);
+          } else {
+            finishSideDrag(true);
+          }
         }}
-        onPointerCancel={() => {
-          setSideResizing(false);
+        onPointerCancel={(e) => {
+          if (!sideDragRef.current || e.pointerId !== sideDragRef.current.id) return;
+          finishSideDrag(true);
+        }}
+        onLostPointerCapture={(e) => {
+          if (!sideDragRef.current || e.pointerId !== sideDragRef.current.id) return;
+          finishSideDrag(true);
         }}
       />
       {side && (

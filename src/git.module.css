@@ -584,13 +584,17 @@
   background: var(--grip-color, color-mix(in srgb, var(--accent) 65%, transparent));
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--transition-duration) ease;
+  transition: opacity var(--transition-duration) ease 0s;
 }
-.gPaneGrip:hover::after,
+.gPaneGrip:hover::after {
+  opacity: 1;
+  transition-delay: var(--grip-hover-delay);
+}
 .gPaneGrip:active::after,
 .gPaneGrip:focus-visible::after,
 .gBottomPane.dragging .gPaneGrip::after {
   opacity: 1;
+  transition-delay: 0s;
 }
 .gPaneHead {
   width: 100%;
