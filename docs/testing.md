@@ -2,7 +2,7 @@
 
 在仓库根目录按 [README](../README.md) 配好 Bun、Cargo、Windows 编译工具并安装依赖。提交前按改动范围分级验证：
 
-- **仅前端（TS/TSX/CSS/文案）**：`bun run verify:web`（`tsc --noEmit` + 全量 `bun test`，约 8 秒）。
+- **仅前端（TS/TSX/CSS/文案）**：`bun run verify:web`（`tsc --noEmit` + 全量 `bun test`，约 15 秒，其中 `bun test` 约 4～8 秒）。
 - **仅 Rust**：`bun run verify:rust`（`cargo test --locked --manifest-path src-tauri/Cargo.toml`）。
 - **跨前后端契约、构建配置、依赖变更或发版**：`bun run verify`（串联以上两项）。`scripts/release.ts` 发版前仍强制执行全量 `bun run verify`。
 

@@ -654,7 +654,7 @@ async fn delete_modify_conflict_resolves_ours() {
     sw.name = "main".into();
     repo.execute(&sw).await.unwrap();
     fs::remove_file(&f_a).unwrap();
-    repo.git(&["add", "-A"]).await.unwrap();
+    repo.git(&["rm", "--", "a.txt"]).await.unwrap();
     repo.git(&["commit", "-m", "delete a"]).await.unwrap();
 
     assert!(repo.git(&["merge", "del-branch"]).await.is_err());
@@ -682,20 +682,39 @@ fn has_stash_ref_checks_loose_packed_and_commondir() {
     let repo = Repo::from_dir(tmp.path().to_owned());
     assert!(!repo.has_stash_ref());
 
-    fs::write(git_dir.join("packed-refs"), "# pack-refs\n0000000000000000000000000000000000000000 refs/heads/main\n").unwrap();
+    // 注释行与普通分支不能误判为存在 stash
+    fs::write(
+        git_dir.join("packed-refs"),
+        "# pack-refs\n# refs/stash\n0000000000000000000000000000000000000000 refs/heads/main\n",
+    )
+    .unwrap();
     assert!(!repo.has_stash_ref());
 
-    fs::write(git_dir.join("packed-refs"), "# pack-refs\n0000000000000000000000000000000000000000 refs/stash\n").unwrap();
+    fs::write(
+        git_dir.join("packed-refs"),
+        "# pack-refs\n0000000000000000000000000000000000000000 refs/stash\n",
+    )
+    .unwrap();
+    assert!(repo.has_stash_ref());
+
+    // 非 UTF-8 packed-refs 必须保守回退到 git stash list
+    fs::write(git_dir.join("packed-refs"), [0xff, 0xfe]).unwrap();
     assert!(repo.has_stash_ref());
 
     fs::remove_file(git_dir.join("packed-refs")).unwrap();
     fs::write(git_dir.join("refs/stash"), "0000000000000000000000000000000000000000\n").unwrap();
     assert!(repo.has_stash_ref());
 
+    // 相对路径 commondir（worktree 常见写法）
     let wt_dir = tmp.path().join("wt-git");
     fs::create_dir_all(&wt_dir).unwrap();
-    fs::write(wt_dir.join("commondir"), git_dir.to_str().unwrap()).unwrap();
-    let wt_repo = Repo { root: tmp.path().to_owned(), git_dir: wt_dir };
+    fs::write(wt_dir.join("commondir"), "../.git\n").unwrap();
+    let wt_repo = Repo { root: tmp.path().to_owned(), git_dir: wt_dir.clone() };
+    assert!(wt_repo.has_stash_ref());
+
+    // 非 UTF-8 commondir 必须保守回退到 git stash list
+    fs::remove_file(git_dir.join("refs/stash")).unwrap();
+    fs::write(wt_dir.join("commondir"), [0xff, 0xfe]).unwrap();
     assert!(wt_repo.has_stash_ref());
 }
 

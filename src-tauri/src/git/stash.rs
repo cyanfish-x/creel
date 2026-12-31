@@ -3,17 +3,19 @@ use serde_json::{json, Value};
 
 impl Repo {
     pub(super) fn has_stash_ref(&self) -> bool {
-        let common = std::fs::read_to_string(self.git_dir.join("commondir"))
-            .ok()
-            .map(|raw| {
+        let common = match std::fs::read_to_string(self.git_dir.join("commondir")) {
+            Ok(raw) => {
                 let path = std::path::PathBuf::from(raw.trim());
                 if path.is_absolute() {
                     path
                 } else {
                     self.git_dir.join(path)
                 }
-            })
-            .unwrap_or_else(|| self.git_dir.clone());
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => self.git_dir.clone(),
+            // commondir 存在但不可读或非 UTF-8 时，保守回退到 git stash list。
+            Err(_) => return true,
+        };
         // 元数据目录不可直读或使用 reftable 后端时，保守回退到 git stash list。
         if !common.is_dir() || common.join("reftable").is_dir() {
             return true;
@@ -21,9 +23,14 @@ impl Repo {
         if common.join("refs/stash").exists() || common.join("logs/refs/stash").exists() {
             return true;
         }
-        std::fs::read_to_string(common.join("packed-refs"))
-            .map(|raw| raw.lines().any(|line| line.ends_with(" refs/stash")))
-            .unwrap_or(false)
+        match std::fs::read_to_string(common.join("packed-refs")) {
+            Ok(raw) => raw.lines().any(|line| {
+                !line.starts_with('#') && line.split_whitespace().nth(1) == Some("refs/stash")
+            }),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            // packed-refs 存在但不可读或非 UTF-8 时，保守回退到 git stash list。
+            Err(_) => true,
+        }
     }
 
     pub(super) async fn stashes(&self) -> Result<(String, Vec<Stash>)> {

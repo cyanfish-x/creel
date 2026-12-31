@@ -77,31 +77,38 @@ test("安装前总是用当前代理重查：同版本继续安装、新版刷�
   });
   const apply = mock(async () => {});
   const updater = createUpdater(probe, apply, async () => proxy);
+  const statuses: string[] = [];
+  updater.subscribe(() => statuses.push(updater.snapshot().status));
 
   await updater.check(true);
   expect(closeOld).toHaveBeenCalledTimes(1);
   expect(updater.snapshot().status).toBe("available");
 
-  // 即使代理未变化，安装前仍会重新核验清单
+  // 即使代理未变化，安装前仍会重新核验清单，且核验阶段显示 checking 而非提前报 downloading
+  statuses.length = 0;
   nextResult = newUpdate;
   await updater.install();
   expect(seenProxies).toEqual(["http://127.0.0.1:7890", "http://127.0.0.1:7890"]);
+  expect(statuses).toEqual(["checking", "downloading"]);
   expect(apply).toHaveBeenCalledTimes(1);
   expect(apply.mock.calls[0][0]).toBe(newUpdate);
   expect(closeNew).toHaveBeenCalledTimes(1);
 
-  // 若远端已发布更新版本（即使代理不变），刷新为新版并要求再次确认
+  // 若远端已发布更新版本（即使代理不变），刷新为新版并要求再次确认，且不进入 downloading
+  statuses.length = 0;
   nextResult = oldUpdate;
   await updater.check(true);
+  statuses.length = 0;
   proxy = undefined;
   nextResult = nextUpdate;
   await updater.install();
+  expect(statuses).toEqual(["checking", "available"]);
   expect(apply).toHaveBeenCalledTimes(1);
   expect(updater.snapshot()).toMatchObject({
     status: "available",
     version: "1.2.4",
     notes: "新版",
-    refreshedFrom: "1.2.3",
+    versionChanged: true,
   });
   expect(closeNext).toHaveBeenCalledTimes(1);
 
@@ -112,7 +119,7 @@ test("安装前总是用当前代理重查：同版本继续安装、新版刷�
   expect(updater.snapshot().status).toBe("up_to_date");
 });
 
-test("按冷却时间静默复查，失败不进入冷却", async () => {
+test("按冷却时间静默复查，失败不进入冷却，并发与 dispose 边界正确", async () => {
   let time = 1_000;
   let shouldFail = true;
   const update = { version: "1.2.3", body: "说明", close: mock(async () => {}) } as unknown as Update;
@@ -137,8 +144,42 @@ test("按冷却时间静默复查，失败不进入冷却", async () => {
   await updater.checkIfStale();
   expect(probe).toHaveBeenCalledTimes(2);
 
-  // 超过冷却期重新静默检查
+  // 刚好超过冷却期时重新静默检查
   time += 1;
   await updater.checkIfStale();
   expect(probe).toHaveBeenCalledTimes(3);
+
+  // 超过冷却期重新静默检查，进行中重复调用 checkIfStale 会跳过，
+  // 且 checking 期间点击 install 若查到新版会中止而不误装旧版
+  let finish!: () => void;
+  let started!: () => void;
+  const probeStarted = new Promise<void>(resolve => { started = resolve; });
+  let calls = 0;
+  const racedProbe = mock(async () => {
+    calls += 1;
+    if (calls === 1) return update;
+    if (calls === 2) {
+      started();
+      await new Promise<void>(resolve => { finish = resolve; });
+    }
+    return { version: "1.2.4", body: "新版", close: mock(async () => {}) } as unknown as Update;
+  });
+  const apply = mock(async () => {});
+  const racedUpdater = createUpdater(racedProbe, apply, async () => undefined, () => time);
+  await racedUpdater.check(true);
+  time += STALE_CHECK_MS;
+  const pendingCheck = racedUpdater.checkIfStale();
+  expect(racedUpdater.checkIfStale()).toBeUndefined();
+  const pendingInstall = racedUpdater.install();
+  await probeStarted;
+  finish();
+  await Promise.all([pendingCheck, pendingInstall]);
+  expect(apply).not.toHaveBeenCalled();
+  expect(racedUpdater.snapshot()).toMatchObject({ status: "available", version: "1.2.4" });
+
+  // dispose 会重置冷却时间
+  racedUpdater.dispose();
+  expect(racedUpdater.snapshot().status).toBe("idle");
+  await racedUpdater.checkIfStale();
+  expect(racedProbe).toHaveBeenCalledTimes(3);
 });

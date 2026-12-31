@@ -71,7 +71,7 @@ export function createUpdater(
     }
     const id = generation;
     installing = true;
-    publish({ status: "downloading", progress: 0 });
+    publish({ status: "checking" });
     let active: Update | null = null;
     try {
       const proxy = await resolveProxy();
@@ -89,10 +89,11 @@ export function createUpdater(
           status: "available",
           version: refreshed.version,
           notes: refreshed.body,
-          refreshedFrom: selected,
+          versionChanged: true,
         });
         return;
       }
+      publish({ status: "downloading", progress: 0 });
       await apply(refreshed, (progress, status) => publish({ status, progress }));
     } catch (err) {
       if (id === generation) fail(err);
