@@ -773,6 +773,7 @@ async fn runtime_send(
     runtime_mgr: State<'_, runtime::RuntimeManager>,
     hub: State<'_, runtime::SessionEventHub>,
     zcode_rt: State<'_, agent::zcode::managed::ZCodeManagedRuntime>,
+    codex_rt: State<'_, agent::codex_runtime::managed::CodexManagedRuntime>,
     cache: State<'_, agent::ModelCache>,
     attachment_store: State<'_, attachments::AttachmentStore>,
     local_config: State<'_, config::LocalConfigStore>,
@@ -832,7 +833,7 @@ async fn runtime_send(
         }
     }
     let manual_path = local_config.cli_path(&agent);
-    match agent.as_str() {
+    let (binding, native_id, delivered, control) = match agent.as_str() {
         "zcode-desktop" => {
             let sink = agent::zcode::managed::TauriZCodeSink::new(app.clone());
             let res = zcode_rt
@@ -856,38 +857,65 @@ async fn runtime_send(
                     },
                 )
                 .await?;
-            if res.delivered {
+            (res.binding, res.native_id, res.delivered, res.control)
+        }
+        "codex" => {
+            let sink = agent::codex_runtime::managed::TauriCodexSink::new(app.clone());
+            let res = codex_rt
+                .send(
+                    runtime_mgr.inner(),
+                    hub.inner(),
+                    sink,
+                    agent::codex_runtime::managed::ManagedSendParams {
+                        session_id: &chat,
+                        project,
+                        cwd: &cwd,
+                        workspace_key: &workspace_key,
+                        is_no_project,
+                        existing_native: existing_native.as_deref(),
+                        manual_path: manual_path.as_deref(),
+                        source: source.as_deref(),
+                        request_id: &request_id,
+                        text: &text,
+                        choice: &choice,
+                        images: &prepared_images,
+                    },
+                )
+                .await?;
+            (res.binding, res.native_id, res.delivered, res.control)
+        }
+        _ => return Err(format!("Managed runtime is not enabled for agent: {agent}")),
+    };
+    if delivered {
+        {
+            let mut store = state.lock().unwrap();
+            let session = store.sessions.entry(key).or_default();
+            session.native = Some(native_id.clone());
+        }
+        if !image_metas.is_empty() {
+            if let Some(idx) = turn_index {
+                if let Err(e) =
+                    attachment_store.record_turn(&agent, &native_id, idx, &image_metas)
                 {
-                    let mut store = state.lock().unwrap();
-                    let session = store.sessions.entry(key).or_default();
-                    session.native = Some(res.native_id.clone());
-                }
-                if !image_metas.is_empty() {
-                    if let Some(idx) = turn_index {
-                        if let Err(e) =
-                            attachment_store.record_turn(&agent, &res.native_id, idx, &image_metas)
-                        {
-                            eprintln!("记录附件历史索引失败: {e}");
-                        }
-                    }
+                    eprintln!("记录附件历史索引失败: {e}");
                 }
             }
-            Ok(json!({
-                "binding": res.binding,
-                "nativeId": res.native_id,
-                "requestId": request_id,
-                "delivered": res.delivered,
-                "control": res.control,
-            }))
         }
-        _ => Err(format!("Managed runtime is not enabled for agent: {agent}")),
     }
+    Ok(json!({
+        "binding": binding,
+        "nativeId": native_id,
+        "requestId": request_id,
+        "delivered": delivered,
+        "control": control,
+    }))
 }
 
 #[tauri::command]
 async fn runtime_stop(
     runtime_mgr: State<'_, runtime::RuntimeManager>,
     zcode_rt: State<'_, agent::zcode::managed::ZCodeManagedRuntime>,
+    codex_rt: State<'_, agent::codex_runtime::managed::CodexManagedRuntime>,
     agent: String,
     session_id: String,
     generation: String,
@@ -898,7 +926,43 @@ async fn runtime_stop(
                 .stop(runtime_mgr.inner(), &session_id, &generation)
                 .await
         }
+        "codex" => {
+            codex_rt
+                .stop(runtime_mgr.inner(), &session_id, &generation)
+                .await
+        }
         _ => Ok("idle"),
+    }
+}
+
+#[tauri::command]
+async fn runtime_steer(
+    app: tauri::AppHandle,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
+    hub: State<'_, runtime::SessionEventHub>,
+    codex_rt: State<'_, agent::codex_runtime::managed::CodexManagedRuntime>,
+    agent: String,
+    session_id: String,
+    generation: String,
+    turn_id: String,
+    text: String,
+) -> Result<(), String> {
+    match agent.as_str() {
+        "codex" => {
+            let sink = agent::codex_runtime::managed::TauriCodexSink::new(app);
+            codex_rt
+                .steer(
+                    runtime_mgr.inner(),
+                    hub.inner(),
+                    sink,
+                    &session_id,
+                    &generation,
+                    &turn_id,
+                    &text,
+                )
+                .await
+        }
+        _ => Err("Current assistant does not support managed steer".into()),
     }
 }
 
@@ -1567,6 +1631,7 @@ fn main() {
             app.manage(runtime::RuntimeManager::default());
             app.manage(runtime::SessionEventHub::default());
             app.manage(agent::zcode::managed::ZCodeManagedRuntime::default());
+            app.manage(agent::codex_runtime::managed::CodexManagedRuntime::default());
             app.manage(terminal::TerminalManager::default());
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
@@ -1757,6 +1822,7 @@ fn main() {
             runtime_respond_permission,
             runtime_send,
             runtime_stop,
+            runtime_steer,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,

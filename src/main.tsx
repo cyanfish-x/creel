@@ -168,7 +168,7 @@ import {
   type RuntimeSnapshot,
 } from "./runtimeControl";
 
-const MANAGED_RUNTIME_AGENTS = new Set<string>(["zcode-desktop"]);
+const MANAGED_RUNTIME_AGENTS = new Set<string>(["zcode-desktop", "codex"]);
 import {
   chatKey,
   chatSortAt,
@@ -1913,15 +1913,56 @@ function App({
   }, [native]);
 
   // M2b：会话级长订阅与 WebView 重载快照恢复（先按会话缓冲，再拉取权威快照并重放其后事件）。
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
   useEffect(() => {
     if (!native) return;
     let disposed = false;
     let initialSyncing = true;
     const syncStates = new Map<string, ManagedSyncState>();
+    const sessionAgents = new Map<string, Agent>();
     const resyncing = new Set<string>();
+
+    const resolveSessionAgent = (sessionId: string): Agent | undefined => {
+      const cached = sessionAgents.get(sessionId);
+      if (cached) return cached;
+      const found = chatsRef.current.find((c) =>
+        matchesManagedSession(c, sessionId),
+      );
+      if (found) {
+        sessionAgents.set(sessionId, found.agent);
+        return found.agent;
+      }
+      return undefined;
+    };
 
     const applyEnvelopes = (envelopes: RuntimeEventEnvelope[]) => {
       if (!envelopes.length || disposed) return;
+      const postFinishActions: Array<{
+        agent: Agent;
+        stopped: boolean;
+        error?: string;
+      }> = [];
+      for (const ev of envelopes) {
+        if (ev.kind === "rateLimits") {
+          const rl = ev.payload?.rateLimits as UsageSnapshot | undefined;
+          if (rl?.agent) {
+            setUsageByAgent((prev) => ({ ...prev, [rl.agent]: rl }));
+          }
+        } else if (ev.kind === "turnFinished") {
+          const agent = resolveSessionAgent(ev.binding.sessionId);
+          if (agent) {
+            postFinishActions.push({
+              agent,
+              stopped: Boolean(ev.payload?.stopped),
+              error:
+                typeof ev.payload?.error === "string"
+                  ? ev.payload.error
+                  : undefined,
+            });
+          }
+        }
+      }
       setChats((prev) =>
         envelopes.reduce((acc, ev) => {
           const matched = acc.find((c) =>
@@ -1933,6 +1974,14 @@ function App({
           return receiveManagedEvent(acc, ev, Date.now(), bg);
         }, prev),
       );
+      for (const action of postFinishActions) {
+        if (action.error && shouldRefreshEnvOnError(action.error)) {
+          void refreshCliEnv(action.agent);
+        }
+        if (!action.stopped && action.agent !== "zcode-desktop") {
+          void loadUsage(action.agent, true);
+        }
+      }
     };
 
     const resyncSession = async (sessionId: string) => {
@@ -1951,6 +2000,7 @@ function App({
             syncStates.delete(sessionId);
             return;
           }
+          sessionAgents.set(snap.binding.sessionId, snap.agent);
           setChats((list) => {
             const projectMap = new Map(list.map((c) => [c.project.id, c.project]));
             return applyManagedSnapshot(list, snap, projectMap);
@@ -2020,6 +2070,7 @@ function App({
           });
           for (const snap of snapshots) {
             const sid = snap.binding.sessionId;
+            sessionAgents.set(sid, snap.agent);
             restoredIds.add(sid);
             const seeded = syncStates.get(sid) ?? createSyncState(true);
             const res = onRecoverySnapshot(seeded, snap);
@@ -2715,7 +2766,18 @@ function App({
       }
       patch(active, c => ({ ...c, steering: true, steerError: undefined }));
       try {
-        await invoke("steer", { agent, project: project.id, chat: active, turnId: steerTurnId, text: draft });
+        if (current.runtimeBinding || MANAGED_RUNTIME_AGENTS.has(agent)) {
+          const binding = current.runtimeBinding;
+          await invoke("runtime_steer", {
+            agent,
+            sessionId: binding?.sessionId ?? active,
+            generation: binding?.generation ?? "",
+            turnId: steerTurnId,
+            text: draft,
+          });
+        } else {
+          await invoke("steer", { agent, project: project.id, chat: active, turnId: steerTurnId, text: draft });
+        }
         patch(active, c => ({ ...c, steering: false, draft: c.draft === draft ? "" : c.draft }));
       } catch (error) {
         patch(active, c => ({ ...c, steering: false, steerError: String(error) }));
@@ -2753,13 +2815,24 @@ function App({
     const targetChat = active;
     patch(targetChat, (c) => ({ ...c, steering: true, steerError: undefined }));
     try {
-      await invoke("steer", {
-        agent,
-        project: project.id,
-        chat: targetChat,
-        turnId: steerTurnId,
-        text: item.text,
-      });
+      if (current.runtimeBinding || MANAGED_RUNTIME_AGENTS.has(agent)) {
+        const binding = current.runtimeBinding;
+        await invoke("runtime_steer", {
+          agent,
+          sessionId: binding?.sessionId ?? targetChat,
+          generation: binding?.generation ?? "",
+          turnId: steerTurnId,
+          text: item.text,
+        });
+      } else {
+        await invoke("steer", {
+          agent,
+          project: project.id,
+          chat: targetChat,
+          turnId: steerTurnId,
+          text: item.text,
+        });
+      }
       patch(targetChat, (c) => ({
         ...removeQueuedItem(c, item),
         steering: false,

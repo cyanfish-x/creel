@@ -42,6 +42,7 @@ pub(super) fn codex_npm_vendor_path(base: &Path) -> PathBuf {
 }
 
 mod desktop;
+pub(crate) mod managed;
 pub(crate) use desktop::{is_desktop_path, same_path, FIXED};
 use desktop::codex_desktop_executable;
 

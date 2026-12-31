@@ -532,3 +532,210 @@ test("M2b 回归：nativeId 命中保留事件路由、代次切换重同步、u
   expect(staleRes.needsResync).toBe(false);
   expect(staleRes.apply).toHaveLength(0);
 });
+
+test("M4 Codex 托管事件：steerTurnId、turnSteered、plan、stopping 保活与快照恢复", () => {
+  const binding = { sessionId: "chat-codex", generation: "inst-codex-1" };
+  let chats = [
+    {
+      id: "chat-codex",
+      project: { id: 0, path: "D:/demo/repo" },
+      agent: "codex",
+      turns: [{ requestId: "req-1", question: "run", reply: "", notice: "" }],
+      draft: "",
+      status: "connecting",
+      historyState: "ready",
+      runtimeBinding: binding,
+    },
+  ];
+
+  // turnStarted 携带 steerTurnId 并合并占位轮次
+  chats = receiveManagedEvent(chats, {
+    binding,
+    seq: 1,
+    kind: "turnStarted",
+    turnId: "turn-1",
+    requestId: "req-1",
+    control: {
+      binding,
+      revision: 1,
+      control: {
+        foreground: "turn-1",
+        requests: { "req-1": "accepted" },
+        tasks: {},
+        approvals: {},
+        disconnected: false,
+      },
+    },
+    payload: { question: "run", steerTurnId: "turn-1", started: 1000 },
+  });
+  expect(chats[0].turns).toHaveLength(1);
+  expect(chats[0].turns[0].steerTurnId).toBe("turn-1");
+
+  // turnSteered 追加 guidance，turnActivity 写入 plan 与 anchorId
+  chats = receiveManagedEvent(chats, {
+    binding,
+    seq: 2,
+    kind: "turnSteered",
+    turnId: "turn-1",
+    payload: { steered: "steer-me" },
+  });
+  chats = receiveManagedEvent(chats, {
+    binding,
+    seq: 3,
+    kind: "turnActivity",
+    turnId: "turn-1",
+    payload: {
+      plan: {
+        explanation: "steps",
+        steps: [{ title: "Step A", status: "in_progress" }],
+      },
+    },
+  });
+  chats = receiveManagedEvent(chats, {
+    binding,
+    seq: 4,
+    kind: "turnActivity",
+    turnId: "turn-1",
+    payload: {
+      activity: { id: "cmd-1", kind: "commandExecution", status: "in_progress" },
+    },
+  });
+  expect(chats[0].turns[0].guidance).toEqual(["steer-me"]);
+  expect(chats[0].turns[0].plan?.steps[0].anchorId).toBe("cmd-1");
+
+  // 用户点击停止后 status="stopping"，后续 delta/activity 不得覆盖 stopping 状态
+  chats = [{ ...chats[0], status: "stopping" }];
+  chats = receiveManagedEvent(chats, {
+    binding,
+    seq: 5,
+    kind: "turnDelta",
+    turnId: "turn-1",
+    payload: { delta: "partial", messageId: "m1" },
+  });
+  expect(chats[0].status).toBe("stopping");
+
+  // turnFinished 收口进行中 plan 步骤并允许 interrupt 队列续发
+  chats = [
+    {
+      ...chats[0],
+      queue: [
+        {
+          text: "jump-now",
+          images: [],
+          choice: {},
+          interrupt: true,
+        },
+      ],
+    },
+  ];
+  chats = receiveManagedEvent(chats, {
+    binding,
+    seq: 6,
+    kind: "turnFinished",
+    turnId: "turn-1",
+    control: {
+      binding,
+      revision: 2,
+      control: {
+        foreground: null,
+        requests: { "req-1": "accepted" },
+        tasks: {},
+        approvals: {},
+        disconnected: false,
+      },
+    },
+    payload: { stopped: true, ended: 2000 },
+  });
+  expect(chats[0].status).toBe("");
+  expect(chats[0].queuePaused).toBe(false);
+  expect(chats[0].turns[0].plan?.steps[0].status).toBe("stopped");
+
+  // WebView 重载快照完整恢复 steerTurnId、guidance、plan、memoryReferences 与 contextCompacted
+  const restored = applyManagedSnapshot([], {
+    binding,
+    eventSeq: 6,
+    control: chats[0].runtimeControl,
+    agent: "codex",
+    project: 0,
+    cwd: "D:/demo/repo",
+    nativeId: "th-codex-1",
+    contextUsage: { usedTokens: 1200, compacted: true, updatedAt: 1500 },
+    turns: [
+      {
+        turnId: "turn-1",
+        requestId: "req-1",
+        autoTurn: false,
+        steerTurnId: "turn-1",
+        guidance: ["steer-me"],
+        question: "run",
+        reply: "partial",
+        notice: "",
+        plan: { steps: [{ title: "Step A", status: "stopped", anchorId: "cmd-1" }] },
+        memoryReferences: [{ location: "a.rs:1-2", note: "ref" }],
+        blocks: ["partial"],
+      },
+    ],
+  });
+  expect(restored[0].turns[0].steerTurnId).toBe("turn-1");
+  expect(restored[0].turns[0].guidance).toEqual(["steer-me"]);
+  expect(restored[0].turns[0].plan?.steps[0].anchorId).toBe("cmd-1");
+  expect(restored[0].turns[0].memoryReferences).toHaveLength(1);
+  expect(restored[0].contextUsage?.compacted).toBe(true);
+
+  // waiting_approval 不被后续 delta/activity 覆盖；reasoning 结束且无其他工具运行时回落 generating
+  const waitBind = { sessionId: "chat-wait", generation: "inst-codex-1" };
+  let waitChats = [
+    {
+      id: "chat-wait",
+      project: { id: 0, path: "D:/demo/repo" },
+      agent: "codex",
+      turns: [],
+      draft: "",
+      status: "connecting",
+      historyState: "ready",
+      runtimeBinding: waitBind,
+    },
+  ];
+  waitChats = receiveManagedEvent(waitChats, {
+    binding: waitBind,
+    seq: 1,
+    kind: "turnStarted",
+    turnId: "tw1",
+    payload: { question: "q" },
+  });
+  waitChats = receiveManagedEvent(waitChats, {
+    binding: waitBind,
+    seq: 2,
+    kind: "turnActivity",
+    turnId: "tw1",
+    payload: { activity: { id: "r1", kind: "reasoning", status: "in_progress" } },
+  });
+  expect(waitChats[0].status).toBe("thinking");
+  waitChats = receiveManagedEvent(waitChats, {
+    binding: waitBind,
+    seq: 3,
+    kind: "turnActivity",
+    turnId: "tw1",
+    payload: { activity: { id: "r1", kind: "reasoning", status: "completed" } },
+  });
+  expect(waitChats[0].status).toBe("generating");
+  waitChats = receiveManagedEvent(waitChats, {
+    binding: waitBind,
+    seq: 4,
+    kind: "approvalRequested",
+    turnId: "tw1",
+    approvalId: "a1",
+    payload: {
+      approval: { id: "a1", title: "Allow cmd", options: [{ id: "accept", label: "Allow" }] },
+    },
+  });
+  expect(waitChats[0].status).toBe("waiting_approval");
+  waitChats = receiveManagedEvent(waitChats, {
+    binding: waitBind,
+    seq: 5,
+    kind: "turnDelta",
+    turnId: "tw1",
+    payload: { delta: "still waiting" },
+  });
+  expect(waitChats[0].status).toBe("waiting_approval");
+});

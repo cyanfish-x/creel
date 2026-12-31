@@ -1,5 +1,5 @@
 /** M1/M2b 控制面全量快照、状态推导与长订阅序号同步机。只有显式绑定操作可以切换会话或实例。 */
-import type { Activity, TurnNoticeCode } from "./chat";
+import type { Activity, MemoryReference, StepPlan, TurnNoticeCode } from "./chat";
 import type { ContextUsage } from "./usage";
 
 export type RuntimeBinding = { sessionId: string; generation: string };
@@ -40,6 +40,7 @@ export type RuntimeSnapshot = {
 export type RuntimeEventKind =
   | "control"
   | "turnStarted"
+  | "turnSteered"
   | "turnDelta"
   | "turnActivity"
   | "turnBlocksSnapshot"
@@ -66,6 +67,8 @@ export type ManagedTurnSnapshot = {
   turnId: string;
   requestId?: string;
   autoTurn: boolean;
+  steerTurnId?: string;
+  guidance?: string[];
   question: string;
   reply: string;
   notice: string;
@@ -74,6 +77,8 @@ export type ManagedTurnSnapshot = {
   outcome?: string;
   started?: number;
   ended?: number;
+  plan?: StepPlan;
+  memoryReferences?: MemoryReference[];
   messages?: Record<string, number>;
   blocks: (string | Activity)[];
 };

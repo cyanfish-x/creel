@@ -22,6 +22,7 @@ pub(crate) const RUNTIME_SESSION_EVENT: &str = "runtime-session-event";
 pub(crate) enum SessionEventKind {
     Control,
     TurnStarted,
+    TurnSteered,
     TurnDelta,
     TurnActivity,
     TurnBlocksSnapshot,
@@ -59,6 +60,10 @@ pub(crate) struct ManagedTurnSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
     pub auto_turn: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steer_turn_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guidance: Vec<String>,
     pub question: String,
     pub reply: String,
     pub notice: String,
@@ -72,6 +77,10 @@ pub(crate) struct ManagedTurnSnapshot {
     pub started: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub memory_references: Vec<Value>,
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub messages: HashMap<String, usize>,
     pub blocks: Vec<Value>,
@@ -100,6 +109,7 @@ pub(crate) struct SessionRecoverySnapshot {
 
 /// 审批答复投递给对应运行时适配器的请求。
 pub(crate) struct ApprovalDelivery {
+    pub session_id: String,
     pub approval_id: String,
     pub option_id: String,
     pub ack: oneshot::Sender<Result<(), String>>,
@@ -215,11 +225,17 @@ impl ProjectedSession {
                         .to_owned()
                 };
                 let started = env.payload["started"].as_i64();
+                let steer_turn_id = env.payload["steerTurnId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
                 let idx = self.turns.len();
                 self.turns.push(ManagedTurnSnapshot {
                     turn_id: turn_id.to_owned(),
                     request_id: env.request_id.clone(),
                     auto_turn,
+                    steer_turn_id,
+                    guidance: Vec::new(),
                     question,
                     reply: String::new(),
                     notice: String::new(),
@@ -228,15 +244,54 @@ impl ProjectedSession {
                     outcome: None,
                     started,
                     ended: None,
+                    plan: None,
+                    memory_references: Vec::new(),
                     messages: HashMap::new(),
                     blocks: Vec::new(),
                 });
                 self.turn_index.insert(turn_id.to_owned(), idx);
             }
+            SessionEventKind::TurnSteered => {
+                let Some(turn_id) = env.turn_id.as_deref() else {
+                    return;
+                };
+                let Some(text) = env.payload["steered"].as_str().filter(|s| !s.is_empty()) else {
+                    return;
+                };
+                let Some(&t_idx) = self.turn_index.get(turn_id) else {
+                    return;
+                };
+                self.turns[t_idx].guidance.push(text.to_owned());
+            }
             SessionEventKind::TurnDelta => {
                 let Some(turn_id) = env.turn_id.as_deref() else {
                     return;
                 };
+                let Some(&t_idx) = self.turn_index.get(turn_id) else {
+                    return;
+                };
+                let turn = &mut self.turns[t_idx];
+                if env.payload["boundary"].as_bool() == Some(true) {
+                    if turn
+                        .blocks
+                        .last()
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty())
+                    {
+                        turn.blocks.push(json!(""));
+                    }
+                    return;
+                }
+                if let Some(refs) = env.payload["memoryReferences"].as_array() {
+                    for entry in refs {
+                        if !turn.memory_references.iter().any(|existing| {
+                            existing["location"] == entry["location"]
+                                && existing["note"] == entry["note"]
+                        }) {
+                            turn.memory_references.push(entry.clone());
+                        }
+                    }
+                }
                 let msg_key = env.payload["messageId"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -246,10 +301,6 @@ impl ProjectedSession {
                 if delta.is_none() && snapshot.is_none() {
                     return;
                 }
-                let Some(&t_idx) = self.turn_index.get(turn_id) else {
-                    return;
-                };
-                let turn = &mut self.turns[t_idx];
                 let existing_idx = msg_key
                     .as_ref()
                     .and_then(|k| turn.messages.get(k).copied());
@@ -286,14 +337,76 @@ impl ProjectedSession {
                 let Some(turn_id) = env.turn_id.as_deref() else {
                     return;
                 };
-                let Some(activity) = env.payload.get("activity").filter(|v| v.is_object()) else {
-                    return;
-                };
                 let Some(&t_idx) = self.turn_index.get(turn_id) else {
                     return;
                 };
                 let turn = &mut self.turns[t_idx];
-                upsert_activity(&mut turn.blocks, activity);
+                if let Some(plan) = env.payload.get("plan").filter(|v| v.is_object()) {
+                    let steps = plan["steps"].as_array().cloned().unwrap_or_default();
+                    if steps.is_empty() {
+                        turn.plan = None;
+                    } else {
+                        let prev_anchors: HashMap<String, String> = turn
+                            .plan
+                            .as_ref()
+                            .and_then(|p| p["steps"].as_array())
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|st| {
+                                Some((
+                                    st["title"].as_str()?.to_owned(),
+                                    st["anchorId"].as_str()?.to_owned(),
+                                ))
+                            })
+                            .collect();
+                        let next_steps: Vec<Value> = steps
+                            .into_iter()
+                            .map(|mut st| {
+                                if st.get("anchorId").is_none() {
+                                    if let Some(title) = st["title"].as_str() {
+                                        if let Some(anchor) = prev_anchors.get(title) {
+                                            st["anchorId"] = json!(anchor);
+                                        }
+                                    }
+                                }
+                                st
+                            })
+                            .collect();
+                        let mut next_plan = json!({ "steps": next_steps });
+                        if let Some(exp) = plan["explanation"].as_str().filter(|s| !s.is_empty()) {
+                            next_plan["explanation"] = json!(exp);
+                        }
+                        turn.plan = Some(next_plan);
+                    }
+                }
+                if let Some(notice) = env.payload["notice"].as_str().filter(|s| !s.is_empty()) {
+                    if env.payload["phase"].as_str() != Some("retrying") {
+                        turn.notice = notice.to_owned();
+                    }
+                }
+                if let Some(activity) = env.payload.get("activity").filter(|v| v.is_object()) {
+                    upsert_activity(&mut turn.blocks, activity);
+                    let act_id = activity["id"].as_str().filter(|s| !s.is_empty());
+                    let act_kind = activity["kind"].as_str().unwrap_or_default();
+                    if let Some(id) = act_id {
+                        if act_kind != "reasoning" && act_kind != "approval" {
+                            if let Some(steps) = turn
+                                .plan
+                                .as_mut()
+                                .and_then(|p| p["steps"].as_array_mut())
+                            {
+                                for st in steps {
+                                    if st["status"] == "in_progress"
+                                        && st.get("anchorId").is_none()
+                                    {
+                                        st["anchorId"] = json!(id);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             SessionEventKind::TurnBlocksSnapshot => {
                 let Some(turn_id) = env.turn_id.as_deref() else {
@@ -363,6 +476,23 @@ impl ProjectedSession {
                 turn.outcome = Some(outcome.into());
                 turn.error = error;
                 turn.ended = env.payload["ended"].as_i64();
+
+                if let Some(steps) = turn
+                    .plan
+                    .as_mut()
+                    .and_then(|p| p["steps"].as_array_mut())
+                {
+                    let next_step_status = match outcome {
+                        "stopped" => "stopped",
+                        "failed" => "failed",
+                        _ => "completed",
+                    };
+                    for st in steps {
+                        if st["status"] == "in_progress" {
+                            st["status"] = json!(next_step_status);
+                        }
+                    }
+                }
 
                 // 仅收口非后台的前台块和轮次级审批；后台任务与任务级审批跨轮存活。
                 for block in &mut turn.blocks {
@@ -494,8 +624,39 @@ impl ProjectedSession {
                 }
             }
             SessionEventKind::ContextUsage => {
-                if let Some(cu) = env.payload.get("contextUsage") {
-                    self.context_usage = Some(cu.clone());
+                let compacted = env.payload["contextCompacted"].as_bool() == Some(true)
+                    || self
+                        .context_usage
+                        .as_ref()
+                        .and_then(|c| c["compacted"].as_bool())
+                        == Some(true);
+                let prev_used = self
+                    .context_usage
+                    .as_ref()
+                    .and_then(|c| c["usedTokens"].as_u64())
+                    .unwrap_or(0);
+                if let Some(cu) = env.payload.get("contextUsage").filter(|v| v.is_object()) {
+                    let is_zero_placeholder = cu["usedTokens"].as_u64() == Some(0)
+                        && cu.get("breakdown").is_none_or(Value::is_null)
+                        && prev_used > 0;
+                    if !is_zero_placeholder {
+                        let mut next = cu.clone();
+                        if compacted {
+                            next["compacted"] = json!(true);
+                        }
+                        self.context_usage = Some(next);
+                        return;
+                    }
+                }
+                if compacted {
+                    if let Some(prev) = self.context_usage.as_mut() {
+                        prev["compacted"] = json!(true);
+                    } else {
+                        self.context_usage = Some(json!({
+                            "usedTokens": 0,
+                            "compacted": true,
+                        }));
+                    }
                 }
             }
             SessionEventKind::RateLimits => {}
@@ -585,6 +746,16 @@ fn upsert_activity(blocks: &mut Vec<Value>, incoming: &Value) {
                     .unwrap_or_default()
                     .to_owned();
                 cur.push_str(extra);
+                if cur.chars().count() > 65_536 {
+                    let keep_from = cur
+                        .char_indices()
+                        .rev()
+                        .nth(63_999)
+                        .map(|(idx, _)| idx)
+                        .unwrap_or(0);
+                    cur = cur[keep_from..].to_owned();
+                    prev.insert("truncated".into(), json!(true));
+                }
                 prev.insert("detail".into(), json!(cur));
             }
         }
@@ -750,6 +921,7 @@ impl SessionEventHub {
         let (ack_tx, ack_rx) = oneshot::channel();
         sender
             .try_send(ApprovalDelivery {
+                session_id: session_id.to_owned(),
                 approval_id: approval_id.to_owned(),
                 option_id: option_id.to_owned(),
                 ack: ack_tx,

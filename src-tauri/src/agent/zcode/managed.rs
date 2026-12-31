@@ -1454,9 +1454,8 @@ async fn handle_approval_delivery(
     sink: &Arc<dyn ZCodeEventSink>,
 ) {
     let found = sessions.values_mut().find_map(|track| {
-        track
-            .pending_approvals
-            .contains_key(&delivery.approval_id)
+        (track.binding.session_id == delivery.session_id
+            && track.pending_approvals.contains_key(&delivery.approval_id))
             .then_some(track)
     });
     let Some(track) = found else {

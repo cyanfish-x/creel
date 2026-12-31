@@ -13,11 +13,12 @@ const send = frame => console.log(JSON.stringify(frame));
 const thread = { id: "desktop-permissions" };
 let session;
 let activeTurn;
-let finished = false;
+const finishedTurns = new Set();
 function complete(turn, status) {
-  if (finished) return;
-  finished = true;
-  send({ method: "turn/completed", params: { turn: { ...turn, status } } });
+  if (finishedTurns.has(turn.id)) return;
+  finishedTurns.add(turn.id);
+  if (activeTurn?.id === turn.id) activeTurn = null;
+  send({ method: "turn/completed", params: { threadId: thread.id, turn: { ...turn, status } } });
 }
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
@@ -27,11 +28,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     const { sandbox, approvalPolicy, approvalsReviewer } = params;
     const type = { "read-only": "readOnly", "danger-full-access": "dangerFullAccess" }[sandbox];
     send({ id, result: { thread, sandbox: { type }, approvalPolicy, approvalsReviewer } });
+  } else if (method === "thread/unsubscribe") {
+    send({ id, result: { status: "unsubscribed" } });
   } else if (method === "turn/start") {
     const name = params.input.find(part => part.type === "text").text;
     if (!["first", "second", "third", "jump-now", "later"].includes(name)) process.exit(1);
     const turn = { id: name };
     activeTurn = turn;
+    finishedTurns.delete(turn.id);
     send({ id, result: { turn } });
     send({ method: "turn/started", params: { threadId: thread.id, turn } });
     const path = join(root, name);
@@ -39,7 +43,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     renameSync(path + ".tmp", path);
     void (async () => {
       const deadline = Date.now() + 30000;
-      while (!finished && !existsSync(path + ".finish")) {
+      while (!finishedTurns.has(turn.id) && !existsSync(path + ".finish")) {
         if (Date.now() >= deadline || process.stdin.readableEnded) process.exit(1);
         await Bun.sleep(25);
       }

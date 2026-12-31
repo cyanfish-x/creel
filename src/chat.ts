@@ -1197,6 +1197,8 @@ function managedTurnFromSnapshot(
     turnId: snap.turnId,
     ...(snap.requestId ? { requestId: snap.requestId } : {}),
     ...(snap.autoTurn ? { autoTurn: true } : {}),
+    ...(snap.steerTurnId ? { steerTurnId: snap.steerTurnId } : {}),
+    ...(snap.guidance?.length ? { guidance: [...snap.guidance] } : {}),
     question: snap.question,
     reply: snap.reply,
     notice: snap.notice,
@@ -1205,6 +1207,10 @@ function managedTurnFromSnapshot(
     ...(snap.outcome ? { outcome: snap.outcome } : {}),
     ...(snap.started != null ? { started: snap.started } : {}),
     ...(snap.ended != null ? { ended: snap.ended } : {}),
+    ...(snap.plan ? { plan: snap.plan } : {}),
+    ...(snap.memoryReferences?.length
+      ? { memoryReferences: snap.memoryReferences }
+      : {}),
     ...(snap.messages && Object.keys(snap.messages).length
       ? { messages: { ...snap.messages } }
       : {}),
@@ -1387,6 +1393,10 @@ export function receiveManagedEvent(
     case "turnStarted": {
       const turnId = envelope.turnId;
       if (!turnId) break;
+      const steerTurnId =
+        typeof payload.steerTurnId === "string" && payload.steerTurnId
+          ? payload.steerTurnId
+          : undefined;
       const existingTurnIdx = findTurnIndex(turnId);
       if (existingTurnIdx < 0) {
         const placeholderIdx = envelope.requestId
@@ -1404,12 +1414,14 @@ export function receiveManagedEvent(
           turns[placeholderIdx] = {
             ...turns[placeholderIdx],
             turnId,
+            ...(steerTurnId ? { steerTurnId } : {}),
           };
         } else {
           turns.push({
             turnId,
             ...(envelope.requestId ? { requestId: envelope.requestId } : {}),
             ...(autoTurn ? { autoTurn: true } : {}),
+            ...(steerTurnId ? { steerTurnId } : {}),
             question,
             reply: "",
             notice: "",
@@ -1418,8 +1430,29 @@ export function receiveManagedEvent(
             blocks: [],
           });
         }
+      } else if (steerTurnId && !turns[existingTurnIdx].steerTurnId) {
+        turns[existingTurnIdx] = {
+          ...turns[existingTurnIdx],
+          steerTurnId,
+        };
       }
-      status = "generating";
+      if (status !== "stopping") {
+        status = "generating";
+      }
+      break;
+    }
+    case "turnSteered": {
+      const tIdx = findTurnIndex(envelope.turnId);
+      const steered =
+        typeof payload.steered === "string" && payload.steered
+          ? payload.steered
+          : undefined;
+      if (tIdx < 0 || !steered) break;
+      const t = turns[tIdx];
+      turns[tIdx] = {
+        ...t,
+        guidance: [...(t.guidance ?? []), steered],
+      };
       break;
     }
     case "turnDelta": {
@@ -1427,6 +1460,29 @@ export function receiveManagedEvent(
       if (tIdx < 0) break;
       const t = turns[tIdx];
       const blocks = [...(t.blocks ?? [])];
+      if (payload.boundary === true) {
+        if (typeof blocks.at(-1) === "string" && blocks.at(-1)) {
+          blocks.push("");
+        }
+        turns[tIdx] = { ...t, blocks };
+        if (
+          status !== "stopping" &&
+          (!nextControl || nextControl.control.foreground === envelope.turnId)
+        ) {
+          const hasPendingApproval = blocks.some(
+            (b) => typeof b !== "string" && b.kind === "approval" && running(b),
+          );
+          status = hasPendingApproval ? "waiting_approval" : "generating";
+        }
+        break;
+      }
+      const incomingRefs = Array.isArray(payload.memoryReferences)
+        ? (payload.memoryReferences as MemoryReference[])
+        : undefined;
+      const memoryReferences = mergeMemoryReferences(
+        t.memoryReferences,
+        incomingRefs,
+      );
       let messages = t.messages;
       const messageId =
         typeof payload.messageId === "string" && payload.messageId
@@ -1435,7 +1491,12 @@ export function receiveManagedEvent(
       const delta = typeof payload.delta === "string" ? payload.delta : undefined;
       const snapshot =
         typeof payload.snapshot === "string" ? payload.snapshot : undefined;
-      if (delta == null && snapshot == null) break;
+      if (delta == null && snapshot == null) {
+        if (memoryReferences !== t.memoryReferences) {
+          turns[tIdx] = { ...t, memoryReferences };
+        }
+        break;
+      }
       const key = messageId ? `m:${messageId}` : undefined;
       let bi = key ? messages?.[key] : undefined;
       if (bi == null) {
@@ -1452,33 +1513,141 @@ export function receiveManagedEvent(
       const reply = blocks
         .filter((b): b is string => typeof b === "string" && Boolean(b))
         .join("\n\n");
-      turns[tIdx] = { ...t, blocks, messages, reply };
-      if (!nextControl || nextControl.control.foreground === envelope.turnId) {
-        status = "replying";
+      turns[tIdx] = {
+        ...t,
+        blocks,
+        messages,
+        reply,
+        ...(memoryReferences ? { memoryReferences } : {}),
+      };
+      if (
+        status !== "stopping" &&
+        (!nextControl || nextControl.control.foreground === envelope.turnId)
+      ) {
+        const hasPendingApproval = blocks.some(
+          (b) => typeof b !== "string" && b.kind === "approval" && running(b),
+        );
+        status = hasPendingApproval ? "waiting_approval" : "replying";
       }
       break;
     }
     case "turnActivity":
     case "taskUpdated": {
       const tIdx = findTurnIndex(envelope.turnId);
-      const activity = payload.activity as Activity | undefined;
-      if (tIdx < 0 || !activity || typeof activity !== "object") break;
+      if (tIdx < 0) break;
       const t = turns[tIdx];
-      const blocks = mergeManagedActivityBlock(
-        t.blocks ?? [],
-        activity,
-        now,
-        envelope.kind === "taskUpdated",
-      );
-      turns[tIdx] = { ...t, blocks };
+      let blocks = t.blocks ?? [];
+      let plan = t.plan;
+      let notice = t.notice;
+      const incomingPlan = payload.plan as StepPlan | undefined;
+      if (incomingPlan && Array.isArray(incomingPlan.steps)) {
+        if (incomingPlan.steps.length) {
+          const prevAnchors = new Map<string, string>();
+          for (const prev of plan?.steps ?? []) {
+            if (prev.anchorId) prevAnchors.set(prev.title, prev.anchorId);
+          }
+          plan = {
+            ...(incomingPlan.explanation
+              ? { explanation: incomingPlan.explanation }
+              : {}),
+            steps: incomingPlan.steps.map((st) => {
+              const anchorId = st.anchorId ?? prevAnchors.get(st.title);
+              return {
+                title: st.title,
+                status: st.status,
+                ...(anchorId ? { anchorId } : {}),
+              };
+            }),
+            updatedAt: now,
+          };
+        } else {
+          plan = undefined;
+        }
+      }
+      const phase =
+        typeof payload.phase === "string" && payload.phase
+          ? payload.phase
+          : undefined;
+      if (
+        typeof payload.notice === "string" &&
+        payload.notice &&
+        phase !== "retrying"
+      ) {
+        notice = payload.notice;
+      }
+      const activity = payload.activity as Activity | undefined;
+      if (activity && typeof activity === "object") {
+        blocks = mergeManagedActivityBlock(
+          blocks,
+          activity,
+          now,
+          envelope.kind === "taskUpdated",
+        );
+        if (
+          activity.id &&
+          activity.kind !== "reasoning" &&
+          activity.kind !== "approval" &&
+          plan?.steps.some((st) => st.status === "in_progress" && !st.anchorId)
+        ) {
+          let bound = false;
+          plan = {
+            ...plan,
+            steps: plan.steps.map((st) => {
+              if (!bound && st.status === "in_progress" && !st.anchorId) {
+                bound = true;
+                return { ...st, anchorId: activity.id };
+              }
+              return st;
+            }),
+          };
+        }
+      }
+      turns[tIdx] = {
+        ...t,
+        blocks,
+        notice,
+        ...(plan ? { plan } : t.plan ? { plan: undefined } : {}),
+      };
       if (
         envelope.kind === "turnActivity" &&
+        status !== "stopping" &&
         (!nextControl || nextControl.control.foreground === envelope.turnId)
       ) {
-        status =
-          activity.kind === "reasoning" && running(activity)
-            ? "thinking"
-            : "running";
+        const hasPendingApproval = blocks.some(
+          (b) => typeof b !== "string" && b.kind === "approval" && running(b),
+        );
+        if (hasPendingApproval) {
+          status = "waiting_approval";
+        } else if (activity && typeof activity === "object") {
+          if (activity.kind === "reasoning") {
+            if (running(activity)) {
+              status = "thinking";
+            } else if (
+              blocks.some(
+                (b) =>
+                  typeof b !== "string" &&
+                  b.kind !== "approval" &&
+                  b.kind !== "reasoning" &&
+                  running(b),
+              )
+            ) {
+              status = "running";
+            } else {
+              status = "generating";
+            }
+          } else {
+            const hasRunningTool = blocks.some(
+              (b) =>
+                typeof b !== "string" &&
+                b.kind !== "approval" &&
+                b.kind !== "reasoning" &&
+                running(b),
+            );
+            status = running(activity) || hasRunningTool ? "running" : "generating";
+          }
+        } else if (phase) {
+          status = phase;
+        }
       }
       break;
     }
@@ -1540,9 +1709,26 @@ export function receiveManagedEvent(
           status: outcome === "stopped" ? "stopped" : "unknown",
         };
       });
+      let plan = t.plan;
+      if (plan?.steps.some((st) => st.status === "in_progress")) {
+        const nextStepStatus: StepStatus =
+          outcome === "stopped"
+            ? "stopped"
+            : outcome === "failed"
+              ? "failed"
+              : "completed";
+        plan = {
+          ...plan,
+          steps: plan.steps.map((st) =>
+            st.status === "in_progress" ? { ...st, status: nextStepStatus } : st,
+          ),
+          updatedAt: ended,
+        };
+      }
       turns[tIdx] = {
         ...t,
         blocks,
+        ...(plan ? { plan } : {}),
         outcome,
         ...(err ? { error: err } : {}),
         ended,
@@ -1588,7 +1774,10 @@ export function receiveManagedEvent(
         ...(envelope.taskId ? { taskId: envelope.taskId } : {}),
       };
       turns[tIdx] = { ...t, blocks: [...existingBlocks, block] };
-      if (!nextControl || nextControl.control.foreground === envelope.turnId) {
+      if (
+        status !== "stopping" &&
+        (!nextControl || nextControl.control.foreground === envelope.turnId)
+      ) {
         status = "waiting_approval";
       }
       break;
@@ -1658,8 +1847,20 @@ export function receiveManagedEvent(
     }
     case "contextUsage": {
       const incoming = payload.contextUsage as Chat["contextUsage"] | undefined;
-      if (incoming) {
-        contextUsage = incoming;
+      const compacted = Boolean(
+        payload.contextCompacted || contextUsage?.compacted,
+      );
+      const isZeroPlaceholder =
+        incoming &&
+        incoming.usedTokens === 0 &&
+        !incoming.breakdown &&
+        (contextUsage?.usedTokens ?? 0) > 0;
+      if (incoming && !isZeroPlaceholder) {
+        contextUsage = compacted ? { ...incoming, compacted: true } : incoming;
+      } else if (compacted) {
+        contextUsage = contextUsage
+          ? { ...contextUsage, compacted: true }
+          : { usedTokens: 0, compacted: true, updatedAt: now };
       }
       break;
     }
