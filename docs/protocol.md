@@ -144,6 +144,7 @@ Windows x64，Antigravity CLI 1.6.5，只读协议探针（未发送 `session/pr
 - **冷启动 `loadCodeAssist: EOF` 负缓存与误报**：进程启动期请求 `daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` 若遇代理/网络 `EOF`（本机代理在 5.00 s 处偶发断链），`agy` 会负缓存该失败并在 `session/new` 中仍返回 `sessionId`（约 10~14 s），但响应省略 `models` 与 `configOptions`；随后调用 `session/set_config_option(model)` 立即被负缓存拒绝并误报 `-32602: Unknown model ID: <id>`。同一进程一旦冷启动成功，后续连续请求稳定复用内存模型表与连接。
 - **单进程顺序复用边界**：进程 `current_dir` 固定为临时目录，`initialize` 一次后顺序执行 `session/list`（首次启动后端约 3.7 s）→ `session/new(cwd=A)`（39 ms，完整 8 项模型）→ `session/set_config_option`（9 ms）→ `session/close`（1 ms）→ `session/new(cwd=B)`（56 ms，默认模型未受前会话污染）→ `session/load`（21 ms）。注意 `session/close` 返回后约 25~30 ms 仍可能到达迟到的 `available_commands_update` 通知，因此复用池采用单调递增 JSON-RPC `id` 且所有通知按 `params.sessionId` 过滤。
 - **已接入与仍未覆盖**：内置 `agy` 的对话、模型目录、历史列表/加载/搜索缓存与分叉已接入空闲进程池（[acp_pool.rs](../src-tauri/src/agent/acp_pool.rs)）及发送前冷启动自愈重试；同进程并发多路复用（多个活跃轮次共享一条管道）未启用，多并发轮次由池按需另起独立进程隔离。自定义外部 ACP 暂不自动入池，以免不兼容 `session/close` 或依赖进程 `cwd` 的第三方实现。
+- **`available_commands_update` 延迟实测（2026-12-31，Antigravity CLI 1.6.6）**：只读探针确认仅调用 `session/new` 时，首条 `available_commands_update`（33 项内置命令与本地 Skill）在冷启动后约 229 ms、热进程约 176 ms 到达；按目录探测流程连续执行 7 次 `session/set_config_option(model)`（总耗时约 108–126 ms）后，首条 `available_commands_update` 推迟至循环结束后 327–421 ms（距 `session/new` 453–545 ms）到达，且关闭会话后仍会补发多条旧 `sessionId` 的延迟通知。内置 `agy` 目录探测的兜底等待窗口已由 200 ms 调整为 2000 ms（命中当前 `sessionId` 即提前返回），同时 `AgyAdapter::is_catalog_stale` 将空 `commands` 判为过期以自愈历史缓存；自定义外部 ACP 仍维持 200 ms 短等待。
 
 ## 对话分叉（2026-12-27）
 

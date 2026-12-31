@@ -582,6 +582,8 @@ mod tests {
                 .is_some_and(|m| !m.is_empty()),
             "expected non-empty models"
         );
+        let first_cmds = first["commands"].as_array().map(Vec::len).unwrap_or(0);
+        assert!(first_cmds > 0, "expected non-empty agy commands on cold start");
 
         // 等待异步 session/close 归还完成再测复用命中。
         tokio::time::sleep(Duration::from_millis(80)).await;
@@ -595,7 +597,11 @@ mod tests {
             first["models"].as_array().map(Vec::len),
             second["models"].as_array().map(Vec::len)
         );
-        eprintln!("live_agy_pool_reuses_worker: first={first_ms}ms second={second_ms}ms");
+        let second_cmds = second["commands"].as_array().map(Vec::len).unwrap_or(0);
+        assert!(second_cmds > 0, "expected non-empty agy commands on reused worker");
+        eprintln!(
+            "live_agy_pool_reuses_worker: first={first_ms}ms({first_cmds} cmds) second={second_ms}ms({second_cmds} cmds)"
+        );
         assert!(
             second_ms < 2500,
             "expected reused worker to finish quickly, got {second_ms}ms (first={first_ms}ms)"

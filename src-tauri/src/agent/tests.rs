@@ -2686,6 +2686,7 @@ async fn acp_catalog_filters_stale_session_commands_and_requires_models_when_con
             enrich_agy_skills: false,
             builtin_agy_modes: true,
             require_models: true,
+            commands_wait_ms: None,
         },
         (&mut out, empty_in.as_bytes()),
     )
@@ -2725,6 +2726,7 @@ async fn acp_catalog_filters_stale_session_commands_and_requires_models_when_con
             enrich_agy_skills: false,
             builtin_agy_modes: true,
             require_models: true,
+            commands_wait_ms: None,
         },
         (&mut out2, cmd_in.as_bytes()),
     )
@@ -3027,4 +3029,250 @@ async fn agy_pooled_retry_honors_stop_during_acquire_and_on_error() {
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert!(committed2.is_none());
     assert!(released2.is_empty());
+}
+
+#[tokio::test]
+async fn agy_catalog_waits_for_delayed_available_commands_update() {
+    use tokio::io::AsyncWriteExt;
+
+    let (client_write, server_read) = tokio::io::duplex(4096);
+    let (mut server_write, client_read) = tokio::io::duplex(4096);
+
+    let server = tokio::spawn(async move {
+        let mut lines = BufReader::new(server_read).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let req: Value = serde_json::from_str(&line).unwrap();
+            let id = req["id"].clone();
+            match req["method"].as_str() {
+                Some("initialize") => {
+                    let resp = json!({"id": id, "result": {}}).to_string() + "\n";
+                    server_write.write_all(resp.as_bytes()).await.unwrap();
+                }
+                Some("session/new") => {
+                    let resp = json!({
+                        "id": id,
+                        "result": {
+                            "sessionId": "cur-sid",
+                            "configOptions": [
+                                {
+                                    "id": "model",
+                                    "currentValue": "m1",
+                                    "options": [
+                                        {"value": "m1", "name": "Model 1"},
+                                        {"value": "m2", "name": "Model 2"}
+                                    ]
+                                },
+                                {
+                                    "id": "thought_level",
+                                    "currentValue": "high",
+                                    "options": [{"value": "low"}, {"value": "high"}]
+                                }
+                            ]
+                        }
+                    })
+                    .to_string()
+                        + "\n";
+                    server_write.write_all(resp.as_bytes()).await.unwrap();
+                }
+                Some("session/set_config_option") => {
+                    let resp = json!({
+                        "id": id,
+                        "result": {
+                            "configOptions": [
+                                {
+                                    "id": "model",
+                                    "currentValue": "m2",
+                                    "options": [
+                                        {"value": "m1", "name": "Model 1"},
+                                        {"value": "m2", "name": "Model 2"}
+                                    ]
+                                },
+                                {
+                                    "id": "thought_level",
+                                    "currentValue": "medium",
+                                    "options": [{"value": "low"}, {"value": "medium"}]
+                                }
+                            ]
+                        }
+                    })
+                    .to_string()
+                        + "\n";
+                    server_write.write_all(resp.as_bytes()).await.unwrap();
+
+                    // 模拟 agy 1.6.6：set_config_option 循环结束 350ms 后才到达，
+                    // 且先混入一条旧会话的迟到通知，再送达当前会话的命令列表。
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                    let stale_notify = json!({
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": "old-sid",
+                            "update": {
+                                "sessionUpdate": "available_commands_update",
+                                "availableCommands": [{"name": "stale-cmd", "description": "old"}]
+                            }
+                        }
+                    })
+                    .to_string()
+                        + "\n";
+                    let fresh_notify = json!({
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": "cur-sid",
+                            "update": {
+                                "sessionUpdate": "available_commands_update",
+                                "availableCommands": [
+                                    {"name": "plan", "description": "Plan first"},
+                                    {"name": "code-review", "description": "Review code"}
+                                ]
+                            }
+                        }
+                    })
+                    .to_string()
+                        + "\n";
+                    let _ = server_write.write_all(stale_notify.as_bytes()).await;
+                    let _ = server_write.write_all(fresh_notify.as_bytes()).await;
+                    // 故意保持管道打开一小段时间，确认客户端命中后立即 break 而非等满 2000ms。
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let started = std::time::Instant::now();
+    let catalog = models::query_acp_catalog(
+        Path::new("demo"),
+        None,
+        models::AcpCatalogOptions {
+            enrich_agy_skills: false,
+            builtin_agy_modes: true,
+            require_models: true,
+            commands_wait_ms: Some(models::AGY_COMMANDS_WAIT_MS),
+        },
+        (client_write, client_read),
+    )
+    .await
+    .unwrap();
+    let elapsed = started.elapsed();
+    server.abort();
+
+    let names: Vec<&str> = catalog["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    assert_eq!(names, vec!["plan", "code-review"]);
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "expected early break once commands arrived, took {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn custom_acp_catalog_keeps_short_commands_wait_window() {
+    use tokio::io::AsyncWriteExt;
+
+    let (client_write, server_read) = tokio::io::duplex(4096);
+    let (mut server_write, client_read) = tokio::io::duplex(4096);
+
+    let server = tokio::spawn(async move {
+        let mut lines = BufReader::new(server_read).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let req: Value = serde_json::from_str(&line).unwrap();
+            let id = req["id"].clone();
+            match req["method"].as_str() {
+                Some("initialize") => {
+                    let resp = json!({"id": id, "result": {}}).to_string() + "\n";
+                    server_write.write_all(resp.as_bytes()).await.unwrap();
+                }
+                Some("session/new") => {
+                    let resp = json!({
+                        "id": id,
+                        "result": {
+                            "sessionId": "ext-sid",
+                            "configOptions": [
+                                {
+                                    "id": "model",
+                                    "currentValue": "m1",
+                                    "options": [{"value": "m1", "name": "Model 1"}]
+                                }
+                            ]
+                        }
+                    })
+                    .to_string()
+                        + "\n";
+                    server_write.write_all(resp.as_bytes()).await.unwrap();
+                    // 模拟不推送（或极晚推送）available_commands_update 的外部 ACP：保持管道开启。
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let started = std::time::Instant::now();
+    let catalog = models::query_acp_catalog(
+        Path::new("demo"),
+        None,
+        models::AcpCatalogOptions::default(),
+        (client_write, client_read),
+    )
+    .await
+    .unwrap();
+    let elapsed = started.elapsed();
+    server.abort();
+
+    assert!(catalog["commands"].as_array().unwrap().is_empty());
+    assert!(
+        elapsed < Duration::from_millis(800),
+        "custom ACP must keep short wait window, took {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn agy_catalog_empty_commands_marked_stale_and_nonempty_is_fresh() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let cache = models::ModelCache::default();
+    let empty_cmds = json!({
+        "models": [{"value": "m1", "name": "M1", "levels": [{"value": "high"}], "effort": "high"}],
+        "model": "m1",
+        "levels": [{"value": "high"}],
+        "effort": "high",
+        "commands": []
+    });
+    cache.store("agy", "proj-a", &empty_cmds, now);
+    let stale_hit = cache
+        .get("agy", Path::new("proj-a"), "proj-a", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(stale_hit["stale"], true);
+
+    // 非 Agy 适配器（如 codex 在无本地 Skill 时）允许 commands 为空，不应被判为过期。
+    cache.store("codex", "proj-a", &empty_cmds, now);
+    let codex_hit = cache
+        .get("codex", Path::new("proj-a"), "proj-a", None, false, None)
+        .await
+        .unwrap();
+    assert!(codex_hit.get("stale").is_none());
+
+    let populated = json!({
+        "models": [{"value": "m1", "name": "M1", "levels": [{"value": "high"}], "effort": "high"}],
+        "model": "m1",
+        "levels": [{"value": "high"}],
+        "effort": "high",
+        "commands": [{"name": "plan", "description": "Plan", "kind": "command", "source": "protocol"}]
+    });
+    cache.store("agy", "proj-a", &populated, now);
+    let fresh_hit = cache
+        .get("agy", Path::new("proj-a"), "proj-a", None, false, None)
+        .await
+        .unwrap();
+    assert!(fresh_hit.get("stale").is_none());
+    assert_eq!(fresh_hit["commands"].as_array().unwrap().len(), 1);
 }

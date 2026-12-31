@@ -15,6 +15,10 @@ use tokio::{
 };
 
 const FRESH_TTL_MS: i64 = 5 * 60 * 1000;
+const ACP_COMMANDS_WAIT_MS: u64 = 200;
+// agy 1.6.6 在连续探测全部模型档位后，首条 available_commands_update 约在循环结束 330~450ms 后到达；
+// 给足 2000ms 兜底窗口且命中当前 sessionId 立即 break，不影响正常返回速度。
+pub(super) const AGY_COMMANDS_WAIT_MS: u64 = 2000;
 const CACHE_FILE: &str = "models-cache.json";
 const CACHE_VERSION: u32 = 2;
 
@@ -325,6 +329,19 @@ pub(crate) struct AcpCatalogOptions {
     pub enrich_agy_skills: bool,
     pub builtin_agy_modes: bool,
     pub require_models: bool,
+    /// `None` 时沿用通用 ACP 的短等待（200ms），避免拖慢不推送命令表的第三方 ACP。
+    pub commands_wait_ms: Option<u64>,
+}
+
+impl AcpCatalogOptions {
+    pub(crate) fn agy() -> Self {
+        Self {
+            enrich_agy_skills: true,
+            builtin_agy_modes: true,
+            require_models: true,
+            commands_wait_ms: Some(AGY_COMMANDS_WAIT_MS),
+        }
+    }
 }
 
 pub(crate) fn is_acp_fully_probed(catalog: &Value) -> bool {
@@ -355,6 +372,7 @@ pub(super) async fn query_catalog(
                 enrich_agy_skills: name == "agy",
                 builtin_agy_modes: name == "agy",
                 require_models: false,
+                commands_wait_ms: (name == "agy").then_some(AGY_COMMANDS_WAIT_MS),
             },
             pipes,
         )
@@ -473,9 +491,11 @@ async fn query_acp_catalog_stream(
     }
 
     drop(capture_notify);
-    // available_commands_update 通常在 session/new 后 ~25ms 到达；若遍历结束仍未收到，短等 200ms 兜底。
+    // 若模型遍历结束仍未收到当前会话的 available_commands_update，按适配器特性短等兜底；
+    // 命中首条匹配 sessionId 的通知即提前退出，避免白等满超时。
     if commands.is_none() {
-        let _ = timeout(Duration::from_millis(200), async {
+        let wait_ms = opts.commands_wait_ms.unwrap_or(ACP_COMMANDS_WAIT_MS);
+        let _ = timeout(Duration::from_millis(wait_ms), async {
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Ok(msg) = serde_json::from_str::<Value>(&line) {
                     if msg.get("method").is_some() && msg.get("id").is_some() {
@@ -624,11 +644,7 @@ pub(crate) async fn catalog_agy(
     model: Option<String>,
     manual_path: Option<&str>,
 ) -> Result<Value> {
-    let opts = AcpCatalogOptions {
-        enrich_agy_skills: true,
-        builtin_agy_modes: true,
-        require_models: true,
-    };
+    let opts = AcpCatalogOptions::agy();
     acp_pool::run_with_agy(cwd, None, false, manual_path, |mut worker| {
         let model = model.clone();
         async move {

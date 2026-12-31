@@ -218,6 +218,9 @@ impl AgentAdapter for AgyAdapter {
 
     fn is_catalog_stale(&self, catalog: &Value) -> bool {
         !models::is_acp_fully_probed(catalog)
+            || catalog["commands"]
+                .as_array()
+                .map_or(true, Vec::is_empty)
     }
 
     fn list_sessions<'a>(
