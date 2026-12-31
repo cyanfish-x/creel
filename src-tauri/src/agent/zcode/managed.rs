@@ -2575,4 +2575,281 @@ mod tests {
         assert_eq!(base["settings"]["model"]["available"].as_array().unwrap().len(), 1);
         assert_eq!(base["settings"]["thoughtLevel"]["current"], "high");
     }
+
+    #[tokio::test]
+    #[ignore = "uses real ZCode Desktop CLI account quota"]
+    async fn live_zcode_managed_subagent_followup_auto_turn_and_cross_turn_approval() {
+        let dir = std::env::temp_dir().join(format!("creel-live-zcode-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let workspace_key = dir.display().to_string().to_lowercase();
+
+        let mgr = RuntimeManager::default();
+        let hub = SessionEventHub::default();
+        let sink = Arc::new(TestSink::default());
+        let rt = ZCodeManagedRuntime::default();
+
+        struct Cleanup {
+            mgr: RuntimeManager,
+            dirs: Vec<std::path::PathBuf>,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                self.mgr.kill_all_now();
+                for dir in &self.dirs {
+                    for _ in 0..20 {
+                        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            }
+        }
+        let dir_b = std::env::temp_dir().join(format!("creel-live-zcode-build-{}", now_ms()));
+        std::fs::create_dir_all(&dir_b).unwrap();
+        let _guard = Cleanup {
+            mgr: mgr.clone(),
+            dirs: vec![dir.clone(), dir_b.clone()],
+        };
+
+        let start = std::time::Instant::now();
+
+        // 场景 A：guarded 模式，后台子 Agent + 主轮结束后追问 + 原生自动汇总轮（T02/T03/T09）
+        let choice_guarded = json!({"mode": "guarded"});
+        let prompt_a = "Isolated lifecycle test. Spawn exactly one native background subagent. Its task: without tools or files, list numbers 1 to 500 then say CHILD_DONE. You must immediately reply PARENT_DONE and end your turn WITHOUT waiting. If unavailable say UNSUPPORTED. No shell commands, no file access, no other tools.";
+
+        eprintln!("[live-zcode-A] sending turn 1 (guarded) in {}", dir.display());
+        let ra1 = rt
+            .send(
+                &mgr,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "live-zcode-a",
+                    project: 0,
+                    cwd: &dir,
+                    workspace_key: &workspace_key,
+                    is_no_project: false,
+                    existing_native: None,
+                    manual_path: None,
+                    source: Some("zcode_desktop"),
+                    request_id: "za-req-1",
+                    text: prompt_a,
+                    choice: &choice_guarded,
+                    images: &[],
+                },
+            )
+            .await
+            .expect("zcode A turn 1 send failed");
+        eprintln!(
+            "[live-zcode-A +{:.2}s] turn 1 sent: native={} gen={}",
+            start.elapsed().as_secs_f64(),
+            ra1.native_id,
+            ra1.binding.generation
+        );
+
+        let t1_deadline = std::time::Instant::now() + Duration::from_secs(90);
+        while std::time::Instant::now() < t1_deadline {
+            if let Some(snap) = hub.snapshot_session("live-zcode-a") {
+                if snap.turns.first().and_then(|t| t.outcome.as_deref()).is_some() {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let snap_a1 = hub.snapshot_session("live-zcode-a").expect("missing snap_a1");
+        eprintln!(
+            "[live-zcode-A +{:.2}s] turn 1 done: outcome={:?} reply={:?} blocks={} active={:?}",
+            start.elapsed().as_secs_f64(),
+            snap_a1.turns[0].outcome,
+            snap_a1.turns[0].reply.chars().take(120).collect::<String>(),
+            snap_a1.turns[0].blocks.len(),
+            mgr.active_work_session_ids()
+        );
+        assert_eq!(snap_a1.turns[0].outcome.as_deref(), Some("completed"));
+
+        // 立刻追问 FOLLOW_OK
+        eprintln!("[live-zcode-A +{:.2}s] sending turn 2 follow-up", start.elapsed().as_secs_f64());
+        let ra2 = rt
+            .send(
+                &mgr,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "live-zcode-a",
+                    project: 0,
+                    cwd: &dir,
+                    workspace_key: &workspace_key,
+                    is_no_project: false,
+                    existing_native: Some(&ra1.native_id),
+                    manual_path: None,
+                    source: Some("zcode_desktop"),
+                    request_id: "za-req-2",
+                    text: "Reply only FOLLOW_OK. Do not wait. No tools.",
+                    choice: &choice_guarded,
+                    images: &[],
+                },
+            )
+            .await
+            .expect("zcode A turn 2 follow-up failed");
+        assert_eq!(ra2.binding.generation, ra1.binding.generation);
+
+        // 等待追问完成、后台任务结束及可能的自动汇总轮完成（最多 120s）
+        let settle_deadline = std::time::Instant::now() + Duration::from_secs(120);
+        let mut saw_auto_turn = false;
+        let mut idle_since: Option<std::time::Instant> = None;
+        while std::time::Instant::now() < settle_deadline {
+            if let Some(snap) = hub.snapshot_session("live-zcode-a") {
+                if snap.turns.iter().any(|t| t.auto_turn) {
+                    saw_auto_turn = true;
+                }
+                let all_turns_done = snap.turns.len() >= 2 && snap.turns.iter().all(|t| t.outcome.is_some());
+                let active = mgr.active_work_session_ids().contains("live-zcode-a");
+                if all_turns_done && !active {
+                    let since = *idle_since.get_or_insert_with(std::time::Instant::now);
+                    if saw_auto_turn || since.elapsed() >= Duration::from_secs(8) {
+                        break;
+                    }
+                } else {
+                    idle_since = None;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let snap_a2 = hub.snapshot_session("live-zcode-a").expect("missing snap_a2");
+        for (i, t) in snap_a2.turns.iter().enumerate() {
+            eprintln!(
+                "[live-zcode-A] turn[{i}]: id={} auto={} outcome={:?} q={:?} reply={:?} bg_blocks={:?}",
+                t.turn_id,
+                t.auto_turn,
+                t.outcome,
+                t.question.chars().take(40).collect::<String>(),
+                t.reply.chars().take(120).collect::<String>(),
+                t.blocks
+                    .iter()
+                    .filter(|b| b["background"] == true)
+                    .map(|b| (b["id"].clone(), b["status"].clone()))
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert!(snap_a2.turns.len() >= 2);
+        assert!(
+            snap_a2.turns.iter().any(|t| t.reply.contains("FOLLOW_OK")),
+            "expected FOLLOW_OK in turns"
+        );
+        for t in snap_a2.turns.iter().filter(|t| t.auto_turn) {
+            assert!(t.question.is_empty(), "autoTurn must not fabricate user question");
+        }
+
+        // 场景 B：build 模式真实跨轮审批（T01）
+        let workspace_key_b = dir_b.display().to_string().to_lowercase();
+        let choice_build = json!({"mode": "build"});
+        let prompt_b = "Isolated test. Spawn one native BACKGROUND subagent. Its only task: use the Write tool once to create a file m0-test.txt containing OK in this empty workspace. If denied report DENIED and do not retry. No other tools or actions. Parent must immediately reply PARENT_DONE without waiting. Do not create file yourself.";
+
+        eprintln!("[live-zcode-B] sending build mode cross-turn approval test in {}", dir_b.display());
+        let rb = rt
+            .send(
+                &mgr,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "live-zcode-b",
+                    project: 1,
+                    cwd: &dir_b,
+                    workspace_key: &workspace_key_b,
+                    is_no_project: false,
+                    existing_native: None,
+                    manual_path: None,
+                    source: Some("zcode_desktop"),
+                    request_id: "zb-req-1",
+                    text: prompt_b,
+                    choice: &choice_build,
+                    images: &[],
+                },
+            )
+            .await
+            .expect("zcode B send failed");
+
+        let b_deadline = std::time::Instant::now() + Duration::from_secs(100);
+        let mut handled_approvals: HashSet<String> = HashSet::new();
+        let mut saw_cross_turn_approval = false;
+        let mut idle_b: Option<std::time::Instant> = None;
+        while std::time::Instant::now() < b_deadline {
+            if let Some(snap) = hub.snapshot_session("live-zcode-b") {
+                let main_done = snap.turns.first().and_then(|t| t.outcome.as_deref()).is_some();
+                for t in &snap.turns {
+                    for b in &t.blocks {
+                        if b["kind"] == "approval" && b["status"] == "pending" {
+                            if let Some(aid) = b["approval"]["id"].as_str() {
+                                if handled_approvals.insert(aid.to_owned()) {
+                                    let deny_opt = b["approval"]["options"]
+                                        .as_array()
+                                        .and_then(|opts| {
+                                            opts.iter()
+                                                .find(|o| o["tone"] == "deny" || o["kind"] == "reject_once")
+                                                .and_then(|o| o["id"].as_str())
+                                        })
+                                        .unwrap_or("deny")
+                                        .to_owned();
+                                    if main_done {
+                                        saw_cross_turn_approval = true;
+                                    }
+                                    eprintln!(
+                                        "[live-zcode-B +{:.2}s] approval arrived! aid={} turn={} taskId={:?} main_done={} replying option={}",
+                                        start.elapsed().as_secs_f64(),
+                                        aid,
+                                        t.turn_id,
+                                        b.get("taskId"),
+                                        main_done,
+                                        deny_opt
+                                    );
+                                    hub.respond_permission(
+                                        "live-zcode-b",
+                                        &rb.binding.generation,
+                                        aid,
+                                        &deny_opt,
+                                    )
+                                    .await
+                                    .expect("respond_permission failed");
+                                }
+                            }
+                        }
+                    }
+                }
+                let all_done = !snap.turns.is_empty() && snap.turns.iter().all(|t| t.outcome.is_some());
+                let active = mgr.active_work_session_ids().contains("live-zcode-b");
+                if all_done && !active && (!handled_approvals.is_empty() || main_done) {
+                    let since = *idle_b.get_or_insert_with(std::time::Instant::now);
+                    if since.elapsed() >= Duration::from_secs(10) {
+                        break;
+                    }
+                } else {
+                    idle_b = None;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+
+        let file_created = dir_b.join("m0-test.txt").exists();
+        let snap_b = hub.snapshot_session("live-zcode-b").expect("missing snap_b");
+        eprintln!(
+            "[live-zcode-B +{:.2}s] done: turns={} handled_approvals={:?} saw_cross_turn={} file_created={}",
+            start.elapsed().as_secs_f64(),
+            snap_b.turns.len(),
+            handled_approvals,
+            saw_cross_turn_approval,
+            file_created
+        );
+        for (i, t) in snap_b.turns.iter().enumerate() {
+            eprintln!(
+                "[live-zcode-B] turn[{i}]: id={} auto={} outcome={:?} reply={:?}",
+                t.turn_id,
+                t.auto_turn,
+                t.outcome,
+                t.reply.chars().take(120).collect::<String>()
+            );
+        }
+        assert!(!handled_approvals.is_empty(), "expected at least one real approval request in build mode");
+        assert!(!file_created, "denied Write approval must NOT create m0-test.txt");
+    }
 }

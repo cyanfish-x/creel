@@ -148,6 +148,17 @@ Creel 会话 ID 从新建到绑定保持稳定，首次原生身份确认后原�
 | M4 Codex | 已完成 | [codex_runtime/managed.rs](../../src-tauri/src/agent/codex_runtime/managed.rs) 接入 `runtime_send`/`runtime_stop`/`runtime_steer`，主轮结束不再关闭 stdin，子线程通知与跨轮审批按原轮回写；实测确认 Codex 0.180.0 对已加载线程直接 `thread/resume` 会忽略新权限，故无后台任务时先 `thread/unsubscribe` 再 `thread/resume` 并核验 `confirmed_policy`，有后台任务运行时拒绝切换权限以防误杀子线程；支持 `send_input` 复用子线程二次分配任务 ID。离线协议测试与真实 Tauri 窗口回归（`bun run test:desktop`）均已通过 |
 | M5 Agy | 已评估并整合 | 按 M0 实测未观察到 Agy 跨轮存活子任务，故保持 [acp_pool.rs](../../src-tauri/src/agent/acp_pool.rs) 现有 5 分钟空闲复用池与热复用策略；确认登录/更新保护（[env.rs](../../src-tauri/src/agent/env.rs) 同时持有 `RuntimeManager` 维护锁与 `acp_pool::pause_and_clear`）、代理/配置失效（[cli_commands.rs](../../src-tauri/src/cli_commands.rs)）、退出清理及活跃会话回读守卫（[main.rs](../../src-tauri/src/main.rs)）均与统一运行时共存无冲突。若后续 Agy 版本出现跨轮子任务样本，再按 M3/M4 模式迁入 `RuntimeManager` |
 
+### 真机端到端实测记录（2026-12-31）
+
+经用户授权使用本机真实账户，在独立临时工作区执行 `cargo test --locked --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target/test-verify --bin creel live_ -- --ignored --nocapture --test-threads=1`，直接驱动 Creel 生产级托管运行时与真实 CLI 进程交互，4/4 通过：
+
+- **Codex 0.180.0**（`live_codex_managed_subagent_followup_and_permission_switch`）：`read-only` 主轮 `+10.73s` 回复 `PARENT_DONE` 结束时，子线程保持活跃（`active_sessions` 仍含该会话）；立即追问 `FOLLOW_OK` 复用同实例 `inst-1` 正常返回，随后原第 1 轮子线程 `sub:01a2cb25-...` 完成并精准回写第 1 轮（活跃会话归零）；后台任务清空后原地切换 `read-only -> full` 经 `thread/unsubscribe` + `thread/resume` + `confirmed_policy` 回读校验，第 3 轮 4 秒返回 `MODE_OK`。
+- **ZCode Desktop**（`live_zcode_managed_subagent_followup_auto_turn_and_cross_turn_approval`）：
+  - `guarded` 场景：主轮 `+25.56s` 回复 `PARENT_DONE` 结束时后台任务继续运行；立即追问复用 `inst-1` 返回 `FOLLOW_OK`；随后第 1 轮后台任务完成回写原轮，ZCode 原生触发 `autoTurn: true` 独立汇总轮（无伪造用户问题，完整回报 1..500 与 `CHILD_DONE`）。
+  - `build` 审批场景：精准捕获子 Agent 发起的 Write 审批并归属至对应 `taskId`，经 `SessionEventHub::respond_permission` 投递 `deny` 后目标文件未创建，ZCode 随后自动汇总回报 `DENIED`。
+- **Agy 热复用池**（`live_agy_pool_reuses_worker_and_cleans_up`）：首次 `3838ms`，二次复用 `562ms`（33 cmds），退出清理正常。
+- **桌面 UI 回归**（`bun run test:desktop`）：真实后台 Tauri WebView2 窗口通过全套草稿、重载、附件、Git、Codex 权限切换与 Steer/Interrupt 回归，零控制台报错。
+
 ### 核心回归场景
 
 | 编号 | 必须验证的结果 |

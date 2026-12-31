@@ -3169,4 +3169,207 @@ mod tests {
 
         server.await.unwrap();
     }
+
+    #[tokio::test]
+    #[ignore = "uses real Codex CLI account quota"]
+    async fn live_codex_managed_subagent_followup_and_permission_switch() {
+        let dir = std::env::temp_dir().join(format!("creel-live-codex-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let workspace_key = dir.display().to_string().to_lowercase();
+
+        let mgr = RuntimeManager::default();
+        let hub = SessionEventHub::default();
+        let sink = Arc::new(TestSink::default());
+        let rt = CodexManagedRuntime::default();
+
+        struct Cleanup {
+            mgr: RuntimeManager,
+            dir: std::path::PathBuf,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                self.mgr.kill_all_now();
+                for _ in 0..20 {
+                    if std::fs::remove_dir_all(&self.dir).is_ok() || !self.dir.exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+        let _guard = Cleanup {
+            mgr: mgr.clone(),
+            dir: dir.clone(),
+        };
+
+        let start = std::time::Instant::now();
+        let choice_ro = json!({"mode": "read-only", "effort": "low"});
+        let prompt1 = "Isolated lifecycle test. Spawn exactly one native background subagent. Its task: without tools or files, list numbers 1 to 500 then say CHILD_DONE. You must immediately reply PARENT_DONE and end your turn WITHOUT waiting. If unavailable say UNSUPPORTED. No shell commands, no file access, no other tools.";
+
+        eprintln!("[live-codex] sending turn 1 (read-only) in {}", dir.display());
+        let r1 = rt
+            .send(
+                &mgr,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "live-codex-1",
+                    project: 0,
+                    cwd: &dir,
+                    workspace_key: &workspace_key,
+                    is_no_project: false,
+                    existing_native: None,
+                    manual_path: None,
+                    source: Some("codex"),
+                    request_id: "live-req-1",
+                    text: prompt1,
+                    choice: &choice_ro,
+                    images: &[],
+                },
+            )
+            .await
+            .expect("turn 1 send failed");
+        eprintln!(
+            "[live-codex +{:.2}s] turn 1 sent: native_id={} gen={}",
+            start.elapsed().as_secs_f64(),
+            r1.native_id,
+            r1.binding.generation
+        );
+
+        // 等待主轮结束（最多 90s）
+        let t1_deadline = std::time::Instant::now() + Duration::from_secs(90);
+        while std::time::Instant::now() < t1_deadline {
+            if let Some(snap) = hub.snapshot_session("live-codex-1") {
+                if snap.turns.first().and_then(|t| t.outcome.as_deref()).is_some() {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let snap1 = hub.snapshot_session("live-codex-1").expect("missing snap1");
+        let t1_outcome = snap1.turns[0].outcome.clone();
+        let active_after_t1 = mgr.active_work_session_ids();
+        let sub_blocks_t1: Vec<_> = snap1.turns[0]
+            .blocks
+            .iter()
+            .filter(|b| b["kind"] == "subAgent")
+            .cloned()
+            .collect();
+        eprintln!(
+            "[live-codex +{:.2}s] turn 1 done: outcome={:?} reply={:?} sub_blocks={} active_sessions={:?}",
+            start.elapsed().as_secs_f64(),
+            t1_outcome,
+            snap1.turns[0].reply.chars().take(120).collect::<String>(),
+            sub_blocks_t1.len(),
+            active_after_t1
+        );
+        assert_eq!(t1_outcome.as_deref(), Some("completed"));
+
+        // 立刻追问 FOLLOW_OK（验证常驻复用且不打断后台子线程）
+        eprintln!("[live-codex +{:.2}s] sending turn 2 follow-up (same read-only mode)", start.elapsed().as_secs_f64());
+        let r2 = rt
+            .send(
+                &mgr,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "live-codex-1",
+                    project: 0,
+                    cwd: &dir,
+                    workspace_key: &workspace_key,
+                    is_no_project: false,
+                    existing_native: Some(&r1.native_id),
+                    manual_path: None,
+                    source: Some("codex"),
+                    request_id: "live-req-2",
+                    text: "Reply only FOLLOW_OK. Do not wait. No tools.",
+                    choice: &choice_ro,
+                    images: &[],
+                },
+            )
+            .await
+            .expect("turn 2 follow-up failed");
+        assert_eq!(r2.binding.generation, r1.binding.generation, "must reuse same managed instance");
+
+        // 等待 turn 2 完成，以及若存在后台子线程则等待其完成（最多 120s）
+        let t2_deadline = std::time::Instant::now() + Duration::from_secs(120);
+        while std::time::Instant::now() < t2_deadline {
+            let t2_done = hub
+                .snapshot_session("live-codex-1")
+                .is_some_and(|s| s.turns.len() >= 2 && s.turns[1].outcome.is_some());
+            let still_active = mgr.active_work_session_ids().contains("live-codex-1");
+            if t2_done && !still_active {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let snap2 = hub.snapshot_session("live-codex-1").expect("missing snap2");
+        eprintln!(
+            "[live-codex +{:.2}s] after turn 2 & bg drain: turns={} t2_reply={:?} t1_subagents={:?} active={:?}",
+            start.elapsed().as_secs_f64(),
+            snap2.turns.len(),
+            snap2.turns.get(1).map(|t| &t.reply),
+            snap2.turns[0]
+                .blocks
+                .iter()
+                .filter(|b| b["kind"] == "subAgent")
+                .map(|b| (b["id"].clone(), b["status"].clone(), b["subAgent"]["state"].clone()))
+                .collect::<Vec<_>>(),
+            mgr.active_work_session_ids()
+        );
+        assert!(snap2.turns.len() >= 2);
+        assert_eq!(snap2.turns[1].outcome.as_deref(), Some("completed"));
+        assert!(snap2.turns[1].reply.contains("FOLLOW_OK"), "unexpected t2 reply: {}", snap2.turns[1].reply);
+        assert!(
+            !mgr.active_work_session_ids().contains("live-codex-1"),
+            "background tasks should be settled before mode switch"
+        );
+
+        // 切换权限模式 read-only -> full，验证真机 thread/unsubscribe + thread/resume + confirmed_policy！
+        let choice_full = json!({"mode": "full", "effort": "low"});
+        eprintln!("[live-codex +{:.2}s] sending turn 3 with permission switch read-only -> full", start.elapsed().as_secs_f64());
+        let r3 = rt
+            .send(
+                &mgr,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "live-codex-1",
+                    project: 0,
+                    cwd: &dir,
+                    workspace_key: &workspace_key,
+                    is_no_project: false,
+                    existing_native: Some(&r1.native_id),
+                    manual_path: None,
+                    source: Some("codex"),
+                    request_id: "live-req-3",
+                    text: "Reply only MODE_OK. No tools.",
+                    choice: &choice_full,
+                    images: &[],
+                },
+            )
+            .await
+            .expect("turn 3 permission switch failed");
+        assert_eq!(r3.binding.generation, r1.binding.generation);
+
+        let t3_deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while std::time::Instant::now() < t3_deadline {
+            if hub
+                .snapshot_session("live-codex-1")
+                .is_some_and(|s| s.turns.len() >= 3 && s.turns[2].outcome.is_some())
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let snap3 = hub.snapshot_session("live-codex-1").expect("missing snap3");
+        eprintln!(
+            "[live-codex +{:.2}s] turn 3 done: outcome={:?} reply={:?}",
+            start.elapsed().as_secs_f64(),
+            snap3.turns[2].outcome,
+            snap3.turns[2].reply
+        );
+        assert_eq!(snap3.turns[2].outcome.as_deref(), Some("completed"));
+        assert!(snap3.turns[2].reply.contains("MODE_OK"), "unexpected t3 reply: {}", snap3.turns[2].reply);
+    }
 }
