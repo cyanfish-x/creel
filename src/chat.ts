@@ -1257,7 +1257,11 @@ export function applyManagedSnapshot(
       if (!t.turnId && t.requestId && byRequestId.has(t.requestId)) {
         const matched = byRequestId.get(t.requestId)!;
         if (matched.turnId) consumedTurnIds.add(matched.turnId);
-        return matched;
+        return {
+          ...matched,
+          ...(t.images?.length ? { images: t.images } : {}),
+          ...(t.time ? { time: t.time } : {}),
+        };
       }
       return t;
     });
@@ -1545,6 +1549,20 @@ export function receiveManagedEvent(
       };
       updatedAt = Math.max(updatedAt ?? 0, ended);
       unread = background ? true : unread;
+      const interrupt = queue?.[0]?.interrupt;
+      const interrupted = Boolean(interrupt && chat.status === "stopping" && !err);
+      if (queue?.length) {
+        queuePaused =
+          !interrupted &&
+          Boolean(queuePaused || err || stopped || chat.status === "stopping");
+        if (interrupt && !interrupted) {
+          queue = queue.map((item) => ({
+            ...item,
+            interrupt: false,
+            pauseAfter: false,
+          }));
+        }
+      }
       if (!nextControl) {
         status = "";
       }

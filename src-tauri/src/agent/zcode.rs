@@ -1,8 +1,9 @@
 pub(crate) mod index;
+pub(crate) mod managed;
 #[cfg(test)]
 #[path = "zcode/tests.rs"]
 mod protocol_tests;
-mod transcript;
+pub(super) mod transcript;
 use super::{locate_cli, resolve_custom_command, spawn_with_proxy, Result, RunOutcome, RunRequest};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -181,7 +182,7 @@ pub(crate) async fn load(cwd: &Path, id: &str, path: Option<&str>) -> Result<Val
     }
     Ok(history)
 }
-fn model_key(r: &Value) -> Option<String> {
+pub(super) fn model_key(r: &Value) -> Option<String> {
     Some(format!(
         "{}/{}",
         r["providerId"].as_str()?,
@@ -190,7 +191,7 @@ fn model_key(r: &Value) -> Option<String> {
 }
 
 pub(crate) const DEFAULT_MODE: &str = "guarded";
-const MODES: [&str; 3] = ["build", DEFAULT_MODE, "yolo"];
+pub(super) const MODES: [&str; 3] = ["build", DEFAULT_MODE, "yolo"];
 
 pub(crate) fn permission_modes() -> Vec<crate::adapters::PermissionModeDescriptor> {
     MODES
@@ -264,7 +265,7 @@ fn skill_commands(data: &Value) -> Vec<Value> {
         }).collect()
 }
 
-fn send_params(id: &str, text: &str, images: &[super::PreparedImage]) -> Value {
+pub(super) fn send_params(id: &str, text: &str, images: &[super::PreparedImage]) -> Value {
     let mut params = json!({"sessionId":id,"content":text});
     if !images.is_empty() {
         params["attachments"] = Value::Array(
@@ -306,7 +307,7 @@ async fn select_model(c: &mut Client, id: &str, s: &Value, choice: &Value) -> Re
     Ok(())
 }
 
-fn workspace(cwd: &Path) -> Value {
+pub(super) fn workspace(cwd: &Path) -> Value {
     json!({"workspacePath":cwd,"workspaceKey":cwd})
 }
 pub(crate) async fn run(req: RunRequest<'_>) -> Result<RunOutcome> {

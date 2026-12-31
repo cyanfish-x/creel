@@ -157,12 +157,18 @@ import {
   beginSync,
   canSendManaged,
   createSyncState,
+  deriveManagedChatStatus,
+  latestControl,
   onEnvelope,
   onRecoverySnapshot,
   type ManagedSyncState,
+  type RuntimeBinding,
   type RuntimeEventEnvelope,
   type RuntimeRecoverySnapshot,
+  type RuntimeSnapshot,
 } from "./runtimeControl";
+
+const MANAGED_RUNTIME_AGENTS = new Set<string>(["zcode-desktop"]);
 import {
   chatKey,
   chatSortAt,
@@ -2686,8 +2692,13 @@ function App({
   const canSteer = capabilities?.steer;
   const canRedirect = canSteer || capabilities?.cancel;
   const hasInput = !!(draft.trim() || attachments.length);
+  const managedSendBlocked = Boolean(
+    !status &&
+      current.runtimeControl &&
+      !canSendManaged(current.runtimeControl.control),
+  );
   const canSend = native && !installingDesktop && cliUpdate[agent]?.phase !== "running" && !loading && !attUploading && hasInput &&
-    status !== "stopping" && !current.steering && current.historyState !== "loading";
+    !managedSendBlocked && status !== "stopping" && !current.steering && current.historyState !== "loading";
   const steerTurnId = turns.at(-1)?.steerTurnId;
   const steerHint = canSteer && (attachments.length ? strings.main.steerTextOnly :
     !steerTurnId ? strings.main.waitTurn : "");
@@ -2775,6 +2786,38 @@ function App({
     if (status) {
       const index = turns.length - 1;
       patch(active, (c) => ({ ...c, status: "stopping" }));
+      if (current.runtimeBinding || MANAGED_RUNTIME_AGENTS.has(agent)) {
+        try {
+          const binding = current.runtimeBinding;
+          const stopState = await invoke<"sent" | "already_stopping" | "idle">(
+            "runtime_stop",
+            {
+              agent,
+              sessionId: binding?.sessionId ?? active,
+              generation: binding?.generation ?? "",
+            },
+          );
+          if (stopState === "idle") {
+            dispatching.current.delete(active);
+            patch(active, (c) => (c.status === "stopping" ? { ...c, status: "" } : c));
+          }
+        } catch (error) {
+          patch(active, (c) =>
+            c.status === "stopping"
+              ? {
+                  ...c,
+                  status,
+                  sendError: stringsRef.current.main.stopFailed(
+                    formatError(error, stringsRef.current.errors),
+                  ),
+                  queuePaused: true,
+                  ...(c.queue && { queue: clearQueuedInterrupt(c.queue) }),
+                }
+              : c,
+          );
+        }
+        return;
+      }
       try {
         const stopState = await invoke<"sent" | "already_stopping" | "idle">(
           "stop",
@@ -2854,6 +2897,11 @@ function App({
     }
     const index = turns.length;
     const startedAt = Date.now();
+    const requestId =
+      next.requestId ??
+      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `req-${startedAt}-${Math.random().toString(36).slice(2, 8)}`);
     if (!queued) {
       setReadState((prev) =>
         markChatRead(prev, { ...chat, updatedAt: startedAt }, startedAt),
@@ -2875,6 +2923,7 @@ function App({
       turns: [
         ...c.turns,
         {
+          ...(MANAGED_RUNTIME_AGENTS.has(agent) ? { requestId } : {}),
           started: startedAt,
           question: draft,
           ...(sentImages.length ? { images: sentImages } : {}),
@@ -2884,6 +2933,98 @@ function App({
         },
       ],
     }));
+
+    if (MANAGED_RUNTIME_AGENTS.has(agent)) {
+      try {
+        const res = await invoke<{
+          binding: RuntimeBinding;
+          nativeId: string;
+          requestId: string;
+          delivered: boolean;
+          control: RuntimeSnapshot;
+        }>("runtime_send", {
+          ...params,
+          requestId,
+          source: resolveChatSource(chat),
+          choice: { ...next.choice, mode },
+          text: draft,
+          ...(sentImages.length
+            ? {
+                imageIds: sentImages.map((img) => img.id),
+                turnIndex: index,
+              }
+            : {}),
+        });
+        dispatching.current.delete(active);
+        patch(active, (c) => ({
+          ...c,
+          nativeId: c.nativeId ?? res.nativeId,
+          runtimeBinding: res.binding,
+          runtimeControl:
+            latestControl(res.binding, c.runtimeControl, res.control) ?? res.control,
+        }));
+      } catch (error) {
+        dispatching.current.delete(active);
+        const msg = String(error);
+        const isUnknownDelivery = msg.includes("待确认");
+        patch(active, (c) => {
+          const fallbackStatus = c.runtimeControl
+            ? deriveManagedChatStatus(c.runtimeControl.control, "")
+            : "";
+          if (isUnknownDelivery || c.runtimeControl?.control.requests[requestId] === "unknown") {
+            return {
+              ...c,
+              status: fallbackStatus,
+              sendError: msg,
+              queuePaused: !!c.queue?.length || c.queuePaused,
+            };
+          }
+          const placeholderIdx = c.turns.findIndex(
+            (t) => !t.turnId && t.requestId === requestId && !t.reply && !t.blocks?.length,
+          );
+          if (placeholderIdx < 0) {
+            return {
+              ...c,
+              status: fallbackStatus,
+              sendError: msg,
+              queuePaused: !!c.queue?.length || c.queuePaused,
+            };
+          }
+          const removed = c.turns[placeholderIdx];
+          const prevTurns = [
+            ...c.turns.slice(0, placeholderIdx),
+            ...c.turns.slice(placeholderIdx + 1),
+          ];
+          const nextDraft = !removed.question
+            ? c.draft
+            : !c.draft
+              ? removed.question
+              : `${removed.question}\n${c.draft}`;
+          const nextAttachments = !removed.images?.length
+            ? c.attachments
+            : !c.attachments?.length
+              ? removed.images
+              : [
+                  ...removed.images,
+                  ...c.attachments.filter(
+                    (img) => !removed.images!.some((p) => p.id === img.id),
+                  ),
+                ];
+          return {
+            ...c,
+            status: fallbackStatus,
+            draft: nextDraft,
+            ...(nextAttachments ? { attachments: nextAttachments } : {}),
+            sendError: msg,
+            lastPromptAt: prevTurns.at(-1)?.started,
+            queuePaused: !!c.queue?.length || c.queuePaused,
+            turns: prevTurns,
+          };
+        });
+      }
+      return;
+    }
+
     const events = new Channel<Event>();
     let sawContext = false;
     let sawDelivered = false;

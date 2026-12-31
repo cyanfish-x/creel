@@ -81,7 +81,9 @@ fn message_blocks(info: &Value, parts: &[Value]) -> Vec<Value> {
 }
 
 pub(super) fn replay(messages: &[Value]) -> Value {
+    let mut visible_user_ids = std::collections::HashSet::<String>::new();
     let mut turns = Vec::<Value>::new();
+    let mut turn_parents = Vec::<Option<String>>::new();
     for m in messages {
         let info = &m["info"];
         let blocks = message_blocks(info, m["parts"].as_array().map_or(&[], Vec::as_slice));
@@ -98,9 +100,41 @@ pub(super) fn replay(messages: &[Value]) -> Value {
             }
             Some("user") if !blocks.is_empty() => {
                 let files: Vec<_> = blocks.into_iter().filter(Value::is_object).collect();
-                turns.push(json!({"question":text,"reply":"","notice":"","started":info["time"]["created"],"blocks":files}))
+                let msg_id = info["messageId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                if let Some(ref id) = msg_id {
+                    visible_user_ids.insert(id.clone());
+                }
+                turns.push(json!({"question":text,"reply":"","notice":"","started":info["time"]["created"],"blocks":files}));
+                turn_parents.push(msg_id);
             }
             Some("assistant") => {
+                // 自动汇总轮的 parentMessageId 指向非可见用户消息（或 synthetic 系统消息）且不同于上一轮父消息；
+                // 仅在已有可见用户轮次之后才拆分为独立的 autoTurn，避免把分页缺失的前导消息误判为自动轮。
+                let parent_id = info["parentMessageId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty());
+                let starts_auto_turn = match (parent_id, turn_parents.last()) {
+                    (Some(pid), Some(Some(prev_pid)))
+                        if pid != prev_pid.as_str() && !visible_user_ids.contains(pid) =>
+                    {
+                        true
+                    }
+                    _ => false,
+                };
+                if starts_auto_turn {
+                    turns.push(json!({
+                        "autoTurn": true,
+                        "question": "",
+                        "reply": "",
+                        "notice": "",
+                        "started": info["time"]["created"],
+                        "blocks": []
+                    }));
+                    turn_parents.push(parent_id.map(str::to_owned));
+                }
                 if let Some(t) = turns.last_mut() {
                     if !text.is_empty() {
                         let s = t["reply"].as_str().unwrap_or_default();
@@ -195,6 +229,10 @@ impl Stream {
         self.thought
             .take()
             .map(|id| json!({"activity":{"kind":"reasoning","id":id,"status":"completed"}}))
+    }
+
+    pub fn reset_turn(&mut self) {
+        self.thought = None;
     }
     pub fn update(&mut self, e: &Value) -> Vec<Value> {
         let mut out = vec![];

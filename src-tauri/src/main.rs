@@ -765,6 +765,143 @@ async fn runtime_respond_permission(
         .await
 }
 
+#[tauri::command]
+async fn runtime_send(
+    app: tauri::AppHandle,
+    tasks: State<'_, agent::env::CliTaskRegistry>,
+    state: State<'_, Shared>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
+    hub: State<'_, runtime::SessionEventHub>,
+    zcode_rt: State<'_, agent::zcode::managed::ZCodeManagedRuntime>,
+    cache: State<'_, agent::ModelCache>,
+    attachment_store: State<'_, attachments::AttachmentStore>,
+    local_config: State<'_, config::LocalConfigStore>,
+    project: usize,
+    agent: String,
+    chat: String,
+    request_id: String,
+    text: String,
+    mut choice: Value,
+    image_ids: Option<Vec<String>>,
+    turn_index: Option<usize>,
+    source: Option<String>,
+) -> Result<Value, String> {
+    let resolved_images = match image_ids {
+        Some(ref ids) if !ids.is_empty() => attachment_store.resolve_for_send(ids)?,
+        _ => Vec::new(),
+    };
+    let prepared_images: Vec<agent::PreparedImage> = resolved_images
+        .iter()
+        .map(|r| agent::PreparedImage {
+            path: r.meta.path.clone(),
+            mime: r.meta.mime.clone(),
+            base64: None,
+        })
+        .collect();
+    let image_metas: Vec<attachments::AttachmentMeta> =
+        resolved_images.into_iter().map(|r| r.meta).collect();
+    if text.trim().is_empty() && prepared_images.is_empty() {
+        return Err("消息不能为空".into());
+    }
+    let adapter = adapters::registry()
+        .get(&agent)
+        .ok_or_else(|| "Unknown agent".to_owned())?;
+    let caps = adapter.descriptor().capabilities;
+    let key = (project, agent.clone(), chat.clone());
+    let (cwd, is_no_project, existing_native) = {
+        let mut store = state.lock().unwrap();
+        let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        ensure_no_project_dir(&store, project, &cwd)?;
+        if tasks.updating(&agent) {
+            return Err("CLI update in progress".into());
+        }
+        let is_no_project = store.no_project_id == Some(project);
+        let session = store.sessions.entry(key.clone()).or_default();
+        let native = session.native.clone();
+        (cwd, is_no_project, native)
+    };
+    let workspace_key = normalize_path(&cwd);
+    if let Some(obj) = choice.as_object_mut() {
+        if let Some(raw_skills) = obj.remove("skills") {
+            if caps.structured_skill_input {
+                let allowed = cache.filter_allowed_skills(&agent, &workspace_key, &raw_skills);
+                if !allowed.is_empty() {
+                    obj.insert("skills".to_owned(), Value::Array(allowed));
+                }
+            }
+        }
+    }
+    let manual_path = local_config.cli_path(&agent);
+    match agent.as_str() {
+        "zcode-desktop" => {
+            let sink = agent::zcode::managed::TauriZCodeSink::new(app.clone());
+            let res = zcode_rt
+                .send(
+                    runtime_mgr.inner(),
+                    hub.inner(),
+                    sink,
+                    agent::zcode::managed::ManagedSendParams {
+                        session_id: &chat,
+                        project,
+                        cwd: &cwd,
+                        workspace_key: &workspace_key,
+                        is_no_project,
+                        existing_native: existing_native.as_deref(),
+                        manual_path: manual_path.as_deref(),
+                        source: source.as_deref(),
+                        request_id: &request_id,
+                        text: &text,
+                        choice: &choice,
+                        images: &prepared_images,
+                    },
+                )
+                .await?;
+            if res.delivered {
+                {
+                    let mut store = state.lock().unwrap();
+                    let session = store.sessions.entry(key).or_default();
+                    session.native = Some(res.native_id.clone());
+                }
+                if !image_metas.is_empty() {
+                    if let Some(idx) = turn_index {
+                        if let Err(e) =
+                            attachment_store.record_turn(&agent, &res.native_id, idx, &image_metas)
+                        {
+                            eprintln!("记录附件历史索引失败: {e}");
+                        }
+                    }
+                }
+            }
+            Ok(json!({
+                "binding": res.binding,
+                "nativeId": res.native_id,
+                "requestId": request_id,
+                "delivered": res.delivered,
+                "control": res.control,
+            }))
+        }
+        _ => Err(format!("Managed runtime is not enabled for agent: {agent}")),
+    }
+}
+
+#[tauri::command]
+async fn runtime_stop(
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
+    zcode_rt: State<'_, agent::zcode::managed::ZCodeManagedRuntime>,
+    agent: String,
+    session_id: String,
+    generation: String,
+) -> Result<&'static str, String> {
+    match agent.as_str() {
+        "zcode-desktop" => {
+            zcode_rt
+                .stop(runtime_mgr.inner(), &session_id, &generation)
+                .await
+        }
+        _ => Ok("idle"),
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn is_windows_11_or_later() -> bool {
     #[repr(C)]
@@ -1429,6 +1566,7 @@ fn main() {
             app.manage(cli_tasks);
             app.manage(runtime::RuntimeManager::default());
             app.manage(runtime::SessionEventHub::default());
+            app.manage(agent::zcode::managed::ZCodeManagedRuntime::default());
             app.manage(terminal::TerminalManager::default());
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
@@ -1617,6 +1755,8 @@ fn main() {
             runtime_snapshots,
             runtime_session_snapshot,
             runtime_respond_permission,
+            runtime_send,
+            runtime_stop,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,

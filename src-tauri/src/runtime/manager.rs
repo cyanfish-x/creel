@@ -368,6 +368,60 @@ impl RuntimeManager {
         }))
     }
 
+    /// 按指定实例代次借用活跃租约（复用已有会话绑定时防空闲回收竞态）。
+    pub(crate) fn acquire_lease(
+        &self,
+        generation: &str,
+    ) -> Result<Option<InstanceLease>, RuntimeError> {
+        let mut state = self.inner.lock().unwrap();
+        let Some(agent) = state
+            .instances
+            .get(generation)
+            .map(|inst| inst.key.agent.clone())
+        else {
+            return Ok(None);
+        };
+        if state.maintaining.contains(&agent) {
+            return Err(RuntimeError::MaintenanceActive { agent });
+        }
+        let Some(inst) = state.instances.get_mut(generation) else {
+            return Ok(None);
+        };
+        if inst.state != InstanceState::Active || inst.transport.is_closing_or_closed() {
+            return Ok(None);
+        }
+        inst.active_leases += 1;
+        inst.last_activity = Instant::now();
+        let transport = inst.transport.clone();
+        Ok(Some(InstanceLease {
+            manager: self.clone(),
+            generation: generation.to_owned(),
+            transport,
+        }))
+    }
+
+    /// 首次发送在提交前失败时回滚未落地的绑定与单写者索引，避免重试撞上 `SingleWriterConflict`。
+    pub(crate) fn rollback_unbound_session(&self, session_id: &str, binding: &Binding) {
+        let mut state = self.inner.lock().unwrap();
+        let matches = state
+            .sessions
+            .get(session_id)
+            .is_some_and(|e| e.contract.binding() == binding);
+        if !matches {
+            return;
+        }
+        if let Some(entry) = state.sessions.remove(session_id) {
+            if let Some(id_key) = entry.identity.as_ref() {
+                if state.native_writers.get(id_key).map(String::as_str) == Some(session_id) {
+                    state.native_writers.remove(id_key);
+                }
+            }
+        }
+        if let Some(inst) = state.instances.get_mut(&binding.generation) {
+            inst.bound_sessions.remove(session_id);
+        }
+    }
+
     /// 登记一个新启动的受管实例，返回唯一实例代次。
     pub(crate) fn register_instance(
         &self,
