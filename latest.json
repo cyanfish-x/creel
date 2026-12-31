@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0-alpha.13",
-  "notes": "新功能\n- Git 面板会在工作区文件或仓库状态变化时自动刷新。\n- Creel 的网络代理设置现已支持 Git 操作和应用更新。应用更新请使用 HTTP 代理，暂不支持 SOCKS5。\n\n问题修复\n- 修复 ZCode 执行浏览器任务后，最终回复被折叠到操作记录中的问题。\n- 修复部分状态标签误显示红色背景的问题。\n- 减少深色主题下调整窗口大小时的白屏闪烁。",
-  "pub_date": "2026-12-30T11:20:55.495Z",
+  "version": "0.1.0-alpha.14",
+  "notes": "新功能\n- Codex 和 ZCode 的子任务可在本轮回复结束后继续运行。你可以直接追问，后台任务的审批和结果仍会归到原来的任务。ZCode 的自动汇总会单独显示。\n- 排队消息支持“立即发送”，会打断当前轮次。使用 Codex 时，还可以选择“引导”，将排队的纯文本消息补充到当前轮次。\n- ZCode 的概览可查看后台命令和子任务进度，用量面板可查询套餐余量和重置时间。\n- 右键点击文件可在新标签页中打开。\n\n功能调整\n- Codex 有后台任务运行时，需等任务结束后再切换权限。\n- 安装更新前会重新检查版本。若发现更新的版本，Creel 会刷新提示，等你再次确认后再安装。\n\n问题修复\n- 修复 Antigravity 子任务终止后状态未及时更新的问题，减少命令列表偶尔为空的情况。\n- 修复收起 Git 提交历史时面板短暂撑满窗口的问题。",
+  "pub_date": "2026-12-31T08:29:24.268Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdENrSnVLWkxySUQ4K1lQN2lCcnkrNXo1S2F3S1RLTWdNd0kzcGdJRlNWUE9YU1B5WS9qcURRWlY0aXhKYXdMb0gvZHNlOFhEdllRcGNPTjBZNFg3N1E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjI5NjU0CWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjEzCkhHUHpjZDQxcm16ZnVFcWZHc1N6RjVrWlhvYTlYZmhTVGRVVDZTZUJwT3FwaVJLWnMwS2xJVkJTRnBGUzJNeHpjalBKclhHenNIN1Bqb3FwYXhpaEJBPT0K",
-      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.13/Creel_0.1.0-alpha.13_windows_x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRng4OC9LWlkrdE02SFduWUJQMmJIQnpIUS8wQlc2UW1jb2M1UWg2S0p5cDB3NjNxMEtJYXE5YUhiYzIrd3pWRE56S29IM2p6NlZOUUlpNXhaeTNqWWhiaGFiZGhuUFFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA1NzYzCWZpbGU6Q3JlZWxfMC4xLjAtYWxwaGEuMTRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWFscGhhLjE0CnQvR1dONjlVek1hSjRmNjllWjcwSmFSSkdOeDI4bWhiRmNsVG9NZk9jd2NkU0ZyV2F5N0tMQkRPL1lvcy9GbFBlb0d6enFiZnlUNGliek5qcXBOR0FRPT0K",
+      "url": "https://github.com/cyanfish-x/creel/releases/download/v0.1.0-alpha.14/Creel_0.1.0-alpha.14_windows_x64.exe"
     }
   }
 }
