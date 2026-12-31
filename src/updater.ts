@@ -19,6 +19,7 @@ export type UpdateState = {
   currentVersion: string;
   version?: string;
   notes?: string;
+  refreshedFrom?: string;
   progress?: number;
   error?: string;
 };
@@ -58,7 +59,9 @@ export function formatUpdateDescription(
   switch (state.status) {
     case "available":
       return state.version
-        ? aboutStrings.updateAvailable(state.version)
+        ? state.refreshedFrom
+          ? aboutStrings.updateNewerAvailable(state.version)
+          : aboutStrings.updateAvailable(state.version)
         : aboutStrings.updateIdle;
     case "up_to_date":
       return aboutStrings.updateUpToDate;

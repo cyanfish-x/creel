@@ -10,16 +10,18 @@ import {
   type UpdateState,
 } from "./updater";
 
+export const STALE_CHECK_MS = 5 * 60 * 1000;
+
 export function createUpdater(
   probe: (proxy?: string) => Promise<Update | null> = runUpdateCheck,
   apply = installUpdateAndRelaunch,
   resolveProxy: () => Promise<string | undefined> = readUpdaterProxy,
+  now: () => number = () => Date.now(),
 ) {
   let state = initialUpdateState();
-  let pending: Update | null = null;
-  let pendingProxy: string | undefined;
   let checking: Promise<void> | undefined;
   let installing = false;
+  let lastCheckedAt = 0;
   let generation = 0;
   const listeners = new Set<() => void>();
   const publish = (next: Omit<UpdateState, "currentVersion"> & { currentVersion?: string }) => {
@@ -39,11 +41,13 @@ export function createUpdater(
       const proxy = await resolveProxy();
       const update = await runProbe(proxy);
       if (id !== generation) return release(update);
-      release(pending);
-      pending = update;
-      pendingProxy = update ? proxy : undefined;
-      if (update) publish({ status: "available", version: update.version, notes: update.body });
-      else if (state.status === "checking" || state.status === "available") publish({ status: "up_to_date" });
+      lastCheckedAt = now();
+      try {
+        if (update) publish({ status: "available", version: update.version, notes: update.body });
+        else if (state.status === "checking" || state.status === "available") publish({ status: "up_to_date" });
+      } finally {
+        release(update);
+      }
     })().catch(err => {
       if (id === generation && state.status === "checking") fail(err);
     }).finally(() => {
@@ -52,46 +56,44 @@ export function createUpdater(
     return checking;
   }
 
+  function checkIfStale(maxAgeMs = STALE_CHECK_MS) {
+    if (installing || checking) return;
+    if (lastCheckedAt > 0 && now() - lastCheckedAt < maxAgeMs) return;
+    return check(true);
+  }
+
   async function install() {
+    if (installing || state.status !== "available" || !state.version) return;
+    const selected = state.version;
     if (checking) {
-      const selected = pending?.version;
       await checking;
-      if (pending?.version !== selected) return;
+      if (installing || state.status !== "available" || state.version !== selected) return;
     }
-    if (!pending || installing || state.status !== "available") return;
     const id = generation;
-    const initial = pending;
-    const initialProxy = pendingProxy;
-    const selected = initial.version;
-    pending = null;
-    pendingProxy = undefined;
     installing = true;
     publish({ status: "downloading", progress: 0 });
-    let active: Update | null = initial;
+    let active: Update | null = null;
     try {
-      const currentProxy = await resolveProxy();
+      const proxy = await resolveProxy();
       if (id !== generation) return;
-      if (currentProxy !== initialProxy) {
-        release(active);
-        active = null;
-        const refreshed = await runProbe(currentProxy);
-        if (id !== generation) {
-          release(refreshed);
-          return;
-        }
-        if (!refreshed) {
-          publish({ status: "up_to_date" });
-          return;
-        }
-        if (refreshed.version !== selected) {
-          pending = refreshed;
-          pendingProxy = currentProxy;
-          publish({ status: "available", version: refreshed.version, notes: refreshed.body });
-          return;
-        }
-        active = refreshed;
+      const refreshed = await runProbe(proxy);
+      active = refreshed;
+      if (id !== generation) return;
+      lastCheckedAt = now();
+      if (!refreshed) {
+        publish({ status: "up_to_date" });
+        return;
       }
-      await apply(active, (progress, status) => publish({ status, progress }));
+      if (refreshed.version !== selected) {
+        publish({
+          status: "available",
+          version: refreshed.version,
+          notes: refreshed.body,
+          refreshedFrom: selected,
+        });
+        return;
+      }
+      await apply(refreshed, (progress, status) => publish({ status, progress }));
     } catch (err) {
       if (id === generation) fail(err);
     } finally {
@@ -107,20 +109,22 @@ export function createUpdater(
       return () => { listeners.delete(fn); };
     },
     setVersion(currentVersion: string) { publish({ ...state, currentVersion }); },
-    check, install,
+    check, checkIfStale, install,
     dispose() {
       generation++;
       checking = undefined;
       installing = false;
-      release(pending);
-      pending = null;
-      pendingProxy = undefined;
+      lastCheckedAt = 0;
       publish(initialUpdateState());
     },
   };
 }
 
 const updater = createUpdater();
+export function isPackagedDesktop() {
+  return isTauri() && (location.protocol === "tauri:" || location.hostname === "tauri.localhost");
+}
+
 export function useAvailableVersion() {
   return useSyncExternalStore(updater.subscribe, availableVersion, availableVersion);
 }
@@ -130,16 +134,23 @@ function availableVersion() {
   return state.status === "available" ? state.version : undefined;
 }
 
+const checkUpdates = () => updater.check();
+const refreshUpdates = () => updater.checkIfStale();
+
 export function useDesktopUpdate() {
   const state = useSyncExternalStore(updater.subscribe, updater.snapshot, updater.snapshot);
-  return { state, check: () => updater.check(), install: updater.install };
+  return {
+    state,
+    check: checkUpdates,
+    refresh: refreshUpdates,
+    install: updater.install,
+  };
 }
 
 export function startUpdateChecks() {
   if (!isTauri()) return;
   void readCurrentVersion().then(updater.setVersion);
-  const packaged = location.protocol === "tauri:" || location.hostname === "tauri.localhost";
-  const stop = packaged ? scheduleChecks(() => void updater.check(true)) : undefined;
+  const stop = isPackagedDesktop() ? scheduleChecks(() => void updater.checkIfStale()) : undefined;
   return () => {
     stop?.();
     updater.dispose();

@@ -57,6 +57,13 @@ describe("updater helpers", () => {
     ).toBe(about.updateAvailable("0.2.0"));
     expect(
       formatUpdateDescription(
+        { status: "available", currentVersion: "0.1.0", version: "0.3.0", refreshedFrom: "0.2.0" },
+        true,
+        about,
+      ),
+    ).toBe(about.updateNewerAvailable("0.3.0"));
+    expect(
+      formatUpdateDescription(
         { status: "downloading", currentVersion: "0.1.0", progress: 42 },
         true,
         about,

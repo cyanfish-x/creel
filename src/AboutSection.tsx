@@ -1,7 +1,7 @@
 import { settingsCx } from "./settingsStyles";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ExternalLink } from "./ExternalLink";
-import { useDesktopUpdate } from "./desktopUpdate";
+import { isPackagedDesktop, useDesktopUpdate } from "./desktopUpdate";
 import { isTauri } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
 import logo from "./logo.svg";
@@ -16,7 +16,10 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
   const { cli, settings: { about } } = useStrings();
   const [failedUrl, setFailedUrl] = useState<string>();
   const isDesktop = isTauri();
-  const { state: updateState, check, install } = useDesktopUpdate();
+  const { state: updateState, check, refresh, install } = useDesktopUpdate();
+  useEffect(() => {
+    if (isPackagedDesktop()) void refresh();
+  }, [refresh]);
   const updateDesc = formatUpdateDescription(updateState, isDesktop, about);
   const busyUpdate =
     updateState.status === "checking" ||
@@ -56,15 +59,27 @@ export function AboutSection({ tasksRunning = false }: { tasksRunning?: boolean 
             </div>
             <div className={settingsCx("settings-row-control")}>
               {updateState.status === "available" ? (
-                <button
-                  type="button"
-                  className={settingsCx("cli-btn cli-btn-primary")}
-                  disabled={busyUpdate || tasksRunning}
-                  title={tasksRunning ? cli.busyUpdate : undefined}
-                  onClick={install}
-                >
-                  {about.updateInstall}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={settingsCx("storage-refresh")}
+                    title={about.updateCheck}
+                    aria-label={about.updateCheck}
+                    disabled={busyUpdate}
+                    onClick={check}
+                  >
+                    <Icon name="refresh" />
+                  </button>
+                  <button
+                    type="button"
+                    className={settingsCx("cli-btn cli-btn-primary")}
+                    disabled={busyUpdate || tasksRunning}
+                    title={tasksRunning ? cli.busyUpdate : undefined}
+                    onClick={install}
+                  >
+                    {about.updateInstall}
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

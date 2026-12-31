@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { createUpdater, scheduleChecks } from "../src/desktopUpdate";
+import { createUpdater, scheduleChecks, STALE_CHECK_MS } from "../src/desktopUpdate";
 
 test("延迟检查，六小时轮询并在退出时清理", () => {
   const run = mock(() => {});
@@ -33,18 +33,21 @@ test("静默失败保留状态，手动检查共用请求并显示错误", async
   expect(updater.snapshot().error).toBe("offline");
 });
 
-test("发现更新只提示，保留日志并避免并发安装", async () => {
+test("发现更新只保存元数据并立即释放句柄，安装前重新检查并避免并发安装", async () => {
   const close = mock(async () => {});
   const update = { version: "1.2.3", body: "说明", close } as unknown as Update;
   const apply = mock(async () => { throw new Error("invalid signature"); });
-  const updater = createUpdater(async () => update, apply);
+  const probe = mock(async () => update);
+  const updater = createUpdater(probe, apply);
   updater.setVersion("1.2.2");
   await updater.check(true);
   expect(updater.snapshot()).toMatchObject({ status: "available", currentVersion: "1.2.2", notes: "说明" });
+  expect(close).toHaveBeenCalledTimes(1);
   expect(apply).not.toHaveBeenCalled();
   await Promise.all([updater.install(), updater.install()]);
+  expect(probe).toHaveBeenCalledTimes(2);
   expect(apply).toHaveBeenCalledTimes(1);
-  expect(close).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalledTimes(2);
   expect(updater.snapshot().error).toBe("invalid signature");
 });
 
@@ -58,16 +61,16 @@ test("退出后返回的更新句柄被释放", async () => {
   expect(updater.snapshot().status).toBe("idle");
 });
 
-test("代理变更后安装会用新代理重新检查，同版本继续安装、新版本暂停待确认", async () => {
+test("安装前总是用当前代理重查：同版本继续安装、新版刷新待确认、无更新切回最新", async () => {
   let proxy: string | undefined = "http://127.0.0.1:7890";
   const closeOld = mock(async () => {});
   const closeNew = mock(async () => {});
   const closeNext = mock(async () => {});
   const oldUpdate = { version: "1.2.3", body: "旧", close: closeOld } as unknown as Update;
-  const newUpdate = { version: "1.2.3", body: "新代理", close: closeNew } as unknown as Update;
+  const newUpdate = { version: "1.2.3", body: "同版", close: closeNew } as unknown as Update;
   const nextUpdate = { version: "1.2.4", body: "新版", close: closeNext } as unknown as Update;
   const seenProxies: Array<string | undefined> = [];
-  let nextResult: Update = oldUpdate;
+  let nextResult: Update | null = oldUpdate;
   const probe = mock(async (p?: string) => {
     seenProxies.push(p);
     return nextResult;
@@ -76,23 +79,66 @@ test("代理变更后安装会用新代理重新检查，同版本继续安装�
   const updater = createUpdater(probe, apply, async () => proxy);
 
   await updater.check(true);
+  expect(closeOld).toHaveBeenCalledTimes(1);
   expect(updater.snapshot().status).toBe("available");
-  proxy = "http://127.0.0.1:7891";
+
+  // 即使代理未变化，安装前仍会重新核验清单
   nextResult = newUpdate;
   await updater.install();
-  expect(seenProxies).toEqual(["http://127.0.0.1:7890", "http://127.0.0.1:7891"]);
-  expect(closeOld).toHaveBeenCalledTimes(1);
+  expect(seenProxies).toEqual(["http://127.0.0.1:7890", "http://127.0.0.1:7890"]);
   expect(apply).toHaveBeenCalledTimes(1);
   expect(apply.mock.calls[0][0]).toBe(newUpdate);
   expect(closeNew).toHaveBeenCalledTimes(1);
 
-  // 若重查发现版本已变化，回到 available 让用户确认而不擅自安装
-  nextResult = newUpdate;
+  // 若远端已发布更新版本（即使代理不变），刷新为新版并要求再次确认
+  nextResult = oldUpdate;
   await updater.check(true);
   proxy = undefined;
   nextResult = nextUpdate;
   await updater.install();
   expect(apply).toHaveBeenCalledTimes(1);
-  expect(updater.snapshot()).toMatchObject({ status: "available", version: "1.2.4", notes: "新版" });
-  expect(closeNext).not.toHaveBeenCalled();
+  expect(updater.snapshot()).toMatchObject({
+    status: "available",
+    version: "1.2.4",
+    notes: "新版",
+    refreshedFrom: "1.2.3",
+  });
+  expect(closeNext).toHaveBeenCalledTimes(1);
+
+  // 若安装前重查发现已无更新，切回 up_to_date
+  nextResult = null;
+  await updater.install();
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(updater.snapshot().status).toBe("up_to_date");
+});
+
+test("按冷却时间静默复查，失败不进入冷却", async () => {
+  let time = 1_000;
+  let shouldFail = true;
+  const update = { version: "1.2.3", body: "说明", close: mock(async () => {}) } as unknown as Update;
+  const probe = mock(async () => {
+    if (shouldFail) throw new Error("offline");
+    return update;
+  });
+  const updater = createUpdater(probe, async () => {}, async () => undefined, () => time);
+
+  await updater.checkIfStale();
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(updater.snapshot().status).toBe("idle");
+
+  // 失败后不进入冷却，立即重试应继续请求
+  shouldFail = false;
+  await updater.checkIfStale();
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(updater.snapshot()).toMatchObject({ status: "available", version: "1.2.3" });
+
+  // 冷却期内跳过
+  time += STALE_CHECK_MS - 1;
+  await updater.checkIfStale();
+  expect(probe).toHaveBeenCalledTimes(2);
+
+  // 超过冷却期重新静默检查
+  time += 1;
+  await updater.checkIfStale();
+  expect(probe).toHaveBeenCalledTimes(3);
 });

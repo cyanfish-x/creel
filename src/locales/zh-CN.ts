@@ -101,6 +101,8 @@ export const zhCN: Strings = {
       updateChecking: "检查中…",
       updateUpToDate: "已是最新版本。",
       updateAvailable: (version: string) => `发现新版本 v${version}。`,
+      updateNewerAvailable: (version: string) =>
+        `已发现更新版本 v${version}，请再次点击确认更新。`,
       updateInstall: "更新并重启",
       updateDownloading: (percent?: number) =>
         percent !== undefined ? `下载中… ${percent}%` : "下载中…",

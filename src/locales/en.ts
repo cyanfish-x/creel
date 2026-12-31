@@ -240,6 +240,8 @@ export const en = {
       updateChecking: "Checking…",
       updateUpToDate: "You are up to date.",
       updateAvailable: (version: string) => `New version v${version} is available.`,
+      updateNewerAvailable: (version: string) =>
+        `A newer version v${version} is available. Click Update & restart again to confirm.`,
       updateInstall: "Update & restart",
       updateDownloading: (percent?: number) =>
         percent !== undefined ? `Downloading… ${percent}%` : "Downloading…",
