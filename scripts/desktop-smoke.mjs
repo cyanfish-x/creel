@@ -134,6 +134,7 @@ try {
   const remote = join(CREEL_VERIFY_DIR, "remote");
   mkdirSync(remote);
   runGit(remote, "init", "-q", "-b", "main");
+  for (let i=0; i<8; i++) runGit(remote, "commit", "--allow-empty", "-qm", `history-${i}`);
   const conflict = "conflict.txt";
   writeFileSync(join(remote, conflict), "base");
   runGit(remote, "add", conflict);
@@ -166,6 +167,32 @@ try {
   assert.equal(readFileSync(join(cwd, "sample.txt"), "utf8"), "creel-preview-check");
   const gitSample = page.locator(".gFile").getByText("sample.txt", {exact:true}).first();
   await gitSample.waitFor();
+  const historyHead = page.getByRole("button", {name:"提交历史", exact:true});
+  await historyHead.click();
+  await page.getByText("history-0", {exact:true}).waitFor();
+  const {heights,scrollBefore,scrollAfter} = await historyHead.evaluate(async head => {
+    const pane = head.closest("section");
+    const settle = () => Promise.all(pane.getAnimations().map(a => a.finished));
+    await settle();
+    const timeline = head.nextElementSibling.firstElementChild;
+    timeline.scrollTop = 80;
+    const scrollBefore = timeline.scrollTop;
+    const samples = [pane.offsetHeight];
+    head.click();
+    do {
+      await new Promise(requestAnimationFrame);
+      samples.push(pane.offsetHeight);
+    } while (pane.getAnimations().length);
+    head.click();
+    await new Promise(requestAnimationFrame);
+    await settle();
+    return {heights:samples,scrollBefore,scrollAfter:timeline.scrollTop};
+  });
+  assert.ok(scrollBefore > 0);
+  assert.equal(scrollAfter, scrollBefore);
+  await historyHead.click();
+  assert.ok(heights[0] > heights.at(-1) && heights.every((h,i) => !i || h <= heights[i-1]), heights.join(","));
+  console.log("Git history collapse", heights);
   const probe = join(cwd, "watch.txt");
   const row = page.locator('.gFile button[title="watch.txt"]');
   writeFileSync(probe, "external edit");

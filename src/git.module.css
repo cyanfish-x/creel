@@ -558,7 +558,8 @@
   flex: none;
   min-height: 0;
 }
-.gBottomPane.open {
+.gBottomPane.open,
+.gBottomPane.gHistory {
   grid-template-rows: auto 1fr;
 }
 .gPaneGrip {

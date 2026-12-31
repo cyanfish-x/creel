@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as 
 import parser from "gitdiff-parser";
 import { formatError } from "./errors";
 import { useI18n, useStrings } from "./i18n";
-import {git,fileName,parseStashTitle,formatRelativeTime,type Revision,type RevisionFile,type Stash,type Status} from "./git";
+import {git,fileName,parseStashTitle,formatRelativeTime,PANE_HEADER_HEIGHT,type Revision,type RevisionFile,type Stash,type Status} from "./git";
 import {Icon} from "./Icon";
 
 function useRead<T>(read:()=>Promise<T>,deps:unknown[]){
@@ -145,7 +145,7 @@ export function GitHistory({project,status,open,toggle,notify,height,dragging,on
  const s=useStrings();
  const [loaded,setLoaded]=useState(open);
  useEffect(()=>{if(open)setLoaded(true)},[open]);
- const style:CSSProperties|undefined=open?{height}:undefined;
+ const style={height:open?height:PANE_HEADER_HEIGHT};
  return <section className={gitCx("gBottomPane gHistory"+(open?" open":"")+(dragging?" dragging":""))} style={style}>
  {open&&<PaneGrip label={s.gitStash.resizeHistory} onStart={onResizeStart} onResize={onResize} onEnd={onResizeEnd} onStep={onStep}/>}
  <button className={gitCx("gPaneHead")} aria-expanded={open} onClick={toggle}><Icon name="right"/><span>{s.gitHistory.sectionTitle}</span></button>
