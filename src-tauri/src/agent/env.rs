@@ -789,11 +789,24 @@ impl CliTaskRegistry {
         }
     }
 
+    #[allow(dead_code)]
     pub fn start(
         &self,
         agent: &str,
         kind: CliTaskKind,
         config: LocalConfigStore,
+        target: Option<(String, Option<String>)>,
+        emit: impl Fn(Value) -> () + Send + Sync + 'static,
+    ) -> Result<bool, String> {
+        self.start_with_runtime(agent, kind, config, None, target, emit)
+    }
+
+    pub fn start_with_runtime(
+        &self,
+        agent: &str,
+        kind: CliTaskKind,
+        config: LocalConfigStore,
+        runtime: Option<crate::runtime::RuntimeManager>,
         target: Option<(String, Option<String>)>,
         emit: impl Fn(Value) -> () + Send + Sync + 'static,
     ) -> Result<bool, String> {
@@ -850,6 +863,24 @@ impl CliTaskRegistry {
         };
 
         let (task_id, cancel_rx) = self.begin(agent, kind)?;
+        let (maintenance_guard, drained_handles) = if let Some(ref mgr) = runtime {
+            match mgr.begin_maintenance(agent) {
+                Ok((guard, drained)) => (Some(guard), drained),
+                Err(err) => {
+                    self.finish(agent, task_id);
+                    return Err(match err {
+                        crate::runtime::RuntimeError::AgentBusy { .. } => "agent_busy".to_owned(),
+                        crate::runtime::RuntimeError::MaintenanceActive { .. } => {
+                            "cli_task_busy".to_owned()
+                        }
+                        other => other.to_string(),
+                    });
+                }
+            }
+        } else {
+            (None, Vec::new())
+        };
+
         let pool_pause = (agent == "agy").then(super::acp_pool::pause_and_clear);
         let agent_owned = agent.to_owned();
         let registry = self.clone();
@@ -857,7 +888,20 @@ impl CliTaskRegistry {
         emit(json!({ "agent": agent_owned, "phase": "running" }));
 
         tauri::async_runtime::spawn(async move {
+            let _maintenance_guard = maintenance_guard;
             let _pool_pause = pool_pause;
+            // 先等待全部已排空受管进程退出释放 Windows 文件锁，再启动登录/更新/安装子进程。
+            if !drained_handles.is_empty() {
+                let mut set = tokio::task::JoinSet::new();
+                for handle in drained_handles {
+                    set.spawn(async move {
+                        handle
+                            .shutdown(crate::runtime::manager::DEFAULT_SHUTDOWN_GRACE)
+                            .await;
+                    });
+                }
+                while set.join_next().await.is_some() {}
+            }
             let mut unsupported_login_line: Option<String> = None;
             let mut last_emitted: Option<(String, bool)> = None;
             let outcome = run_cli_process(
@@ -903,38 +947,40 @@ impl CliTaskRegistry {
             )
             .await;
 
-            match outcome {
+            let final_payload = match outcome {
                 CliProcessOutcome::Completed { .. } => {
                     let manual = config.cli_path(&agent_owned);
                     let env = probe_agent(&agent_owned, manual.as_deref(), proxy.as_deref()).await;
-                    if let Some(code) = verification_error(
-                        kind, &env, target.as_ref(),
-                    ) {
+                    if let Some(code) = verification_error(kind, &env, target.as_ref()) {
                         let message = target.as_ref().and_then(|(path, version)| match code {
-                            "update_path_changed" => Some(format!("{path} → {}", env.path.as_deref()?)),
-                            "update_version_mismatch" => Some(format!("{} / {}", env.version.as_deref()?, version.as_deref()?)),
+                            "update_path_changed" => {
+                                Some(format!("{path} → {}", env.path.as_deref()?))
+                            }
+                            "update_version_mismatch" => Some(format!(
+                                "{} / {}",
+                                env.version.as_deref()?,
+                                version.as_deref()?
+                            )),
                             _ => None,
                         });
-                        emit(json!({
+                        json!({
                             "agent": agent_owned, "phase": "failed", "env": env,
                             "messageCode": code, "message": message,
-                        }));
+                        })
                     } else {
-                        emit(json!({
+                        json!({
                             "agent": agent_owned,
                             "phase": "completed",
                             "env": env,
-                        }));
+                        })
                     }
                 }
-                CliProcessOutcome::Cancelled => {
-                    emit(json!({
-                        "agent": agent_owned,
-                        "phase": "cancelled",
-                        "messageCode": codes.cancelled,
-                        "message": codes.cancelled_msg,
-                    }));
-                }
+                CliProcessOutcome::Cancelled => json!({
+                    "agent": agent_owned,
+                    "phase": "cancelled",
+                    "messageCode": codes.cancelled,
+                    "message": codes.cancelled_msg,
+                }),
                 other => {
                     let (code, message, auth_url) =
                         map_process_failure(kind, codes, other, unsupported_login_line);
@@ -947,10 +993,14 @@ impl CliTaskRegistry {
                     if let Some(url) = auth_url {
                         payload["authUrl"] = json!(url);
                     }
-                    emit(payload);
+                    payload
                 }
-            }
+            };
+            // 先释放池暂停、维护锁和任务槽，再发送终态事件，避免前端收到终态后立即重试撞锁。
+            drop(_pool_pause);
+            drop(_maintenance_guard);
             registry.finish(&agent_owned, task_id);
+            emit(final_payload);
         });
 
         Ok(true)

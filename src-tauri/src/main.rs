@@ -6,6 +6,8 @@ mod cli_commands;
 mod config;
 mod fs;
 mod git;
+mod runtime;
+mod runtime_contract;
 mod terminal;
 mod tray;
 mod window_layout;
@@ -235,6 +237,7 @@ pub(crate) fn clear_agent_caches(
     model_cache: &agent::ModelCache,
     history_cache: &agent::HistoryCache,
     usage_cache: &agent::UsageCache,
+    runtime: &runtime::RuntimeManager,
     agent: &str,
 ) {
     model_cache.clear_agent(agent);
@@ -243,6 +246,10 @@ pub(crate) fn clear_agent_caches(
     if agent == "agy" {
         agent::acp_pool::clear_all();
     }
+    runtime::ShutdownHandle::spawn_all(
+        runtime.invalidate_agent(agent),
+        runtime::manager::DEFAULT_SHUTDOWN_GRACE,
+    );
     state
         .lock()
         .unwrap()
@@ -1387,6 +1394,7 @@ fn main() {
             app.manage(DefaultAttachmentsDir(default_attachments_dir.clone()));
             app.manage(local_config.clone());
             app.manage(cli_tasks);
+            app.manage(runtime::RuntimeManager::default());
             app.manage(terminal::TerminalManager::default());
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
@@ -1583,6 +1591,9 @@ fn main() {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(layout) = app_handle.try_state::<window_layout::Layout>() { layout.save(); }
                 agent::acp_pool::clear_all();
+                if let Some(runtime) = app_handle.try_state::<runtime::RuntimeManager>() {
+                    runtime.kill_all_now();
+                }
                 app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
                 app_handle.state::<terminal::TerminalManager>().close_all();
             }

@@ -26,13 +26,18 @@ struct Tray {
     quit: MenuItem<tauri::Wry>,
 }
 fn running(app: &AppHandle) -> usize {
-    app.state::<Shared>()
+    let legacy = app
+        .state::<Shared>()
         .lock()
         .unwrap()
         .sessions
         .values()
         .filter(|s| s.busy)
-        .count()
+        .count();
+    let managed = app
+        .try_state::<crate::runtime::RuntimeManager>()
+        .map_or(0, |m| m.active_work_session_count());
+    legacy + managed
 }
 pub fn refresh(app: &AppHandle) {
     let handle = app.clone();

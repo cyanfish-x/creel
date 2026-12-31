@@ -1,4 +1,4 @@
-use crate::{adapters, agent, clear_agent_caches, config, Shared};
+use crate::{adapters, agent, clear_agent_caches, config, runtime, Shared};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, State};
@@ -61,6 +61,7 @@ pub async fn pick_cli_executable(
     model_cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     agent: String,
     title: Option<String>,
     filter_name: Option<String>,
@@ -124,6 +125,7 @@ pub async fn pick_cli_executable(
         model_cache.inner(),
         history_cache.inner(),
         usage_cache.inner(),
+        runtime_mgr.inner(),
         &agent,
     );
     let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
@@ -138,6 +140,7 @@ pub async fn clear_cli_executable(
     model_cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     agent: String,
 ) -> Result<agent::env::CliEnvStatus, String> {
     if !adapters::registry().contains(&agent) {
@@ -149,6 +152,7 @@ pub async fn clear_cli_executable(
         model_cache.inner(),
         history_cache.inner(),
         usage_cache.inner(),
+        runtime_mgr.inner(),
         &agent,
     );
     let proxy = config::resolve_effective_proxy(&local_config.proxy_config());
@@ -159,15 +163,23 @@ fn start_cli_task(
     app: &tauri::AppHandle,
     local_config: &config::LocalConfigStore,
     tasks: &agent::env::CliTaskRegistry,
+    runtime_mgr: &runtime::RuntimeManager,
     agent: &str,
     kind: agent::env::CliTaskKind,
     target: Option<(String, Option<String>)>,
     event_name: &'static str,
 ) -> Result<Value, String> {
     let handle = app.clone();
-    let started = tasks.start(agent, kind, local_config.clone(), target, move |payload| {
-        let _ = handle.emit(event_name, payload);
-    })?;
+    let started = tasks.start_with_runtime(
+        agent,
+        kind,
+        local_config.clone(),
+        Some(runtime_mgr.clone()),
+        target,
+        move |payload| {
+            let _ = handle.emit(event_name, payload);
+        },
+    )?;
     Ok(json!({ "started": started }))
 }
 
@@ -188,12 +200,14 @@ pub fn start_cli_login(
     app: tauri::AppHandle,
     local_config: State<'_, config::LocalConfigStore>,
     tasks: State<'_, agent::env::CliTaskRegistry>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     agent: String,
 ) -> Result<Value, String> {
     start_cli_task(
         &app,
         local_config.inner(),
         tasks.inner(),
+        runtime_mgr.inner(),
         &agent,
         agent::env::CliTaskKind::Login,
         None,
@@ -217,6 +231,7 @@ pub fn start_cli_update(
     app: tauri::AppHandle,
     local_config: State<'_, config::LocalConfigStore>,
     tasks: State<'_, agent::env::CliTaskRegistry>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     agent: String,
 ) -> Result<Value, String> {
     // 与 send 在同一把锁下检查并登记，避免两者同时启动。
@@ -228,6 +243,7 @@ pub fn start_cli_update(
         &app,
         local_config.inner(),
         tasks.inner(),
+        runtime_mgr.inner(),
         &agent,
         agent::env::CliTaskKind::Update,
         Some((path.ok_or("Missing CLI path")?, version)),
@@ -248,12 +264,14 @@ pub fn start_cli_install(
     app: tauri::AppHandle,
     local_config: State<'_, config::LocalConfigStore>,
     tasks: State<'_, agent::env::CliTaskRegistry>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     agent: String,
 ) -> Result<Value, String> {
     start_cli_task(
         &app,
         local_config.inner(),
         tasks.inner(),
+        runtime_mgr.inner(),
         &agent,
         agent::env::CliTaskKind::Install,
         None,
@@ -289,12 +307,17 @@ pub fn get_proxy_config(local_config: State<'_, config::LocalConfigStore>) -> Va
 #[tauri::command]
 pub fn set_proxy_config(
     local_config: State<'_, config::LocalConfigStore>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     mode: config::ProxyMode,
     url: Option<String>,
 ) -> Result<Value, String> {
     let saved = local_config.set_proxy_config(mode, url)?;
     config::set_runtime_proxy_config(saved.clone());
     agent::acp_pool::clear_all();
+    runtime::ShutdownHandle::spawn_all(
+        runtime_mgr.invalidate_all(),
+        runtime::manager::DEFAULT_SHUTDOWN_GRACE,
+    );
     Ok(proxy_config_payload(&saved))
 }
 
@@ -344,6 +367,7 @@ pub async fn save_custom_agent(
     model_cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     agent: config::CustomAgentConfig,
 ) -> Result<Vec<adapters::AgentDescriptor>, String> {
     let agent_id = agent.id.trim().to_ascii_lowercase();
@@ -354,6 +378,7 @@ pub async fn save_custom_agent(
         model_cache.inner(),
         history_cache.inner(),
         usage_cache.inner(),
+        runtime_mgr.inner(),
         &agent_id,
     );
     let descriptors = adapters::registry().descriptors();
@@ -369,6 +394,7 @@ pub async fn delete_custom_agent(
     model_cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
     id: String,
 ) -> Result<Vec<adapters::AgentDescriptor>, String> {
     if adapters::registry().is_builtin_id(&id) {
@@ -381,6 +407,7 @@ pub async fn delete_custom_agent(
         model_cache.inner(),
         history_cache.inner(),
         usage_cache.inner(),
+        runtime_mgr.inner(),
         &id,
     );
     let descriptors = adapters::registry().descriptors();
