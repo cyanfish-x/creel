@@ -191,9 +191,15 @@ try {
   await conflictRow.waitFor({state:"hidden", timeout:5000});
   console.log("Git watcher: merge conflict UU, resolved M and abort passed");
   await gitSample.click({button:"right"});
-  await page.locator(".fileContextMenu").waitFor();
-  await page.keyboard.press("Escape");
-  await page.locator(".fileContextMenu").waitFor({state:"hidden"});
+  const gitMenu = page.locator(".fileContextMenu");
+  await gitMenu.waitFor();
+  assert.equal(await gitMenu.locator("button").count(), 5);
+  await gitMenu.locator("button").first().click();
+  const activeTab = page.locator('[role="tab"][aria-selected="true"]');
+  await activeTab.getByText("sample.txt", {exact:true}).waitFor();
+  await page.getByText("creel-preview-check", {exact:true}).first().waitFor();
+  await activeTab.getByRole("button", {name:"关闭 sample.txt"}).click();
+  await activeTab.getByText("Git", {exact:true}).waitFor();
   await page.locator(".overviewTrigger").click();
   await page.locator(".overviewNavItem").nth(1).click();
   const sample = page.locator(".fvTreeList").getByText("sample.txt");
@@ -214,7 +220,7 @@ try {
   await sample.click({button:"right"});
   const fileMenu = page.locator(".fileContextMenu");
   await fileMenu.waitFor();
-  assert.equal(await fileMenu.locator("button").count(), 4);
+  assert.equal(await fileMenu.locator("button").count(), 5);
   assert(await fileMenu.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   // Capture the app's writes without replacing the user's clipboard.
   await page.evaluate(() => {
@@ -222,7 +228,7 @@ try {
       configurable: true, value: async value => { window.copiedPath = value; },
     });
   });
-  for (const [index, expected] of [[1, "sample.txt"], [2, join(cwd, "sample.txt")]]) {
+  for (const [index, expected] of [[2, "sample.txt"], [3, join(cwd, "sample.txt")]]) {
     await fileMenu.locator("button").nth(index).click();
     assert.equal(await page.evaluate(() => window.copiedPath), expected);
     await sample.click({button:"right"});
@@ -232,7 +238,7 @@ try {
     [...el.querySelectorAll("button")].indexOf(document.activeElement));
   assert.equal(await focusedItem(), 0);
   await page.keyboard.press("ArrowUp");
-  assert.equal(await focusedItem(), 3);
+  assert.equal(await focusedItem(), 4);
   await page.keyboard.press("ArrowDown");
   assert.equal(await focusedItem(), 0);
   await page.keyboard.press("End");
@@ -287,6 +293,12 @@ try {
   await tree.waitFor({state:"hidden"});
   await showTree();
   await page.locator(".fvTreeRow.active").click();
+  await tree.waitFor({state:"hidden"});
+  await showTree();
+  await page.locator(".fvTreeRow.active").click({button:"right"});
+  await fileMenu.waitFor();
+  await fileMenu.locator("button").first().click();
+  await fileMenu.waitFor({state:"hidden"});
   await tree.waitFor({state:"hidden"});
   await page.locator(".dockMaxToggle").click();
   const treeGrip = page.locator(".fvTreeGrip");

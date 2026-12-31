@@ -289,6 +289,7 @@ export function GitPanel({project,activity,active=true,autoFetchMode="upstream",
   e.stopPropagation();
   toggleMenu(false);
   setCtxMenu({left:e.clientX,top:e.clientY,path:file.path,isDir:file.path.endsWith("/"),
+    canOpen:!file.submodule && !file.path.endsWith("/"),
     canAdd:!file.submodule && !file.path.endsWith("/"),
     deleted:file.work==="D" || (file.index==="D" && !file.conflict)});
  }

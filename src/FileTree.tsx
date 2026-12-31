@@ -157,7 +157,7 @@ export function FileTree({ projectId, projectLabel, path, layout, onOpenFile, se
           </div>
         </aside>
       {target && <FileContextMenu target={target} onClose={() => setTarget(null)}
-        onReveal={file => void reveal(file, false)} notify={setNotice} />}
+        onReveal={file => void reveal(file, false)} onOpened={closeOverlay} notify={setNotice} />}
     </>
   );
 }

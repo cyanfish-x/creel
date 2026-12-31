@@ -836,17 +836,6 @@ function App({
     void deleteAttachment(imgId);
   }, []);
   const project = normalizeProject(current.project);
-  const fileActionsValue = useMemo(
-    () => ({
-      root: project.path,
-      add: (path: string) => {
-        setDockMax(false);
-        if (innerWidth <= 1040) setDock(false);
-        input.current?.insertFile(path);
-      },
-    }),
-    [project.path],
-  );
   const activeTargetRef = useRef({
     id: active,
     agent,
@@ -891,6 +880,18 @@ function App({
       setDock(true);
     },
     [native, noProj, project.id, project.path, active],
+  );
+  const fileActionsValue = useMemo(
+    () => ({
+      root: project.path,
+      add: (path: string) => {
+        setDockMax(false);
+        if (innerWidth <= 1040) setDock(false);
+        input.current?.insertFile(path);
+      },
+      open: (path: string) => openFilePreview(path),
+    }),
+    [project.path, openFilePreview],
   );
   const {
     previewImg,
