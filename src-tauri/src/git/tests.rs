@@ -203,19 +203,20 @@ async fn stash_edge_cases_and_non_zero_index() {
         .contains("GIT_STALE"));
 }
 
+fn configure_test_repo(repo: &Repo, name: &str, email: &str) {
+    let config_path = repo.git_dir.join("config");
+    let mut raw = fs::read_to_string(&config_path).unwrap();
+    raw.push_str(&format!(
+        "\n[user]\n\tname = {name}\n\temail = {email}\n[commit]\n\tgpgSign = false\n[core]\n\thooksPath = disabled-hooks\n\tautocrlf = false\n"
+    ));
+    fs::write(config_path, raw).unwrap();
+}
+
 async fn init() -> (tempfile::TempDir, Repo) {
     let tmp = tempfile::tempdir().unwrap();
     let repo = Repo::from_dir(tmp.path().to_owned());
     repo.git(&["init", "-b", "main"]).await.unwrap();
-    for (k, v) in [
-        ("user.name", "Creel Test"),
-        ("user.email", "test@example.invalid"),
-        ("commit.gpgSign", "false"),
-        ("core.hooksPath", "disabled-hooks"),
-        ("core.autocrlf", "false"),
-    ] {
-        repo.git(&["config", k, v]).await.unwrap();
-    }
+    configure_test_repo(&repo, "Creel Test", "test@example.invalid");
     (tmp, repo)
 }
 async fn req(repo: &Repo, op: &str) -> Request {
@@ -513,9 +514,8 @@ async fn merge_conflict_block_resolve_continue_abort_and_batch_stage() {
     assert_eq!(repo.status().await.unwrap().operation, "");
 }
 
-#[tokio::test]
-async fn delete_modify_conflict_and_diverged_sync() {
-    let (_tmp, repo) = init().await;
+async fn init_with_remote() -> (tempfile::TempDir, Repo, tempfile::TempDir) {
+    let (tmp, repo) = init().await;
     let bare = tempfile::tempdir().unwrap();
     repo.git(&["init", "--bare", "-b", "main", bare.path().to_str().unwrap()])
         .await
@@ -523,17 +523,16 @@ async fn delete_modify_conflict_and_diverged_sync() {
     repo.git(&["remote", "add", "origin", bare.path().to_str().unwrap()])
         .await
         .unwrap();
-
-    let f_a = repo.root.join("a.txt");
-    let f_b = repo.root.join("b.txt");
-    fs::write(&f_a, "base\n").unwrap();
+    fs::write(repo.root.join("a.txt"), "base\n").unwrap();
     run(&repo, "stage").await;
     run(&repo, "commit").await;
     let mut publish = req(&repo, "publish").await;
     publish.remote = "origin".into();
     repo.execute(&publish).await.unwrap();
+    (tmp, repo, bare)
+}
 
-    // Create diverged commit on remote via second clone
+async fn clone_other(repo: &Repo, bare: &tempfile::TempDir) -> (tempfile::TempDir, Repo) {
     let clone_dir = tempfile::tempdir().unwrap();
     repo.git(&[
         "clone",
@@ -543,25 +542,31 @@ async fn delete_modify_conflict_and_diverged_sync() {
     .await
     .unwrap();
     let other_repo = Repo::from_dir(clone_dir.path().to_owned());
-    for (k, v) in [
-        ("user.name", "Other"),
-        ("user.email", "other@example.invalid"),
-        ("commit.gpgSign", "false"),
-        ("core.autocrlf", "false"),
-    ] {
-        other_repo.git(&["config", k, v]).await.unwrap();
-    }
-    fs::write(other_repo.root.join("remote.txt"), "r1\n").unwrap();
-    run(&other_repo, "stage").await;
-    run(&other_repo, "commit").await;
-    run(&other_repo, "push").await;
+    configure_test_repo(&other_repo, "Other", "other@example.invalid");
+    (clone_dir, other_repo)
+}
 
-    // Local non-overlapping commit
-    fs::write(&f_b, "local\n").unwrap();
-    run(&repo, "stage").await;
-    run(&repo, "commit").await;
+async fn commit_remote_file(other_repo: &Repo, name: &str, content: &str) {
+    fs::write(other_repo.root.join(name), content).unwrap();
+    other_repo.git(&["add", "--", name]).await.unwrap();
+    other_repo.git(&["commit", "-m", "remote commit"]).await.unwrap();
+    other_repo.git(&["push"]).await.unwrap();
+}
+
+async fn commit_local_file(repo: &Repo, name: &str, content: &str) {
+    fs::write(repo.root.join(name), content).unwrap();
+    repo.git(&["add", "--", name]).await.unwrap();
+    repo.git(&["commit", "-m", "local commit"]).await.unwrap();
+}
+
+#[tokio::test]
+async fn sync_merges_and_respects_pull_rebase() {
+    let (_tmp, repo, bare) = init_with_remote().await;
+    let (_clone_dir, other_repo) = clone_other(&repo, &bare).await;
 
     // Default sync automatically merges and pushes when pull.rebase is unset/false
+    commit_remote_file(&other_repo, "remote.txt", "r1\n").await;
+    commit_local_file(&repo, "b.txt", "local\n").await;
     run(&repo, "sync").await;
     let s = repo.status().await.unwrap();
     assert_eq!(s.ahead, 0);
@@ -574,15 +579,9 @@ async fn delete_modify_conflict_and_diverged_sync() {
     assert_eq!(merge_parents.split_whitespace().count(), 3); // HEAD + 2 parents
 
     // Respect pull.rebase = true on default sync (linear history)
-    run(&other_repo, "pull").await;
-    fs::write(other_repo.root.join("remote2.txt"), "r2\n").unwrap();
-    run(&other_repo, "stage").await;
-    run(&other_repo, "commit").await;
-    run(&other_repo, "push").await;
-
-    fs::write(repo.root.join("local2.txt"), "l2\n").unwrap();
-    run(&repo, "stage").await;
-    run(&repo, "commit").await;
+    other_repo.git(&["pull"]).await.unwrap();
+    commit_remote_file(&other_repo, "remote2.txt", "r2\n").await;
+    commit_local_file(&repo, "local2.txt", "l2\n").await;
     repo.git(&["config", "pull.rebase", "true"]).await.unwrap();
     run(&repo, "sync").await;
     let rebase_parents = repo
@@ -590,18 +589,15 @@ async fn delete_modify_conflict_and_diverged_sync() {
         .await
         .unwrap();
     assert_eq!(rebase_parents.split_whitespace().count(), 2); // linear single parent
-    repo.git(&["config", "pull.rebase", "false"]).await.unwrap();
+}
 
-    // Diverged conflicting sync returns GIT_CONFLICT, stops in merge state, and does NOT push
-    run(&other_repo, "pull").await;
-    fs::write(other_repo.root.join("a.txt"), "remote-conflict\n").unwrap();
-    run(&other_repo, "stage").await;
-    run(&other_repo, "commit").await;
-    run(&other_repo, "push").await;
+#[tokio::test]
+async fn sync_conflict_stops_in_merge_without_pushing() {
+    let (_tmp, repo, bare) = init_with_remote().await;
+    let (_clone_dir, other_repo) = clone_other(&repo, &bare).await;
 
-    fs::write(&f_a, "local-conflict\n").unwrap();
-    run(&repo, "stage").await;
-    run(&repo, "commit").await;
+    commit_remote_file(&other_repo, "a.txt", "remote-conflict\n").await;
+    commit_local_file(&repo, "a.txt", "local-conflict\n").await;
     let err = repo.execute(&req(&repo, "sync").await).await.unwrap_err();
     assert!(err.contains("GIT_CONFLICT"), "unexpected error: {err}");
     let conflict_state = repo.status().await.unwrap();
@@ -618,16 +614,15 @@ async fn delete_modify_conflict_and_diverged_sync() {
     assert!(after_continue.ahead > 0);
     run(&repo, "push").await;
     assert_eq!(repo.status().await.unwrap().ahead, 0);
+}
 
-    // Explicit pull(mode="rebase") works even when pull.rebase=false
-    run(&other_repo, "pull").await;
-    fs::write(other_repo.root.join("remote3.txt"), "r3\n").unwrap();
-    run(&other_repo, "stage").await;
-    run(&other_repo, "commit").await;
-    run(&other_repo, "push").await;
-    fs::write(repo.root.join("local3.txt"), "l3\n").unwrap();
-    run(&repo, "stage").await;
-    run(&repo, "commit").await;
+#[tokio::test]
+async fn pull_ff_only_and_explicit_rebase() {
+    let (_tmp, repo, bare) = init_with_remote().await;
+    let (_clone_dir, other_repo) = clone_other(&repo, &bare).await;
+
+    commit_remote_file(&other_repo, "remote3.txt", "r3\n").await;
+    commit_local_file(&repo, "local3.txt", "l3\n").await;
     // Explicit pull.ff=only must reject diverged default pull rather than auto-merging
     repo.git(&["config", "pull.ff", "only"]).await.unwrap();
     assert!(repo.execute(&req(&repo, "pull").await).await.is_err());
@@ -642,21 +637,25 @@ async fn delete_modify_conflict_and_diverged_sync() {
         .unwrap();
     assert_eq!(explicit_rebase_parents.split_whitespace().count(), 2);
     run(&repo, "push").await;
+}
 
-    // Now test delete/modify conflict resolution with "ours" (delete)
+#[tokio::test]
+async fn delete_modify_conflict_resolves_ours() {
+    let (_tmp, repo) = init().await;
+    let f_a = repo.root.join("a.txt");
+    commit_local_file(&repo, "a.txt", "base\n").await;
+
     let mut br = req(&repo, "create").await;
     br.name = "del-branch".into();
     repo.execute(&br).await.unwrap();
-    fs::write(&f_a, "modified\n").unwrap();
-    run(&repo, "stage").await;
-    run(&repo, "commit").await;
+    commit_local_file(&repo, "a.txt", "modified\n").await;
 
     let mut sw = req(&repo, "switch").await;
     sw.name = "main".into();
     repo.execute(&sw).await.unwrap();
     fs::remove_file(&f_a).unwrap();
-    run(&repo, "stage").await;
-    run(&repo, "commit").await;
+    repo.git(&["add", "-A"]).await.unwrap();
+    repo.git(&["commit", "-m", "delete a"]).await.unwrap();
 
     assert!(repo.git(&["merge", "del-branch"]).await.is_err());
     let mut inspect = req(&repo, "conflicts").await;
@@ -673,6 +672,31 @@ async fn delete_modify_conflict_and_diverged_sync() {
     assert!(!f_a.exists());
     run(&repo, "continue").await;
     assert_eq!(repo.status().await.unwrap().operation, "");
+}
+
+#[test]
+fn has_stash_ref_checks_loose_packed_and_commondir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let git_dir = tmp.path().join(".git");
+    fs::create_dir_all(git_dir.join("refs")).unwrap();
+    let repo = Repo::from_dir(tmp.path().to_owned());
+    assert!(!repo.has_stash_ref());
+
+    fs::write(git_dir.join("packed-refs"), "# pack-refs\n0000000000000000000000000000000000000000 refs/heads/main\n").unwrap();
+    assert!(!repo.has_stash_ref());
+
+    fs::write(git_dir.join("packed-refs"), "# pack-refs\n0000000000000000000000000000000000000000 refs/stash\n").unwrap();
+    assert!(repo.has_stash_ref());
+
+    fs::remove_file(git_dir.join("packed-refs")).unwrap();
+    fs::write(git_dir.join("refs/stash"), "0000000000000000000000000000000000000000\n").unwrap();
+    assert!(repo.has_stash_ref());
+
+    let wt_dir = tmp.path().join("wt-git");
+    fs::create_dir_all(&wt_dir).unwrap();
+    fs::write(wt_dir.join("commondir"), git_dir.to_str().unwrap()).unwrap();
+    let wt_repo = Repo { root: tmp.path().to_owned(), git_dir: wt_dir };
+    assert!(wt_repo.has_stash_ref());
 }
 
 #[tokio::test]

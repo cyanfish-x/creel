@@ -2,7 +2,34 @@ use super::{parse_numstat, Repo, Request, Result, Stash, Status, STALE};
 use serde_json::{json, Value};
 
 impl Repo {
+    pub(super) fn has_stash_ref(&self) -> bool {
+        let common = std::fs::read_to_string(self.git_dir.join("commondir"))
+            .ok()
+            .map(|raw| {
+                let path = std::path::PathBuf::from(raw.trim());
+                if path.is_absolute() {
+                    path
+                } else {
+                    self.git_dir.join(path)
+                }
+            })
+            .unwrap_or_else(|| self.git_dir.clone());
+        // 元数据目录不可直读或使用 reftable 后端时，保守回退到 git stash list。
+        if !common.is_dir() || common.join("reftable").is_dir() {
+            return true;
+        }
+        if common.join("refs/stash").exists() || common.join("logs/refs/stash").exists() {
+            return true;
+        }
+        std::fs::read_to_string(common.join("packed-refs"))
+            .map(|raw| raw.lines().any(|line| line.ends_with(" refs/stash")))
+            .unwrap_or(false)
+    }
+
     pub(super) async fn stashes(&self) -> Result<(String, Vec<Stash>)> {
+        if !self.has_stash_ref() {
+            return Ok((String::new(), vec![]));
+        }
         let list = self
             .git(&["stash", "list", "--format=%H %ct %P%x09%gs"])
             .await?;

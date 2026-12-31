@@ -9,7 +9,9 @@
     "build": "bun run check && bun scripts/build.ts",
     "check": "tsc --noEmit",
     "coverage": "bun scripts/coverage.ts",
-    "verify": "bun run check && bun test && cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "verify:web": "bun run check && bun test",
+    "verify:rust": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "verify": "bun run verify:web && bun run verify:rust",
     "release": "bun scripts/release.ts",
     "tauri": "bun scripts/tauri.ts",
     "test:desktop": "bun run dev:verify node scripts/desktop-smoke.mjs"

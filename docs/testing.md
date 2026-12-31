@@ -1,6 +1,12 @@
 # Creel 测试维护
 
-在仓库根目录按 [README](../README.md) 配好 Bun、Cargo、Windows 编译工具并安装依赖。提交前跑 `bun run verify`。任一步失败都会中止，修复后重跑整条命令。首次编译可能下载依赖，测试本身不启动 CLI、不读取账户。
+在仓库根目录按 [README](../README.md) 配好 Bun、Cargo、Windows 编译工具并安装依赖。提交前按改动范围分级验证：
+
+- **仅前端（TS/TSX/CSS/文案）**：`bun run verify:web`（`tsc --noEmit` + 全量 `bun test`，约 8 秒）。
+- **仅 Rust**：`bun run verify:rust`（`cargo test --locked --manifest-path src-tauri/Cargo.toml`）。
+- **跨前后端契约、构建配置、依赖变更或发版**：`bun run verify`（串联以上两项）。`scripts/release.ts` 发版前仍强制执行全量 `bun run verify`。
+
+任一步失败都会中止，修复后重跑对应命令。首次编译可能下载依赖，测试本身不启动 CLI、不读取账户。
 
 Windows 商店版 Codex 已安装且启动过时，可运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml installed_codex_desktop_matches_registered_package -- --ignored`，只读核对注册包与桌面端解包程序。
 
