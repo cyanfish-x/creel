@@ -1,6 +1,10 @@
 // 与 prototype/index.html 共用图形路径。
 
 export const ICON_PATHS: Record<string, string> = {
+  globe: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20",
+  back: "M20 12H4m7-7-7 7 7 7",
+  forward: "M4 12h16m-7-7 7 7-7 7",
+  dev: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
   git: "M6 3v12m0 0a3 3 0 1 0 .01 0M18 3a3 3 0 1 0 .01 0M18 9q0 9-9 9",
   minus: "M5 12h14",
   refresh: "M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6M4 13a8 8 0 0 0 14 4l3-3m0 6v-6h-6",

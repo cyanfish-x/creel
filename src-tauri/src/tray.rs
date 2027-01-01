@@ -203,7 +203,7 @@ pub async fn task_notification(
             .title("Creel")
             .text1(&message)
             .on_activated(move |_| {
-                let _ = app.emit("tray-select", &chat);
+                let _ = app.emit_to("main", "tray-select", &chat);
                 restore(&app);
                 Ok(())
             })

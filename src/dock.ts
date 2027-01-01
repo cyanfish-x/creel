@@ -2,7 +2,7 @@ import { baseName } from "./fs";
 import { normalizeAbsoluteFilePath } from "./fileRef";
 
 export type TabScope = "chat" | "project" | "global";
-export type TabKind = "git" | "file" | "diff" | "terminal";
+export type TabKind = "git" | "file" | "diff" | "terminal" | "browser";
 
 export type DockContext = {
   projectId: number;
@@ -34,7 +34,17 @@ export type TerminalPayload = {
   seq: number;
 };
 
+export type BrowserTab = {
+  id: string;
+  kind: "browser";
+  scope: "project";
+  scopeKey: string;
+  title: string;
+  payload: { projectId: number; initialUrl?: string };
+};
+
 export type DockTab =
+  | BrowserTab
   | {
       id: string;
       kind: "git";
@@ -77,7 +87,7 @@ export type TabRegistration = {
 
 /**
  * 右侧边栏可扩展标签注册表。
- * 后续新增终端/浏览器等工具时，只需在这里追加定义并接入渲染器。
+ * 后续新增工具时，只需在这里追加定义并接入渲染器。
  */
 export const TAB_REGISTRY: readonly TabRegistration[] = [
   {
@@ -90,6 +100,12 @@ export const TAB_REGISTRY: readonly TabRegistration[] = [
     kind: "file",
     icon: "file",
     scope: "chat",
+    singleton: false,
+  },
+  {
+    kind: "browser",
+    icon: "globe",
+    scope: "project",
     singleton: false,
   },
   {
@@ -392,6 +408,21 @@ export function openDiffTab(
     tabs,
     activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
     recentFiles: { ...state.recentFiles, [ctx.projectId]: nextRecent },
+  };
+}
+
+export function openBrowserTab(state: DockState, ctx: DockContext, initialUrl?: string): DockState {
+  const uid = state.nextTabUid ?? 1;
+  const id = "browser:" + ctx.projectId + ":" + uid;
+  const tab: BrowserTab = {
+    id, kind: "browser", scope: "project", scopeKey: String(ctx.projectId),
+    title: "", payload: { projectId: ctx.projectId, initialUrl },
+  };
+  return {
+    ...state,
+    tabs: [...state.tabs, tab],
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
+    nextTabUid: uid + 1,
   };
 }
 

@@ -326,7 +326,7 @@ pub(crate) fn schedule(app: &tauri::AppHandle, reload: bool) {
             )
             .await
         {
-            let _ = app.emit("history-index-updated", ID);
+            let _ = app.emit_to("main", "history-index-updated", ID);
         }
     });
 }

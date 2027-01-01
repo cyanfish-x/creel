@@ -5,6 +5,7 @@ import { useStrings } from "./i18n";
 import { GitPanel } from "./GitPanel";
 import { FileTab } from "./FileTab";
 import { DiffTab } from "./DiffTab";
+import { BrowserPane, useBrowserHost } from "./BrowserPane";
 import { TerminalTab } from "./TerminalTab";
 import type { Status } from "./git";
 import type { GitAutoFetchMode } from "./settings";
@@ -17,6 +18,7 @@ import {
   openEmptyFileTab,
   openFileTab,
   openGitTab,
+  openBrowserTab,
   openTerminalTab,
   showNewTab,
   visibleTabs,
@@ -84,6 +86,7 @@ export function DockPanel({
 
   const tabs = visibleTabs(state, ctx);
   const currentId = activeTabId(state, ctx);
+  const browser = useBrowserHost(state, setState, ctx, dockOpen ? currentId : null);
   const recentFiles = state.recentFiles[ctx.projectId] ?? [];
 
   function launch(kind: TabKind) {
@@ -91,18 +94,22 @@ export function DockPanel({
       setState((prev) => openGitTab(prev, ctx));
     } else if (kind === "file") {
       setState((prev) => openEmptyFileTab(prev, ctx, s.openFile.label));
+    } else if (kind === "browser") {
+      setState((prev) => openBrowserTab(prev, ctx));
     } else if (kind === "terminal") {
       setState((prev) => openTerminalTab(prev, ctx));
     }
   }
 
   function tabTitle(tab: DockTab): string {
+    if (tab.kind === "browser") return browser.pages[tab.id]?.title || s.dock.tabs.browser.label;
     return tab.kind === "terminal"
       ? s.dock.terminalTitle(tab.payload.seq)
       : tab.title;
   }
 
   function tabIcon(tab: DockTab): string {
+    if (tab.kind === "browser") return "globe";
     if (tab.kind === "git") return "git";
     if (tab.kind === "diff") return "diff";
     if (tab.kind === "terminal") return "term";
@@ -259,8 +266,8 @@ export function DockPanel({
       <div className={dockCx("dockContent")}>
         {tabs
           .filter(
-            (t): t is Exclude<DockTab, { kind: "terminal" }> =>
-              t.kind !== "terminal",
+            (t): t is Exclude<DockTab, { kind: "terminal" | "browser" }> =>
+              t.kind !== "terminal" && t.kind !== "browser",
           )
           .map((tab) => {
             const isActive = tab.id === currentId;
@@ -316,6 +323,13 @@ export function DockPanel({
               </div>
             );
           })}
+
+        {browser.tabs.map(tab => (
+          <div key={tab.id} className={dockCx("dockPane")} hidden={currentId !== tab.id} role="tabpanel">
+            <BrowserPane tab={tab} active={!!dockOpen && currentId === tab.id}
+              page={browser.pages[tab.id]} send={browser.send} />
+          </div>
+        ))}
 
         {state.tabs
           .filter(

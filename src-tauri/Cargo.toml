@@ -4,7 +4,7 @@ version = "0.1.0-alpha.14"
 edition = "2021"
 
 [features]
-browser-probe = ["dep:wry", "dep:webview2-com", "dep:windows-core"]
+browser-probe = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -30,9 +30,9 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 notify = "8"
 
 [target.'cfg(windows)'.dependencies]
-wry = { version = "0.58.2", default-features = false, features = ["os-webview"], optional = true }
-webview2-com = { version = "0.39", optional = true }
-windows-core = { version = "0.62", optional = true }
+wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
+webview2-com = { version = "0.39" }
+windows-core = { version = "0.62" }
 winreg = "0.56"
 tauri-winrt-notification = "0.7"
 windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

@@ -90,7 +90,7 @@ impl TauriZCodeSink {
 
 impl ZCodeEventSink for TauriZCodeSink {
     fn emit_envelope(&self, envelope: &SessionEventEnvelope) {
-        let _ = self.app.emit(RUNTIME_SESSION_EVENT, envelope);
+        let _ = self.app.emit_to("main", RUNTIME_SESSION_EVENT, envelope);
     }
 
     fn on_session_committed(&self, session_id: &str, native_id: &str) {

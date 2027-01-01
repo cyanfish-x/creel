@@ -648,6 +648,14 @@ export const zhCN: Strings = {
     tabsAria: "右侧栏标签页",
     diffTitleSuffix: (path: string) => `${path}（差异）`,
     diffBadge: "差异",
+    browser: {
+      back: "后退", forward: "前进", refresh: "刷新", dev: "打开开发者工具",
+      address: "地址栏", placeholder: "输入网址", open: "打开网页", hint: "输入本地服务地址",
+      loading: "正在加载…", failed: "无法连接到服务器", retry: "重试",
+      check: "请确认服务已启动，并检查端口。", invalid: "请输入有效网址",
+      blocked: "当前仅支持本机开发服务", crashed: "网页进程已退出",
+      profile: "无法确认浏览器存储隔离", unavailable: "无法打开浏览器",
+    },
     terminalTitle: (seq: number) => `终端 ${seq}`,
     tabs: {
       git: {
@@ -658,6 +666,7 @@ export const zhCN: Strings = {
         label: "打开文件",
         description: "搜索并只读预览项目文件",
       },
+      browser: { label: "浏览器", description: "在对话旁预览本地网页" },
       terminal: {
         label: "终端",
         description: "在交互式 Shell 中运行项目命令",

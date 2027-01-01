@@ -177,7 +177,7 @@ fn start_cli_task(
         Some(runtime_mgr.clone()),
         target,
         move |payload| {
-            let _ = handle.emit(event_name, payload);
+            let _ = handle.emit_to("main", event_name, payload);
         },
     )?;
     Ok(json!({ "started": started }))
@@ -382,7 +382,7 @@ pub async fn save_custom_agent(
         &agent_id,
     );
     let descriptors = adapters::registry().descriptors();
-    let _ = app.emit("agents-updated", &descriptors);
+    let _ = app.emit_to("main", "agents-updated", &descriptors);
     Ok(descriptors)
 }
 
@@ -411,7 +411,7 @@ pub async fn delete_custom_agent(
         &id,
     );
     let descriptors = adapters::registry().descriptors();
-    let _ = app.emit("agents-updated", &descriptors);
+    let _ = app.emit_to("main", "agents-updated", &descriptors);
     Ok(descriptors)
 }
 

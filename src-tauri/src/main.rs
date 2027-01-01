@@ -289,7 +289,8 @@ fn spawn_usage_refresh(
         if let Some(adapter) = adapters::registry().get(&agent) {
             if let Ok(snap) = adapter.fetch_usage(&cwd, manual_path.as_deref()).await {
                 usage_cache.store(&agent, snap.clone());
-                let _ = handle.emit(
+                let _ = handle.emit_to(
+                    "main",
                     "usage-updated",
                     json!({"agent": agent, "snapshot": snap}),
                 );
@@ -315,7 +316,8 @@ async fn get_token_stats(
     if should_scan {
         let handle = app.clone();
         token_stats.trigger_background_scan(move |scanning, progress, has_new| {
-            let _ = handle.emit(
+            let _ = handle.emit_to(
+                "main",
                 "token-stats-updated",
                 json!({
                     "scanning": scanning,
@@ -1535,6 +1537,8 @@ fn verify_root() -> Option<PathBuf> {
 
 #[cfg(all(windows, debug_assertions, feature = "browser-probe"))]
 mod browser_probe;
+#[cfg(windows)]
+mod browser;
 
 fn main_commands(
     commands: impl Fn(tauri::ipc::Invoke) -> bool,
@@ -1549,6 +1553,11 @@ fn main_commands(
             let probe: fn(tauri::ipc::Invoke) -> bool =
                 tauri::generate_handler![browser_probe::browser_probe];
             return probe(invoke);
+        }
+        #[cfg(windows)]
+        if invoke.message.command() == "browser" {
+            let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![browser::browser];
+            return handler(invoke);
         }
         commands(invoke)
     }
@@ -1705,7 +1714,8 @@ fn main() {
                         if let Some(adapter) = adapters::registry().get(&list_agent) {
                             adapter.refresh_index(&handle, false);
                         }
-                        let _ = handle.emit(
+                        let _ = handle.emit_to(
+                            "main",
                             "sessions-updated",
                             json!({"agent": list_agent, "items": items}),
                         );
@@ -1726,8 +1736,21 @@ fn main() {
             window_layout::prepare(app, app_data_root, &mut config)?;
             // 后台验证由 Win32 负责显示窗口，最大化也走同一条显示路径。
             #[cfg(all(windows, debug_assertions))]
-            let verify_maximized = verify.is_some() && std::mem::take(&mut config.maximized);
+            let background = verify.is_some() && std::env::var("CREEL_VERIFY_FOREGROUND").as_deref() != Ok("1");
+            #[cfg(all(windows, debug_assertions))]
+            let verify_maximized = background && std::mem::take(&mut config.maximized);
+            #[cfg(windows)]
+            let trusted = app.config().build.dev_url.clone().filter(|_| tauri::is_dev())
+                .unwrap_or_else(|| "http://tauri.localhost/".parse().unwrap());
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            #[cfg(windows)]
+            let builder = builder
+                .on_navigation(move |url| url.origin() == trusted.origin() && url.path() == trusted.path())
+                .on_page_load(|_, payload| {
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                        browser::shutdown();
+                    }
+                });
             #[cfg(target_os = "windows")]
             let builder = builder
                 .decorations(false)
@@ -1738,7 +1761,7 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
             #[cfg(all(windows, debug_assertions))]
-            if verify.is_some() {
+            if background {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
                     GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, HWND_BOTTOM,
                     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
@@ -1854,6 +1877,8 @@ fn main() {
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(layout) = app_handle.try_state::<window_layout::Layout>() { layout.save(); }
+                #[cfg(windows)]
+                browser::shutdown();
                 agent::acp_pool::clear_all();
                 if let Some(runtime) = app_handle.try_state::<runtime::RuntimeManager>() {
                     runtime.kill_all_now();

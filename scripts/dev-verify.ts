@@ -4,6 +4,8 @@ import { join, resolve, sep } from "node:path";
 import { buildFrontend } from "./build";
 
 const command = Bun.argv.slice(2);
+const foreground = command[0] === "--foreground";
+if (foreground) command.shift();
 if (process.platform !== "win32" || !command.length) {
   throw new Error("Windows 用法：bun run dev:verify <验证命令> [参数...]");
 }
@@ -42,7 +44,7 @@ try {
     port: 0,
     fetch(req) {
       const pathname = new URL(req.url).pathname;
-      if (features.length && pathname.startsWith("/probe/")) {
+      if (pathname === "/browser-fixture" || (features.length && pathname.startsWith("/probe/"))) {
         return new Response("<body style='background:lime'>same origin</body>", {
           headers: { "Content-Type": "text/html" },
         });
@@ -83,7 +85,7 @@ try {
   app = Bun.spawn([resolve(target, "debug/creel.exe")], {
     cwd: work, windowsHide: true, stdout: "inherit", stderr: "inherit",
     env: {
-      ...process.env, CREEL_VERIFY_ROOT: root, CREEL_VERIFY_PORT: String(server.port),
+      ...process.env, CREEL_VERIFY_FOREGROUND: foreground ? "1" : "", CREEL_VERIFY_ROOT: root, CREEL_VERIFY_PORT: String(server.port),
       CREEL_VERIFY_CODEX: mockCodex ? "fixture" : "",
       HOME: root, CODEX_HOME: join(root, ".codex"),
       WEBVIEW2_USER_DATA_FOLDER: profile,
@@ -93,7 +95,7 @@ try {
   const url = await endpoint();
   runner = Bun.spawn(command, {
     stdout: "inherit", stderr: "inherit", stdin: "inherit",
-    env: { ...process.env, CREEL_CDP: url, CREEL_VERIFY_DIR: root },
+    env: { ...process.env, CREEL_CDP: url, CREEL_VERIFY_PID: String(app.pid), CREEL_VERIFY_FOREGROUND: foreground ? "1" : "", CREEL_VERIFY_DIR: root },
   });
   process.exitCode = await runner.exited;
 } finally {
