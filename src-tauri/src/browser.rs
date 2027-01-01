@@ -13,11 +13,16 @@ use wry::{WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 const PROFILE: &str = "creel-browser-v1";
 
-// 前台 P0 验收前只开放本机开发服务。重定向和子框架也走同一判断。
+// 地址栏、重定向、子框架和新标签共用策略，保留 Tauri 内部主机。
 fn allowed(raw: &str) -> bool {
     Url::parse(raw).is_ok_and(|url| {
         matches!(url.scheme(), "http" | "https")
-            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+            && url.host_str().is_some_and(|host| {
+                !matches!(
+                    host.trim_end_matches('.'),
+                    "asset.localhost" | "tauri.localhost" | "ipc.localhost"
+                )
+            })
             && url.username().is_empty()
             && url.password().is_none()
     })
@@ -579,13 +584,20 @@ mod tests {
 
     #[test]
     fn navigation_policy_checks_parsed_host_and_scheme() {
-        for url in ["http://localhost:5173", "https://127.0.0.1", "http://[::1]"] {
+        for url in [
+            "http://localhost:5173",
+            "https://127.0.0.1",
+            "http://[::1]",
+            "https://example.org",
+            "http://192.168.1.1",
+            "http://intranet",
+        ] {
             assert!(allowed(url), "{url}");
         }
         for url in [
             "file:///C:/",
             "javascript:alert(1)",
-            "http://localhost.example.com",
+            "https://ASSET.localhost.:8080",
             "http://localhost@host.example",
             "https://asset.localhost/",
             "http://tauri.localhost",

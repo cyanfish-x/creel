@@ -813,10 +813,10 @@ export const en = {
     },
     browser: {
       back: "Back", forward: "Forward", refresh: "Refresh", dev: "Open developer tools",
-      address: "Address bar", placeholder: "Enter URL", open: "Open a page", hint: "Enter a local server address",
+      address: "Address bar", placeholder: "Search or enter URL", open: "Open a page", hint: "Enter a URL or search terms",
       loading: "Loading…", failed: "Cannot connect to server", retry: "Retry",
-      check: "Check the server and port.", invalid: "Enter a valid URL",
-      blocked: "Only local development servers are available", crashed: "Page process exited",
+      check: "Check the address and your network connection.", invalid: "Enter a valid URL",
+      blocked: "This address is blocked", crashed: "Page process exited",
       profile: "Cannot verify browser storage isolation", unavailable: "Cannot open browser",
     },
     terminalTitle: (seq: number) => `Terminal ${seq}`,

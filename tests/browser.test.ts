@@ -27,7 +27,12 @@ test("address parsing keeps explicit schemes for native policy", () => {
   expect(browserAddress("site.example:443")).toBe("https://site.example/");
   expect(browserAddress("https://localhost")).toBe("https://localhost/");
   expect(browserAddress("file:///C:/test")).toBe("file:///C:/test");
-  expect(browserAddress("bad address")).toBe("");
+  expect(browserAddress("bad address")).toBe("https://www.bing.com/search?q=bad%20address");
+  expect(browserAddress("成都")).toBe("https://www.bing.com/search?q=%E6%88%90%E9%83%BD");
+  expect(browserAddress("192.168.1.2:8080")).toBe("http://192.168.1.2:8080/");
+  expect(browserAddress("intranet:8080")).toBe("http://intranet:8080/");
+  expect(browserAddress("github.com")).toBe("https://github.com/");
+  expect(browserAddress("https://")).toBe("");
 });
 
 test("late snapshots cannot replace newer revisions or generations", () => {

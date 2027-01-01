@@ -662,10 +662,10 @@ export const zhCN: Strings = {
     },
     browser: {
       back: "后退", forward: "前进", refresh: "刷新", dev: "打开开发者工具",
-      address: "地址栏", placeholder: "输入网址", open: "打开网页", hint: "输入本地服务地址",
+      address: "地址栏", placeholder: "搜索或输入网址", open: "打开网页", hint: "输入网址或搜索关键词",
       loading: "正在加载…", failed: "无法连接到服务器", retry: "重试",
-      check: "请确认服务已启动，并检查端口。", invalid: "请输入有效网址",
-      blocked: "当前仅支持本机开发服务", crashed: "网页进程已退出",
+      check: "请检查网址和网络连接。", invalid: "请输入有效网址",
+      blocked: "不允许访问此地址", crashed: "网页进程已退出",
       profile: "无法确认浏览器存储隔离", unavailable: "无法打开浏览器",
     },
     terminalTitle: (seq: number) => `终端 ${seq}`,

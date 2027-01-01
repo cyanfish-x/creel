@@ -24,7 +24,7 @@ const server = createServer((req, res) => {
     "Content-Type": "application/octet-stream",
   }).end("test");
   if (req.url === "/redirect") return res.writeHead(302, {Location: "/home"}).end();
-  if (req.url === "/external") return res.writeHead(302, {Location: "https://example.invalid/"}).end();
+  if (req.url === "/external") return res.writeHead(302, {Location: "http://demo.localhost:" + server.address().port + "/remote"}).end();
   res.writeHead(req.url === "/missing" ? 404 : 200, {"Content-Type": "text/html", "X-Frame-Options": "DENY"});
   res.end(`<title>Test ${req.url}</title><body style="background:orange">
     <button onclick="history.pushState({},'', '/route')">Route</button>
@@ -88,8 +88,8 @@ try {
     await page.waitForFunction(() => !document.querySelector(".gitDock").getAnimations().length);
     await page.locator(".gitDock").screenshot({path: join(process.env.CREEL_BROWSER_SHOTS, "creel-browser-blank.png")});
   }
-  await enter("https://example.invalid");
-  await page.getByText("当前仅支持本机开发服务").waitFor();
+  await enter("https://asset.localhost");
+  await page.getByText("不允许访问此地址").waitFor();
   assert.equal(ctx.pages().length, 1);
   const [first] = await Promise.all([ctx.waitForEvent("page"), enter(base.slice(7) + "/redirect")]);
   await first.getByText("Dev server").waitFor();
@@ -188,15 +188,25 @@ try {
   assert.equal(await page.evaluate(() => window.cancelledDownload), true);
   // 被宿主取消的外部协议不会提交新文档，等待原生拒绝提示。
   await first.getByText("External").click({noWaitAfter:true});
-  await page.getByText("当前仅支持本机开发服务").waitFor();
+  await page.getByText("不允许访问此地址").waitFor();
   assert.equal(first.url(), base+"/missing");
   await page.locator(".webEmpty:visible button").click();
   assert(await address.evaluate(el => el === document.activeElement && el.selectionEnd === el.value.length && el.selectionStart === 0));
   await enter(base+"/home");
   await first.waitForURL(base+"/home");
   await layout(true);
+  if (process.env.CREEL_BROWSER_ONLINE) {
+    await enter("example.com");
+    await first.getByText("This domain is for use in documentation").waitFor({timeout:20000});
+    console.log("public HTTPS OK");
+    await enter("webview2 docs");
+    await first.waitForURL(url => url.hostname.endsWith(".bing.com") &&
+      url.searchParams.get("q") === "webview2 docs", {waitUntil:"commit", timeout:20000});
+    console.log("search navigation OK");
+  }
   await enter(base+"/external");
-  await page.getByText("当前仅支持本机开发服务").waitFor();
+  await first.waitForURL("http://demo.localhost:" + port + "/remote");
+  await first.getByText("Dev server").waitFor();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
   await enter(base+"/retry");

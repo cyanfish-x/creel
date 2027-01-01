@@ -22,9 +22,20 @@ export function browserAddress(input: string) {
   const raw = input.trim();
   if (!raw) return "";
   try {
-    const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/?#]|$)/i.test(raw);
     const explicit = /^[a-z][\w+.-]*:/i.test(raw) && !/^[^/:]+:\d+(?:[/?#]|$)/.test(raw);
-    return new URL(explicit ? raw : (local ? "http://" : "https://") + raw).href;
+    if (explicit) return new URL(raw).href;
+
+    const authority = raw.split(/[/?#]/, 1)[0];
+    const singleWord = !/[.:/]/.test(raw) && !/^localhost$/i.test(authority);
+    if (/\s/.test(authority) || singleWord) {
+      return "https://www.bing.com/search?q=" + encodeURIComponent(raw);
+    }
+
+    const url = new URL("https://" + raw);
+    const host = url.hostname;
+    const local = !host.includes(".") || host.endsWith(".localhost") ||
+      /^(?:127|10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./.test(host);
+    return local ? new URL("http://" + raw).href : url.href;
   } catch {
     return "";
   }
