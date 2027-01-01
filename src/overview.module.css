@@ -78,12 +78,23 @@
 }
 
 .overviewHead {
+  position: relative;
+  z-index: 2;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 5px 8px 2px 12px;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.overviewBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .overviewHeading {
@@ -226,8 +237,6 @@
   border-top: 1px solid var(--popover-divider);
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  flex: 1;
 }
 
 .overviewSectionToggle {
@@ -328,12 +337,10 @@
 }
 
 .overviewTaskList {
-  overflow-y: auto;
   padding: 0 6px 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 310px;
 }
 
 .overviewEmpty {
@@ -478,9 +485,7 @@
 }
 
 .overviewStepList {
-  padding: 0 12px 10px 14px;
-  max-height: 220px;
-  overflow-y: auto;
+  padding: 2px 12px 10px 14px;
 }
 
 .overviewStepExplanation {
@@ -488,6 +493,7 @@
   line-height: 1.45;
   color: var(--muted);
   margin: 0 0 6px;
+  overflow-wrap: anywhere;
 }
 
 .overviewSteps {
@@ -553,6 +559,12 @@
 .overviewStepIcon svg {
   width: 12px;
   height: 12px;
+}
+
+.overviewStepTitle {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .overviewStepItem.completed .overviewStepIcon {

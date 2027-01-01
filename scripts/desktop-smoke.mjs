@@ -471,6 +471,75 @@ try {
   finish("subagent-demo");
   await page.locator("button.send:disabled").waitFor();
 
+  // 验证多步骤与多后台任务同时展开时，概览面板分区不重叠且可完整滚动到底部。
+  await editor.click();
+  await page.keyboard.insertText("overview-overflow");
+  await page.locator("button.send").click();
+  await checkTurn("overview-overflow", ["thread/resume", "desktop-permissions", "readOnly", "on-request"]);
+  const overflowOverview = page.locator(".overviewPopover.open");
+  await overflowOverview.waitFor();
+  await overflowOverview.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  const stepsToggle = overflowOverview.locator('button[aria-expanded]').filter({ hasText: "步骤" });
+  const tasksToggle = overflowOverview.locator('button[aria-expanded]').filter({ hasText: "后台任务" });
+  await stepsToggle.waitFor();
+  await tasksToggle.waitFor();
+  if ((await tasksToggle.getAttribute("aria-expanded")) !== "true") {
+    await tasksToggle.click();
+  }
+  await overflowOverview.getByText("推进 P9 阶段核心重构、边界兼容与全量回归验证").waitFor();
+  await overflowOverview.getByText("P10-Worker-Long-Title-Engine").waitFor();
+  await overflowOverview.evaluate(el =>
+    Promise.allSettled(
+      el.getAnimations({ subtree: true })
+        .filter(a => a.effect?.getTiming().iterations !== Infinity)
+        .map(a => a.finished),
+    ),
+  );
+  const layoutCheck = await overflowOverview.evaluate(pop => {
+    const body = pop.querySelector(".overviewBody");
+    const stepItems = pop.querySelectorAll("ol li");
+    const lastStep = stepItems[stepItems.length - 1];
+    const buttons = Array.from(pop.querySelectorAll("button[aria-expanded]"));
+    const tasksBtn = buttons.find(b => b.textContent?.includes("后台任务"));
+    const lastStepRect = lastStep.getBoundingClientRect();
+    const tasksBtnRect = tasksBtn.getBoundingClientRect();
+    const scrollable = body.scrollHeight > body.clientHeight;
+    body.scrollTop = body.scrollHeight;
+    const popRect = pop.getBoundingClientRect();
+    const allTasks = Array.from(pop.querySelectorAll("button[aria-expanded]"))
+      .filter(b => b.textContent?.includes("Worker-Long-Title-Engine") || b.textContent?.includes("worker"));
+    const lastTask = allTasks[allTasks.length - 1];
+    const lastTaskRect = lastTask.getBoundingClientRect();
+    return {
+      stepCount: stepItems.length,
+      taskCount: allTasks.length,
+      stepBottom: lastStepRect.bottom,
+      tasksTop: tasksBtnRect.top,
+      scrollable,
+      scrollHeight: body.scrollHeight,
+      clientHeight: body.clientHeight,
+      lastTaskBottom: lastTaskRect.bottom,
+      popBottom: popRect.bottom,
+      horizontalOverflow: body.scrollWidth > body.clientWidth + 1,
+    };
+  });
+  assert.equal(layoutCheck.stepCount, 8);
+  assert(layoutCheck.taskCount >= 10, `应渲染至少 10 个后台任务: ${JSON.stringify(layoutCheck)}`);
+  assert(
+    layoutCheck.stepBottom <= layoutCheck.tasksTop + 1,
+    `步骤区与后台任务区重叠: ${JSON.stringify(layoutCheck)}`,
+  );
+  assert(layoutCheck.scrollable, `概览主体应可滚动: ${JSON.stringify(layoutCheck)}`);
+  assert(
+    layoutCheck.lastTaskBottom <= layoutCheck.popBottom + 1,
+    `滚到底部后末条后台任务仍被裁切: ${JSON.stringify(layoutCheck)}`,
+  );
+  assert(!layoutCheck.horizontalOverflow, `概览主体出现横向溢出: ${JSON.stringify(layoutCheck)}`);
+  await page.keyboard.press("Escape");
+  await overflowOverview.waitFor({ state: "hidden" });
+  finish("overview-overflow");
+  await page.locator("button.send:disabled").waitFor();
+
   await page.locator(".thread").first().click({button:"right"});
   await page.locator(".threadMenu").waitFor();
   await page.keyboard.press("Escape");

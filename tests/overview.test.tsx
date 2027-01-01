@@ -422,6 +422,67 @@ test("latestStepPlan 返回最新含步骤轮次并在 OverviewPopover 默认展
   );
 });
 
+test("OverviewPopover 在多步骤与多后台任务时共用统一滚动主体 overviewBody", () => {
+  const steps = Array.from({ length: 8 }, (_, i) => ({
+    title: `推进 P${i + 1} 阶段任务与验证门禁`,
+    status: (i < 6 ? "completed" : i === 6 ? "in_progress" : "pending") as
+      | "completed"
+      | "in_progress"
+      | "pending",
+  }));
+  const blocks = Array.from({ length: 10 }, (_, i) => ({
+    id: `sub-${i + 1}`,
+    kind: "subAgent",
+    label: `Worker-${i + 1}`,
+    status: i === 0 ? "dispatched" : "completed",
+    duration: i === 0 ? undefined : (i + 1) * 60_000,
+    start: 1000 + i * 100,
+    subAgent: {
+      role: `P${i + 1} Sub-Agent Engineer`,
+      typeName: "fast-worker",
+      state: i === 0 ? "dispatched" : "completed",
+    },
+  }));
+  const chat = baseChat({
+    status: "running",
+    turns: [
+      {
+        question: "big task",
+        reply: "",
+        notice: "",
+        plan: { steps },
+        blocks,
+      },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    <I18nProvider preference="zh-CN" onChangePreference={() => {}}>
+      <OverviewPopover
+        open={true}
+        setOpen={() => {}}
+        onToggle={() => {}}
+        chat={chat}
+        gitStatus={null}
+        noProject={false}
+        canStopTurn={true}
+        onStopTurn={() => {}}
+        onOpenGit={() => {}}
+        onOpenFiles={() => {}}
+        onOpenTerminal={() => {}}
+        onLocateActivity={() => {}}
+      />
+    </I18nProvider>,
+  );
+  const bodyIdx = html.indexOf(`class="${overviewStyles.overviewBody} overviewBody"`);
+  const navIdx = html.indexOf(overviewStyles.overviewNav);
+  const stepsIdx = html.indexOf("推进 P8 阶段任务与验证门禁");
+  const tasksIdx = html.indexOf("P10 Sub-Agent Engineer");
+  expect(bodyIdx).toBeGreaterThan(-1);
+  expect(navIdx).toBeGreaterThan(bodyIdx);
+  expect(stepsIdx).toBeGreaterThan(navIdx);
+  expect(tasksIdx).toBeGreaterThan(stepsIdx);
+});
+
 test("概览按会话可见宽度判断并排、覆盖和极窄窗口", () => {
   expect(overviewBounds(200, 1373).sideBySide).toBe(false);
   expect(overviewBounds(200, 1374).sideBySide).toBe(true);

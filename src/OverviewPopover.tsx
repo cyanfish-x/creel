@@ -335,7 +335,8 @@ export function OverviewPopover({
             </div>
           </div>
 
-          <div className={styles.overviewNav}>
+          <div className={`${styles.overviewBody} overviewBody`}>
+            <div className={styles.overviewNav}>
             <button
               type="button"
               className={`${styles.overviewNavItem} overviewNavItem`}
@@ -644,6 +645,7 @@ export function OverviewPopover({
               </div>
             </div>
           </div>
+        </div>
       </div>
     </div>
   );

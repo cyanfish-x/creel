@@ -32,12 +32,61 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ id, result: { status: "unsubscribed" } });
   } else if (method === "turn/start") {
     const name = params.input.find(part => part.type === "text").text;
-    if (!["first", "second", "third", "jump-now", "later", "subagent-demo"].includes(name)) process.exit(1);
+    if (!["first", "second", "third", "jump-now", "later", "subagent-demo", "overview-overflow"].includes(name)) process.exit(1);
     const turn = { id: name };
     activeTurn = turn;
     finishedTurns.delete(turn.id);
     send({ id, result: { turn } });
     send({ method: "turn/started", params: { threadId: thread.id, turn } });
+    if (name === "overview-overflow") {
+      send({
+        method: "turn/plan/updated",
+        params: {
+          threadId: thread.id,
+          turnId: turn.id,
+          plan: Array.from({ length: 8 }, (_, i) => ({
+            step: `推进 P${i + 2} 阶段核心重构、边界兼容与全量回归验证`,
+            status: i < 7 ? "completed" : "inProgress",
+          })),
+        },
+      });
+      for (let i = 1; i <= 10; i++) {
+        const childTid = `overflow-child-${i}`;
+        const path = `/root/P${i}-Worker-Long-Title-Engine`;
+        send({
+          method: "item/started",
+          params: {
+            threadId: thread.id,
+            turnId: turn.id,
+            item: {
+              type: "subAgentActivity",
+              id: `overflow-sub-${i}`,
+              kind: "started",
+              agentThreadId: childTid,
+              agentPath: path,
+              model: "gpt-6.3-astra",
+              reasoningEffort: "medium",
+            },
+          },
+        });
+        if (i > 1) {
+          send({
+            method: "item/completed",
+            params: {
+              threadId: thread.id,
+              turnId: turn.id,
+              item: {
+                type: "subAgentActivity",
+                id: `overflow-sub-${i}`,
+                kind: "completed",
+                agentThreadId: childTid,
+                agentPath: path,
+              },
+            },
+          });
+        }
+      }
+    }
     if (name === "subagent-demo") {
       const childTid = "child-demo-1";
       send({
