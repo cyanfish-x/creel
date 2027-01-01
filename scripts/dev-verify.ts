@@ -9,7 +9,8 @@ if (process.platform !== "win32" || !command.length) {
 }
 // Windows 开发窗口会锁住自身 EXE，验证构建独立复用缓存。
 const target = resolve("src-tauri/target/desktop-verify");
-const build = Bun.spawnSync(["cargo", "build", "--target-dir", target, "--locked", "--manifest-path", "src-tauri/Cargo.toml"], {
+const features = process.env.CREEL_BROWSER_PROBE === "1" ? ["--features", "browser-probe"] : [];
+const build = Bun.spawnSync(["cargo", "build", ...features, "--target-dir", target, "--locked", "--manifest-path", "src-tauri/Cargo.toml"], {
   stdout: "inherit", stderr: "inherit",
 });
 if (!build.success) process.exit(1);
@@ -41,6 +42,11 @@ try {
     port: 0,
     fetch(req) {
       const pathname = new URL(req.url).pathname;
+      if (features.length && pathname.startsWith("/probe/")) {
+        return new Response("<body style='background:lime'>same origin</body>", {
+          headers: { "Content-Type": "text/html" },
+        });
+      }
       if (pathname === "/favicon.ico") {
         return new Response(Bun.file("src-tauri/icons/icon.ico"));
       }

@@ -1533,6 +1533,27 @@ fn verify_root() -> Option<PathBuf> {
     }
 }
 
+#[cfg(all(windows, debug_assertions, feature = "browser-probe"))]
+mod browser_probe;
+
+fn main_commands(
+    commands: impl Fn(tauri::ipc::Invoke) -> bool,
+) -> impl Fn(tauri::ipc::Invoke) -> bool {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("Creel commands require the main webview");
+            return true;
+        }
+        #[cfg(all(windows, debug_assertions, feature = "browser-probe"))]
+        if invoke.message.command() == "browser_probe" && verify_root().is_some() {
+            let probe: fn(tauri::ipc::Invoke) -> bool =
+                tauri::generate_handler![browser_probe::browser_probe];
+            return probe(invoke);
+        }
+        commands(invoke)
+    }
+}
+
 fn main() {
     let mut folder = std::env::current_dir().expect("工作目录不可用");
     if folder.ends_with("src-tauri") && folder.join("tauri.conf.json").exists() {
@@ -1764,7 +1785,7 @@ fn main() {
             folders: vec![folder],
             ..Store::default()
         }))
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(main_commands(tauri::generate_handler![
             tray::tray_preferences,
             tray::task_notification,
             tray::window_foreground,
@@ -1827,7 +1848,7 @@ fn main() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close
-        ])
+        ]))
         .build(context)
         .expect("Creel 启动失败")
         .run(|app_handle, event| {

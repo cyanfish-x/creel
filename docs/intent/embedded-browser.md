@@ -15,12 +15,12 @@ React 主视图
   BrowserHost ─ 汇总标签集合、可见目标、内容矩形与遮挡
       │  仅 main 可发起操作               ↑ 仅向 main 回传状态
 Rust  BrowserManager ─ 实例表、来源校验、创建与销毁、可见性
-      └─ Windows 适配代码 ─ Tauri 子 WebView / WebView2 事件
+      └─ Windows 适配代码 ─ Wry 子视图 / WebView2 事件
              ├─ 网页 A，浏览器 Profile
              └─ 网页 B，同一浏览器 Profile
 ```
 
-以上名称表示建议的职责，首版用一个 React 协调组件和一个 Rust 模块即可。保留 Tauri 的创建、布局及销毁能力，缺少的历史导航、加载结果等用 `with_webview` 访问原生接口。原生对象及事件注册留在其所属线程，异步命令不持锁等待 UI 线程。沿用[桌面架构](../architecture.md)，不打包另一套 Chromium，不新增常驻自动化进程。iframe 会受目标站嵌入限制，独立窗口无法满足并排操作。
+以上名称表示建议的职责，首版用一个 React 协调组件和一个 Rust 模块即可。通过主视图的 `with_webview` 获取 WebView2 环境，直接用 Wry 创建、布局和释放网页子视图。网页不注册到 Tauri 的视图集合。原生对象及事件注册留在其所属线程，异步命令不持锁等待 UI 线程。沿用[桌面架构](../architecture.md)，不打包另一套 Chromium，不新增常驻自动化进程。iframe 会受目标站嵌入限制，独立窗口无法满足并排操作。
 
 | 状态 | 唯一写入者 | 约束 |
 | --- | --- | --- |
@@ -40,20 +40,20 @@ Rust  BrowserManager ─ 实例表、来源校验、创建与销毁、可见性
 
 ## 数据与权限边界
 
-**首选一个数据目录、两个 Profile。** 主视图保留默认 Profile，所有网页用同一个固定、非默认的 16 字节 `profile_identifier`，跨项目复用。标签按项目管理，不提供项目间的账号隔离。不要按标签随机生成 Profile，也不为保留会话 Cookie 常驻空白页。
+**首选一个数据目录、两个 Profile。** 主视图保留默认 Profile，所有网页用同一个固定的非默认 Profile 名 `creel-browser-v1`，跨项目复用。标签按项目管理，不提供项目间的账号隔离。不要按标签随机生成 Profile，也不为保留会话 Cookie 常驻空白页。
 
-[WebView2 多 Profile](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/multi-profile-support)允许分别存储站点数据。[本仓库锁定版本](../../src-tauri/Cargo.lock)的调用链为 Tauri 2.13.1 `WebviewBuilder::profile_identifier` → tauri-runtime-wry 2.14.0 `with_profile_name` → Wry 0.58.2 `SetProfileName`。Tauri 源码注明旧于 WebView2 101 的运行时会忽略配置。先创建不含外部内容的视图，确认实际 Profile 符合预期再导航。无法确认时禁用浏览器并提示原因，聊天继续工作。只有实测无法满足隔离时再评估独立数据目录及额外进程成本。
+[WebView2 多 Profile](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/multi-profile-support)允许分别存储站点数据。[本仓库锁定版本](../../src-tauri/Cargo.lock)的初版实验调用链为 Tauri 2.13.1 `WebviewBuilder::profile_identifier` → tauri-runtime-wry 2.14.0 `with_profile_name` → Wry 0.58.2 `SetProfileName`。现用 Wry 直接指定名称。Tauri 源码注明旧于 WebView2 101 的运行时会忽略配置。先创建不含外部内容的视图，确认实际 Profile 符合预期再导航。无法确认时禁用浏览器并提示原因，聊天继续工作。只有实测无法满足隔离时再评估独立数据目录及额外进程成本。
 
 Profile 只解决站点数据问题。开放任意网页前还需分别验证以下路径。
 
 | 路径 | 首版处理 |
 | --- | --- |
 | IPC 与事件 | [能力配置](../../src-tauri/capabilities/default.json)按[主视图](https://v2.tauri.app/reference/acl/capability/)授权，移除窗口级授权。[命令入口](../../src-tauri/src/main.rs)校验真实调用视图。主视图只加载可信应用内容，禁止被网页导航替换。审计现有全局广播，敏感事件只发给可信接收者 |
-| 导航与内部资源 | 保留不设通用协议白名单的产品约定。独立保护应用资源、IPC 和[附件协议](../../src-tauri/tauri.conf.json)。核验顶层、子框架、重定向和子资源，不能只检查地址栏。若子 WebView 无法阻断未经授权的内部资源读取，暂停开放任意网页，评估仅将网页宿主换成无 Tauri 桥的原生 WebView2 |
+| 导航与内部资源 | 保留不设通用协议白名单的产品约定。独立保护应用资源、IPC 和[附件协议](../../src-tauri/tauri.conf.json)。核验顶层、子框架、重定向和子资源，不能只检查地址栏。不向网页注册任何 Creel 资源协议。若仍能加载内部资源，暂停开放任意网页 |
 | 新窗口与外部动作 | 常规用户点击的新链接优先在来源项目新标签打开，来源失效则丢弃。不能安全还原 opener、空白弹窗或 POST 时明确拒绝，不擅自转换为 GET。禁止自动拉起外部程序。下载、摄像头、麦克风等未设计授权流程的能力默认拒绝 |
 | 调试 | 仅用户主动操作当前页时打开原生 DevTools。发行构建需单独验证 `devtools` 特性对主界面快捷键的影响。CDP 调试端口只用于隔离测试，正式运行不开放 |
 
-依据 [WebView2 安全指南](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)。若需要直连原生控件，保留 Dock、状态契约和测试场景，只替换 Windows 适配代码。
+依据 [WebView2 安全指南](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)。Windows 适配代码独立于 Dock 和状态契约。
 
 ## 布局、遮挡与焦点
 
@@ -76,6 +76,8 @@ Profile 只解决站点数据问题。开放任意网页前还需分别验证以
 
 2027-01-01，Windows，Tauri 2.13.1、Wry 0.58.2、WebView2 159.0.4402.78。在含 P0 实验代码的工作区中，使用 PowerShell 子会话设置 `$env:CREEL_BROWSER_PROBE='1'`，运行 `bun run dev:verify node scripts/browser-probe.mjs`。仅 Windows debug 验证实例注册实验命令 `browser_probe`。实验脚本在真实右栏预留 40 CSS 像素工具栏，分别加载不同端口及与主界面同源的受控本地页。
 
+### 初版 Tauri 子视图（已替换）
+
 - 拖动分隔线、最大化、还原及 CDP 模拟 1000 像素窄窗后，将内容区换算成物理像素传入子视图，原生位置与尺寸读回一致。只测了布局稳定后的同步，连续动画跟随、跨屏 DPI、项目切换及移除还需验证。
 - 两页共存时隐藏再显示保留页面状态，关闭后 CDP 目标消失，同名重开没有旧页面变量。WebView2 控制器报告已隐藏时，页面仍报告 `document.hidden === false`。显隐以宿主为准。
 - 初始、打开一页、隐藏、两页共存、关闭两页的渲染进程数依次为 1、2、2、3、1。一次采样中 WebView2 进程合计私有内存依次为 430、469、480、507、623 MiB。期间有窗口缩放，关闭后立即取样，无法据此估算稳定开销或判断泄漏。
@@ -89,7 +91,15 @@ Profile 只解决站点数据问题。开放任意网页前还需分别验证以
 
 1. 子页 A 看不到主界面的标记。A 写入后，同 Profile 的子页 B 能读到 A 的三项数据，主界面仍为原值。子页命令、窗口查询与事件订阅仍被拒绝。
 2. 关闭 A、B 后在同一应用进程重建 C，localStorage 与持久 Cookie 仍在，会话 Cookie 已消失。最初假设最后一页关闭后会话 Cookie 仍保留，实测不成立。不能承诺所有站点免重新登录。
-3. 未测跨应用重启、真实账号、所有存储类型与旧运行时。原始 P0 脚本未合入上述变体，正式实现时将这组断言纳入回归。
+3. 未测跨应用重启、真实账号、所有存储类型与旧运行时。当前回归覆盖 Profile 共享、隔离和关闭重开后的持久数据。
+
+### 选用 Wry 直接创建网页子视图
+
+独立 Profile 解决了同源存储问题，但 Tauri 2.13.1 的 `manager/webview.rs` 为子视图注册了应用级协议。实测在主界面授权的临时目录创建一张 PNG，主界面与跨端口 Tauri 子页均能通过同一附件 URL 解码该图片。IPC 授权无法替代附件隔离。这是调整底层方案的决定性证据。
+
+[当前实验](../../src-tauri/src/browser_probe.rs)通过 `with_environment` 复用主视图的 WebView2 环境，在 UI 线程调用 Wry 的 `build_as_child`，读回 Profile 名匹配后才加载测试地址。未向网页注册 Tauri 桥、资源协议或事件监听，宿主仍是单个 Tauri WebviewWindow，无需修改托盘和主题逻辑。Wry、webview2-com 和 windows-core 使用锁文件已有版本，仅在实验特性中作为直接依赖。
+
+[回归脚本](../../scripts/browser-probe.mjs)先确认主界面能解码测试 PNG，再确认同源和跨端口网页均无法解码。测试页请求新窗口时，宿主拒绝默认弹窗，将来源标签与 URL 发给主界面。实验只加载受控本地地址，未开放真实站点。尚需在正式入口核验新标签创建、子框架与重定向、外部程序、下载与权限处理。
 
 ## 实施与验收顺序
 
@@ -97,5 +107,5 @@ Profile 只解决站点数据问题。开放任意网页前还需分别验证以
 | --- | --- |
 | P0 补验 | 受控测试页验证 Profile 实际身份、不可用时停止加载、主界面事件及附件隔离、新窗口与外部动作策略。前台核对焦点、托盘、跨屏 DPI、DevTools 归属与关闭、浮层冲突。记录运行时版本和失败步骤，未通过前不开放任意网页 |
 | P1 原型 | 在[已有原型](../../prototype/index.html)的右栏补充入口、导航、加载与失败状态。走通打开本地服务、切回对话、换项目、重试和关页。用前台证据确定遮挡处理范围 |
-| P2 实现 | 先打通单页导航和销毁，再接多标签、项目移除、布局动画、异常恢复及权限回归。正式启用子视图时同步启用 Tauri `unstable`，保留实验命令的验证环境限制 |
+| P2 实现 | 先打通单页导航和销毁，再接多标签、项目移除、布局动画、异常恢复及权限回归。保持 Wry 直接创建子视图，保留实验命令的验证环境限制 |
 | 交付验证 | 按[测试维护](../testing.md)运行 `bun run verify` 覆盖 Dock、实例代次、乱序与权限，运行 `bun run test:desktop` 回归已有功能。再用 `bun run dev:verify` 在正式入口验证热更新、重定向、历史导航、同源存储、快速切换及关闭。前台验收动画中间帧、真实输入和多显示器，另验跨重启与发行构建 |

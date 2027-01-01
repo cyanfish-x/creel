@@ -2,7 +2,7 @@
 
 | 要判断的事情 | 直接证据 | 使用边界 |
 | --- | --- | --- |
-| 内置网页浏览器选型与边界 | [开发浏览器架构](intent/embedded-browser.md) | 项目级右栏标签、Rust 管理子视图、网页共享独立 Profile。Windows 后台实验验证了同源存储隔离，正式入口未接入，内部资源、焦点与遮挡待验 |
+| 内置网页浏览器选型与边界 | [开发浏览器架构](intent/embedded-browser.md) | 项目级右栏标签、Rust 管理子视图、网页共享独立 Profile。Wry 后台实验验证了同源存储及测试附件隔离。正式入口未接入，前台焦点与遮挡待验 |
 | 当前能用什么，如何启动 | [README](../README.md)、[界面](../src/main.tsx)、[桌面命令](../src-tauri/src/main.rs) | Codex、Antigravity 与 ZCode Desktop 内置 CLI 支持对话、环境检测、手动定位、模型与档位、原生历史和续聊。安装、登录、审批、附件、技能与用量能力按助手区分，ZCode 验证边界见[协议实测](protocol.md#creel-适配器验证) |
 | 桌面更新、签名与发版 | [发版流程](release.md)、[更新日志](../CHANGELOG.md)、[发版脚本](../scripts/release.ts) | Windows x64，首次签名发布后启用 main 根目录清单 |
 | 产品范围和交互 | [验收场景](product.md)、[交互原型](../prototype/index.html) | 0.1 目标。原型包含模拟功能；终端、浏览器、在线编辑文件及部分跨重启布局/草稿持久化尚未接入 |
