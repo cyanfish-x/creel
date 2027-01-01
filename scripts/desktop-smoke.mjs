@@ -444,12 +444,39 @@ try {
   await checkTurn("later", ["thread/resume", "desktop-permissions", "readOnly", "on-request"]);
   finish("later");
   await page.locator("button.send:disabled").waitFor();
+
+  // 验证概览面板打开子 Agent 右栏标签页、实时流式渲染与只读边界。
+  await editor.click();
+  await page.keyboard.insertText("subagent-demo");
+  await page.locator("button.send").click();
+  await checkTurn("subagent-demo", ["thread/resume", "desktop-permissions", "readOnly", "on-request"]);
+  await page.locator(".overviewTrigger").click();
+  const subOverview = page.locator(".overviewPopover.open");
+  await subOverview.waitFor();
+  const inspectBtn = subOverview.locator('button[aria-label="查看过程"]').first();
+  await inspectBtn.waitFor();
+  await inspectBtn.click();
+  const dockEl = page.locator(".gitDock");
+  await dockEl.getByRole("tab", { name: /worker/ }).waitFor();
+  const activePane = dockEl.locator('[role="tabpanel"]:not([hidden])');
+  await activePane.getByText("只读", { exact: true }).waitFor();
+  await activePane.getByText("gpt-6.3-astra · medium", { exact: true }).waitFor();
+  await activePane.getByText("Step 1:").waitFor();
+  assert.equal(await activePane.locator('[role="textbox"]').count(), 0);
+  writeFileSync(join(CREEL_VERIFY_DIR, "subagent-demo.child-finish"), "");
+  await activePane.getByText("Step 1: all verified!").waitFor();
+  await activePane.getByText("已完成", { exact: true }).first().waitFor();
+  await dockEl.locator('button[aria-label="关闭 worker"]').click();
+  await dockEl.getByRole("tab", { name: /worker/ }).waitFor({ state: "detached" });
+  finish("subagent-demo");
+  await page.locator("button.send:disabled").waitFor();
+
   await page.locator(".thread").first().click({button:"right"});
   await page.locator(".threadMenu").waitFor();
   await page.keyboard.press("Escape");
   await page.locator(".threadMenu").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
-  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览、队列权限切换与引导/立即发送通过");
+  console.log("草稿隔离与恢复、图片预览与移除、存储 IPC、主题、Git、文件预览、窄窗概览、队列权限切换、引导/立即发送与子 Agent 右栏流式观察通过");
 } finally {
   await browser.close();
 }

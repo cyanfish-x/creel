@@ -32,12 +32,101 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ id, result: { status: "unsubscribed" } });
   } else if (method === "turn/start") {
     const name = params.input.find(part => part.type === "text").text;
-    if (!["first", "second", "third", "jump-now", "later"].includes(name)) process.exit(1);
+    if (!["first", "second", "third", "jump-now", "later", "subagent-demo"].includes(name)) process.exit(1);
     const turn = { id: name };
     activeTurn = turn;
     finishedTurns.delete(turn.id);
     send({ id, result: { turn } });
     send({ method: "turn/started", params: { threadId: thread.id, turn } });
+    if (name === "subagent-demo") {
+      const childTid = "child-demo-1";
+      send({
+        method: "item/started",
+        params: {
+          threadId: thread.id,
+          turnId: turn.id,
+          item: {
+            type: "subAgentActivity",
+            id: "sub-act-1",
+            kind: "started",
+            agentThreadId: childTid,
+            agentPath: "/root/worker",
+            model: "gpt-6.3-astra",
+            reasoningEffort: "medium",
+          },
+        },
+      });
+      send({ method: "turn/started", params: { threadId: childTid, turn: { id: "sub-t1" } } });
+      send({
+        method: "item/started",
+        params: {
+          threadId: childTid,
+          turnId: "sub-t1",
+          item: { type: "commandExecution", id: "sub-cmd-1", command: "rg subagent", status: "inProgress" },
+        },
+      });
+      send({
+        method: "item/commandExecution/outputDelta",
+        params: { threadId: childTid, turnId: "sub-t1", itemId: "sub-cmd-1", delta: "found 3 hits\n" },
+      });
+      send({
+        method: "item/completed",
+        params: {
+          threadId: childTid,
+          turnId: "sub-t1",
+          item: {
+            type: "commandExecution",
+            id: "sub-cmd-1",
+            command: "rg subagent",
+            status: "completed",
+            aggregatedOutput: "found 3 hits\n",
+            exitCode: 0,
+          },
+        },
+      });
+      send({
+        method: "item/agentMessage/delta",
+        params: { threadId: childTid, turnId: "sub-t1", itemId: "sub-msg-1", delta: "Step 1: " },
+      });
+      void (async () => {
+        const deadline = Date.now() + 30000;
+        const childFinish = join(root, "subagent-demo.child-finish");
+        while (!existsSync(childFinish)) {
+          if (Date.now() >= deadline || process.stdin.readableEnded) process.exit(1);
+          await Bun.sleep(25);
+        }
+        send({
+          method: "item/agentMessage/delta",
+          params: { threadId: childTid, turnId: "sub-t1", itemId: "sub-msg-1", delta: "all verified!" },
+        });
+        send({
+          method: "item/completed",
+          params: {
+            threadId: childTid,
+            turnId: "sub-t1",
+            item: { type: "agentMessage", id: "sub-msg-1", text: "Step 1: all verified!" },
+          },
+        });
+        send({
+          method: "turn/completed",
+          params: { threadId: childTid, turn: { id: "sub-t1", status: "completed" } },
+        });
+        send({
+          method: "item/completed",
+          params: {
+            threadId: thread.id,
+            turnId: turn.id,
+            item: {
+              type: "subAgentActivity",
+              id: "sub-act-2",
+              kind: "completed",
+              agentThreadId: childTid,
+              agentPath: "/root/worker",
+            },
+          },
+        });
+      })();
+    }
     const path = join(root, name);
     writeFileSync(path + ".tmp", JSON.stringify([session, params.threadId, params.sandboxPolicy.type, params.approvalPolicy]));
     renameSync(path + ".tmp", path);

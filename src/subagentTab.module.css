@@ -1,0 +1,284 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.headerMain {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.statusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--muted);
+}
+
+.statusDot.live {
+  background: var(--accent);
+  animation: subPulse 1.4s ease-in-out infinite;
+}
+
+.statusDot.done {
+  background: var(--ok, #16a34a);
+}
+
+.statusDot.err {
+  background: var(--danger, #dc2626);
+}
+
+.statusDot.warn {
+  background: var(--warn, #d97706);
+}
+
+@keyframes subPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statusDot.live {
+    animation: none;
+  }
+}
+
+.title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.statusText {
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.statusText.live {
+  color: var(--accent);
+}
+
+.statusText.err {
+  color: var(--danger, #dc2626);
+}
+
+.statusText.warn {
+  color: var(--warn, #d97706);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.iconBtn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.iconBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.iconBtn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.metaBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.metaText {
+  min-width: 0;
+}
+
+.readOnlyBadge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.approvalBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--warn, #d97706) 10%, transparent);
+  color: var(--ink);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.approvalBanner svg {
+  width: 14px;
+  height: 14px;
+  color: var(--warn, #d97706);
+  flex-shrink: 0;
+}
+
+.approvalText {
+  flex: 1;
+  min-width: 0;
+}
+
+.approvalBtn {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.approvalBtn:hover {
+  background: var(--hover);
+}
+
+.body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stateBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: 1;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.errorText {
+  color: var(--danger, #dc2626);
+  margin: 0;
+  max-width: 320px;
+  word-break: break-word;
+}
+
+.emptyText {
+  margin: 0;
+}
+
+.streamWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.streamScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 14px 28px;
+}
+
+.streamInner {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.turnSection {
+  min-width: 0;
+}
+
+.turnSection :global(.question) {
+  max-width: 100%;
+}
+
+.turnSection :global(.reply) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.turnSection :global(.messageCode pre) {
+  overflow-x: auto;
+}
+
+.scrollBottomBtn {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.scrollBottomBtn:hover {
+  background: var(--hover);
+}
+
+.scrollBottomBtn svg {
+  width: 14px;
+  height: 14px;
+}

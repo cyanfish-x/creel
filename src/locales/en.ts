@@ -414,6 +414,7 @@ export const en = {
     emptyTasks: "No sub-agents or background commands in this session",
     noActiveTasks: "No active tasks right now",
     locateInChat: "Locate in chat",
+    viewProcess: "View process",
     copyOutput: "Copy output",
     stopTurn: "Stop turn",
   },
@@ -799,6 +800,17 @@ export const en = {
     tabsAria: "Side panel tabs",
     diffTitleSuffix: (path: string) => `${path} (diff)`,
     diffBadge: "Diff",
+    subagent: {
+      refresh: "Refresh sub-agent view",
+      readOnly: "Read-only",
+      loading: "Loading sub-agent session…",
+      waitingOutput: "Waiting for sub-agent output…",
+      empty: "No recorded turns for this sub-agent yet.",
+      loadFailed: "Failed to load sub-agent session",
+      desktopOnly: "Sub-agent view is only available in the desktop app.",
+      approvalPending: "This sub-agent is waiting for permission approval.",
+      goToApproval: "Handle in chat",
+    },
     browser: {
       back: "Back", forward: "Forward", refresh: "Refresh", dev: "Open developer tools",
       address: "Address bar", placeholder: "Enter URL", open: "Open a page", hint: "Enter a local server address",
@@ -951,6 +963,7 @@ export const en = {
     viewErrorDetails: "View error details",
     exitCode: (code: number) => `Exit ${code}`,
     subAgentResult: "Result",
+    viewSubAgent: "View process",
     groupCount: (count: number, noun: string) => `${count} ${noun}`,
     groupNouns: {
       commandExecution: "commands",

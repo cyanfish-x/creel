@@ -11,7 +11,7 @@
 use super::{
     assets, model_key, node, send_params,
     transcript::{self, Stream},
-    workspace, DEFAULT_MODE, ID, MODES,
+    v4_subagent, workspace, DEFAULT_MODE, ID, MODES,
 };
 use crate::{
     agent::{approval, locate_cli, PreparedImage, Result},
@@ -21,6 +21,10 @@ use crate::{
         session_hub::{
             ApprovalDelivery, SessionEventEnvelope, SessionEventHub, SessionEventKind,
             SessionMetadata, RUNTIME_SESSION_EVENT,
+        },
+        subagent_hub::{
+            SubAgentEventEnvelope, SubAgentEventKind, SubAgentHub, SubAgentOpenResult,
+            RUNTIME_SUBAGENT_EVENT,
         },
         transport::{JsonRpcTransport, Notification, ServerRequest, TransportConfig, TransportStreams},
         IdentityKey,
@@ -72,6 +76,7 @@ fn task_status_from_activity(status: Option<&str>) -> TaskStatus {
 /// 抽象桌面事件与副作用下沉接口，方便离线测试与桌面生产路径共享同一协议驱动。
 pub(crate) trait ZCodeEventSink: Send + Sync + 'static {
     fn emit_envelope(&self, envelope: &SessionEventEnvelope);
+    fn emit_subagent(&self, _envelope: &SubAgentEventEnvelope) {}
     fn on_session_committed(&self, session_id: &str, native_id: &str);
     fn on_turn_finished(&self, native_id: &str);
     fn refresh_tray(&self);
@@ -91,6 +96,10 @@ impl TauriZCodeSink {
 impl ZCodeEventSink for TauriZCodeSink {
     fn emit_envelope(&self, envelope: &SessionEventEnvelope) {
         let _ = self.app.emit_to("main", RUNTIME_SESSION_EVENT, envelope);
+    }
+
+    fn emit_subagent(&self, envelope: &SubAgentEventEnvelope) {
+        let _ = self.app.emit_to("main", RUNTIME_SUBAGENT_EVENT, envelope);
     }
 
     fn on_session_committed(&self, session_id: &str, native_id: &str) {
@@ -192,6 +201,25 @@ enum DriverCmd {
         turn_id: String,
         messages: Vec<Value>,
     },
+    WatchV4Subagent {
+        creel_sub_id: String,
+        topic: String,
+        initial_tx: oneshot::Sender<v4_subagent::V4SnapshotView>,
+    },
+    BindV4SubscriptionId {
+        creel_sub_id: String,
+        v4_subscription_id: String,
+    },
+    UnwatchV4Subagent {
+        creel_sub_id: String,
+    },
+}
+
+struct V4Watcher {
+    topic: String,
+    v4_subscription_id: Option<String>,
+    state: v4_subagent::V4ConversationState,
+    initial_tx: Option<oneshot::Sender<v4_subagent::V4SnapshotView>>,
 }
 
 struct DriverHandle {
@@ -205,6 +233,156 @@ pub(crate) struct ZCodeManagedRuntime {
     session_bindings: Arc<Mutex<HashMap<String, (Binding, String /* native_id */)>>>,
     session_settings: Arc<Mutex<HashMap<String /* native_id */, Value>>>,
     reaper_started: Arc<AtomicBool>,
+    subagent_hub: SubAgentHub,
+}
+
+impl ZCodeManagedRuntime {
+    pub(crate) fn with_subagent_hub(subagent_hub: SubAgentHub) -> Self {
+        Self {
+            subagent_hub,
+            ..Self::default()
+        }
+    }
+
+    /// 尝试复用父会话已有的受管 ZCode 连接，按需发起 V4 子会话实时订阅。
+    /// 若父会话无常驻连接或目标 CLI 不支持 `v4/conversation/subscribe`，返回 `Ok(None)` 以回退只读 `session/messages`。
+    pub(crate) async fn subscribe_subagent(
+        &self,
+        manager: &RuntimeManager,
+        parent_session_id: Option<&str>,
+        parent_native_id: Option<&str>,
+        child_id: &str,
+    ) -> Result<Option<SubAgentOpenResult>> {
+        let binding = {
+            let map = self.session_bindings.lock().unwrap();
+            parent_session_id
+                .and_then(|sid| map.get(sid).map(|(b, _)| b.clone()))
+                .or_else(|| {
+                    parent_native_id.and_then(|nid| {
+                        map.values()
+                            .find(|(_, native)| native == nid)
+                            .map(|(b, _)| b.clone())
+                    })
+                })
+        };
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        let Some(transport) = manager.transport(&binding.generation) else {
+            return Ok(None);
+        };
+        let cmd_tx = {
+            let drivers = self.drivers.lock().unwrap();
+            drivers
+                .get(&binding.generation)
+                .map(|h| h.cmd_tx.clone())
+        };
+        let Some(cmd_tx) = cmd_tx else {
+            return Ok(None);
+        };
+
+        let topic = format!("conversation/{child_id}");
+        let conn_id = format!("creel-{}", binding.generation);
+        let v4_sub_holder: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+
+        let holder_for_close = v4_sub_holder.clone();
+        let transport_for_close = transport.clone();
+        let cmd_tx_for_close = cmd_tx.clone();
+        let topic_for_close = topic.clone();
+        let conn_for_close = conn_id.clone();
+        let creel_sub_id_holder: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+        let creel_id_for_close = creel_sub_id_holder.clone();
+
+        let creel_sub_id = self.subagent_hub.register_subscription(
+            ID,
+            child_id,
+            Some(Box::new(move || {
+                let sub_id = creel_id_for_close.lock().unwrap().clone();
+                if !sub_id.is_empty() {
+                    let _ = cmd_tx_for_close.send(DriverCmd::UnwatchV4Subagent {
+                        creel_sub_id: sub_id,
+                    });
+                }
+                if let Some(v4_id) = holder_for_close.lock().unwrap().take() {
+                    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                        rt.spawn(async move {
+                            let _ = transport_for_close
+                                .call(
+                                    "v4/conversation/unsubscribe",
+                                    json!({
+                                        "subscriptionId": v4_id,
+                                        "connectionId": conn_for_close,
+                                        "topic": topic_for_close,
+                                    }),
+                                    Duration::from_secs(3),
+                                )
+                                .await;
+                        });
+                    }
+                }
+            })),
+        );
+        *creel_sub_id_holder.lock().unwrap() = creel_sub_id.clone();
+
+        let (initial_tx, initial_rx) = oneshot::channel();
+        if cmd_tx
+            .send(DriverCmd::WatchV4Subagent {
+                creel_sub_id: creel_sub_id.clone(),
+                topic: topic.clone(),
+                initial_tx,
+            })
+            .is_err()
+        {
+            self.subagent_hub.close(&creel_sub_id);
+            return Ok(None);
+        }
+
+        let sub_res = transport
+            .call(
+                "v4/conversation/subscribe",
+                json!({
+                    "topic": topic,
+                    "connectionId": conn_id,
+                    "clientMode": "desktop-continuous",
+                }),
+                Duration::from_secs(6),
+            )
+            .await;
+
+        let Ok(res) = sub_res else {
+            self.subagent_hub.close(&creel_sub_id);
+            return Ok(None);
+        };
+
+        if let Some(v4_id) = res["ack"]["subscriptionId"]
+            .as_str()
+            .or_else(|| res["subscriptionId"].as_str())
+            .filter(|s| !s.is_empty())
+        {
+            *v4_sub_holder.lock().unwrap() = Some(v4_id.to_owned());
+            let _ = cmd_tx.send(DriverCmd::BindV4SubscriptionId {
+                creel_sub_id: creel_sub_id.clone(),
+                v4_subscription_id: v4_id.to_owned(),
+            });
+        }
+
+        match timeout(Duration::from_secs(4), initial_rx).await {
+            Ok(Ok(view)) => Ok(Some(SubAgentOpenResult {
+                subscription_id: creel_sub_id,
+                live: view.live,
+                status: view.status,
+                model: view.model,
+                effort: view.effort,
+                turns: view.turns,
+                seq: 0,
+                notice: view.notice,
+            })),
+            _ => {
+                self.subagent_hub.close(&creel_sub_id);
+                Ok(None)
+            }
+        }
+    }
 }
 
 pub(crate) struct ManagedSendParams<'a> {
@@ -280,6 +458,7 @@ impl ZCodeManagedRuntime {
         let drivers = self.drivers.clone();
         let session_bindings = self.session_bindings.clone();
         let session_settings = self.session_settings.clone();
+        let subagent_hub = self.subagent_hub.clone();
         let gen_owned = generation.clone();
         tokio::spawn(async move {
             run_instance_driver(
@@ -292,6 +471,7 @@ impl ZCodeManagedRuntime {
                 approval_rx,
                 manager,
                 hub,
+                subagent_hub,
                 sink,
                 drivers,
                 session_bindings,
@@ -1236,12 +1416,14 @@ async fn run_instance_driver(
     mut approval_rx: mpsc::Receiver<ApprovalDelivery>,
     manager: RuntimeManager,
     hub: SessionEventHub,
+    subagent_hub: SubAgentHub,
     sink: Arc<dyn ZCodeEventSink>,
     drivers: Arc<Mutex<HashMap<String, DriverHandle>>>,
     session_bindings: Arc<Mutex<HashMap<String, (Binding, String)>>>,
     session_settings: Arc<Mutex<HashMap<String, Value>>>,
 ) {
     let mut sessions: HashMap<String, SessionTrack> = HashMap::new();
+    let mut v4_watchers: HashMap<String, V4Watcher> = HashMap::new();
 
     loop {
         tokio::select! {
@@ -1338,6 +1520,32 @@ async fn run_instance_driver(
                             }
                         }
                     }
+                    DriverCmd::WatchV4Subagent {
+                        creel_sub_id,
+                        topic,
+                        initial_tx,
+                    } => {
+                        v4_watchers.insert(
+                            creel_sub_id,
+                            V4Watcher {
+                                topic,
+                                v4_subscription_id: None,
+                                state: v4_subagent::V4ConversationState::default(),
+                                initial_tx: Some(initial_tx),
+                            },
+                        );
+                    }
+                    DriverCmd::BindV4SubscriptionId {
+                        creel_sub_id,
+                        v4_subscription_id,
+                    } => {
+                        if let Some(w) = v4_watchers.get_mut(&creel_sub_id) {
+                            w.v4_subscription_id = Some(v4_subscription_id);
+                        }
+                    }
+                    DriverCmd::UnwatchV4Subagent { creel_sub_id } => {
+                        v4_watchers.remove(&creel_sub_id);
+                    }
                 }
             }
             Some(delivery) = approval_rx.recv() => {
@@ -1357,10 +1565,12 @@ async fn run_instance_driver(
                     handle_notification(
                         &notif_item,
                         &mut sessions,
+                        &mut v4_watchers,
                         &transport,
                         &cmd_tx,
                         &manager,
                         &hub,
+                        &subagent_hub,
                         &sink,
                     );
                 }
@@ -1378,10 +1588,12 @@ async fn run_instance_driver(
                 handle_notification(
                     &notif_item,
                     &mut sessions,
+                    &mut v4_watchers,
                     &transport,
                     &cmd_tx,
                     &manager,
                     &hub,
+                    &subagent_hub,
                     &sink,
                 );
             }
@@ -1623,12 +1835,50 @@ fn is_explicit_auto_turn(payload: &Value) -> bool {
 fn handle_notification(
     notif: &Notification,
     sessions: &mut HashMap<String, SessionTrack>,
+    v4_watchers: &mut HashMap<String, V4Watcher>,
     transport: &JsonRpcTransport,
     cmd_tx: &mpsc::UnboundedSender<DriverCmd>,
     manager: &RuntimeManager,
     hub: &SessionEventHub,
+    subagent_hub: &SubAgentHub,
     sink: &Arc<dyn ZCodeEventSink>,
 ) {
+    if notif.method == "v4/conversation/frame" {
+        let topic = notif.params["topic"].as_str().unwrap_or_default();
+        let incoming_sub_id = notif.params["subscriptionId"]
+            .as_str()
+            .filter(|s| !s.is_empty());
+        for (creel_sub_id, watcher) in v4_watchers.iter_mut() {
+            if watcher.topic != topic {
+                continue;
+            }
+            if let (Some(bound), Some(inc)) = (watcher.v4_subscription_id.as_deref(), incoming_sub_id)
+            {
+                if bound != inc {
+                    continue;
+                }
+            }
+            if let Some(view) = watcher.state.apply_wire_notification(&notif.params) {
+                if let Some(tx) = watcher.initial_tx.take() {
+                    let _ = tx.send(view);
+                } else if let Some(env) = subagent_hub.emit_for_subscription(
+                    creel_sub_id,
+                    SubAgentEventKind::Snapshot,
+                    json!({
+                        "turns": view.turns,
+                        "live": view.live,
+                        "status": view.status,
+                        "model": view.model,
+                        "effort": view.effort,
+                        "notice": view.notice,
+                    }),
+                ) {
+                    sink.emit_subagent(&env);
+                }
+            }
+        }
+        return;
+    }
     if notif.method != "session/event" {
         return;
     }
@@ -1662,6 +1912,7 @@ fn handle_notification(
                         .as_str()
                         .filter(|s| !s.is_empty())
                     {
+                        subagent_hub.register_child(ID, child_sid, None, None, None);
                         track
                             .child_session_tasks
                             .insert(child_sid.to_owned(), task_id.to_owned());

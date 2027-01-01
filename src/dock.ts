@@ -2,7 +2,7 @@ import { baseName } from "./fs";
 import { normalizeAbsoluteFilePath } from "./fileRef";
 
 export type TabScope = "chat" | "project" | "global";
-export type TabKind = "git" | "file" | "diff" | "terminal" | "browser";
+export type TabKind = "git" | "file" | "diff" | "terminal" | "browser" | "subagent";
 
 export type DockContext = {
   projectId: number;
@@ -32,6 +32,20 @@ export type DiffPayload = {
 export type TerminalPayload = {
   projectId: number;
   seq: number;
+};
+export type SubAgentPayload = {
+  projectId: number;
+  parentChatId: string;
+  parentNativeId?: string;
+  agent: string;
+  source?: string;
+  childId: string;
+  taskId?: string;
+  role?: string;
+  typeName?: string;
+  model?: string;
+  effort?: string;
+  initialPrompt?: string;
 };
 
 export type BrowserTab = {
@@ -76,10 +90,18 @@ export type DockTab =
       scopeKey: string;
       title: string;
       payload: TerminalPayload;
+    }
+  | {
+      id: string;
+      kind: "subagent";
+      scope: "chat";
+      scopeKey: string;
+      title: string;
+      payload: SubAgentPayload;
     };
 
 export type TabRegistration = {
-  kind: Exclude<TabKind, "diff">;
+  kind: Exclude<TabKind, "diff" | "subagent">;
   icon: string;
   scope: TabScope;
   singleton: boolean;
@@ -408,6 +430,63 @@ export function openDiffTab(
     tabs,
     activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
     recentFiles: { ...state.recentFiles, [ctx.projectId]: nextRecent },
+  };
+}
+
+export function openSubAgentTab(
+  state: DockState,
+  ctx: DockContext,
+  input: Omit<SubAgentPayload, "projectId" | "parentChatId"> & { title: string },
+): DockState {
+  const childId = input.childId.trim();
+  if (!childId) return state;
+  const sKey = scopeKeyFor("chat", ctx);
+  const id = `subagent:${ctx.projectId}:${ctx.chatId}:${input.agent}:${childId}`;
+  const cleanTitle = input.title.trim() || "Sub-agent";
+  const payload: SubAgentPayload = {
+    projectId: ctx.projectId,
+    parentChatId: ctx.chatId,
+    ...(input.parentNativeId ? { parentNativeId: input.parentNativeId } : {}),
+    agent: input.agent,
+    ...(input.source ? { source: input.source } : {}),
+    childId,
+    ...(input.taskId ? { taskId: input.taskId } : {}),
+    ...(input.role ? { role: input.role } : {}),
+    ...(input.typeName ? { typeName: input.typeName } : {}),
+    ...(input.model ? { model: input.model } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
+    ...(input.initialPrompt ? { initialPrompt: input.initialPrompt } : {}),
+  };
+  const existing = state.tabs.find((t) => t.id === id && t.kind === "subagent");
+  const tabs = existing
+    ? state.tabs.map((t) =>
+        t.id === id && t.kind === "subagent"
+          ? {
+              ...t,
+              title: input.title.trim() || t.title,
+              payload: {
+                ...t.payload,
+                ...payload,
+                initialPrompt: payload.initialPrompt ?? t.payload.initialPrompt,
+              },
+            }
+          : t,
+      )
+    : [
+        ...state.tabs,
+        {
+          id,
+          kind: "subagent" as const,
+          scope: "chat" as const,
+          scopeKey: sKey,
+          title: cleanTitle,
+          payload,
+        },
+      ];
+  return {
+    ...state,
+    tabs,
+    activeByCtx: { ...state.activeByCtx, [contextKey(ctx)]: id },
   };
 }
 

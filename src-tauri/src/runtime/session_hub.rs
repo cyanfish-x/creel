@@ -695,7 +695,7 @@ fn is_terminal_task_status(status: &str) -> bool {
     )
 }
 
-fn join_reply_blocks(blocks: &[Value]) -> String {
+pub(crate) fn join_reply_blocks(blocks: &[Value]) -> String {
     blocks
         .iter()
         .filter_map(Value::as_str)
@@ -704,7 +704,7 @@ fn join_reply_blocks(blocks: &[Value]) -> String {
         .join("\n\n")
 }
 
-fn upsert_activity(blocks: &mut Vec<Value>, incoming: &Value) {
+pub(crate) fn upsert_activity(blocks: &mut Vec<Value>, incoming: &Value) {
     let id = incoming.get("id").and_then(Value::as_str);
     let idx = id.and_then(|target| {
         blocks

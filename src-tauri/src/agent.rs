@@ -337,7 +337,7 @@ pub async fn run(
 pub(crate) mod acp_pool;
 pub(crate) mod acp_runtime;
 mod activity;
-mod agy_subagents;
+pub(crate) mod agy_subagents;
 pub(crate) mod approval;
 pub(crate) mod codex_runtime;
 mod diff;

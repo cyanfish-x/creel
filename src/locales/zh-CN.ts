@@ -275,6 +275,7 @@ export const zhCN: Strings = {
     emptyTasks: "当前会话暂无子 Agent 或后台命令",
     noActiveTasks: "当前没有进行中的任务",
     locateInChat: "定位到对话",
+    viewProcess: "查看过程",
     copyOutput: "复制输出",
     stopTurn: "停止本轮",
   },
@@ -648,6 +649,17 @@ export const zhCN: Strings = {
     tabsAria: "右侧栏标签页",
     diffTitleSuffix: (path: string) => `${path}（差异）`,
     diffBadge: "差异",
+    subagent: {
+      refresh: "刷新子 Agent 过程",
+      readOnly: "只读",
+      loading: "正在加载子 Agent 会话…",
+      waitingOutput: "等待子 Agent 输出…",
+      empty: "该子 Agent 暂无可展示的轮次记录。",
+      loadFailed: "加载子 Agent 会话失败",
+      desktopOnly: "仅桌面端支持查看子 Agent 工作过程。",
+      approvalPending: "该子 Agent 正在等待权限审批。",
+      goToApproval: "去主对话处理",
+    },
     browser: {
       back: "后退", forward: "前进", refresh: "刷新", dev: "打开开发者工具",
       address: "地址栏", placeholder: "输入网址", open: "打开网页", hint: "输入本地服务地址",
@@ -800,6 +812,7 @@ export const zhCN: Strings = {
     viewErrorDetails: "查看错误详情",
     exitCode: (code: number) => `退出码 ${code}`,
     subAgentResult: "回报摘要",
+    viewSubAgent: "查看过程",
     groupCount: (count: number, noun: string) => `${count} 项${noun}`,
     groupNouns: {
       commandExecution: "命令",

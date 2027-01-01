@@ -774,6 +774,7 @@ async fn runtime_send(
     state: State<'_, Shared>,
     runtime_mgr: State<'_, runtime::RuntimeManager>,
     hub: State<'_, runtime::SessionEventHub>,
+    subagent_hub: State<'_, runtime::SubAgentHub>,
     zcode_rt: State<'_, agent::zcode::managed::ZCodeManagedRuntime>,
     codex_rt: State<'_, agent::codex_runtime::managed::CodexManagedRuntime>,
     cache: State<'_, agent::ModelCache>,
@@ -823,6 +824,11 @@ async fn runtime_send(
         let native = session.native.clone();
         (cwd, is_no_project, native)
     };
+    if let Some(ref nid) = existing_native {
+        if subagent_hub.is_known_child(&agent, nid) {
+            return Err("[CREEL_ERR:SUBAGENT_READ_ONLY] Subagent sessions are read-only".into());
+        }
+    }
     let workspace_key = normalize_path(&cwd);
     if let Some(obj) = choice.as_object_mut() {
         if let Some(raw_skills) = obj.remove("skills") {
@@ -966,6 +972,260 @@ async fn runtime_steer(
         }
         _ => Err("Current assistant does not support managed steer".into()),
     }
+}
+
+#[tauri::command]
+async fn subagent_open(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    local_config: State<'_, config::LocalConfigStore>,
+    runtime_mgr: State<'_, runtime::RuntimeManager>,
+    subagent_hub: State<'_, runtime::SubAgentHub>,
+    zcode_rt: State<'_, agent::zcode::managed::ZCodeManagedRuntime>,
+    project: usize,
+    agent: String,
+    child_id: String,
+    parent_chat_id: Option<String>,
+    parent_native_id: Option<String>,
+    source: Option<String>,
+    initial_prompt: Option<String>,
+) -> Result<runtime::SubAgentOpenResult, String> {
+    let trimmed_id = child_id.trim();
+    if trimmed_id.is_empty() {
+        return Err("Missing sub-agent session ID".into());
+    }
+    let cwd = {
+        let store = state.lock().unwrap();
+        let dir = store.folders.get(project).ok_or("项目不存在")?.clone();
+        ensure_no_project_dir(&store, project, &dir)?;
+        dir
+    };
+    let manual_path = local_config.cli_path(&agent);
+
+    match agent.as_str() {
+        "codex" => {
+            if let Some(mut opened) = subagent_hub.subscribe_projected("codex", trimmed_id) {
+                if let Some(prompt) = initial_prompt
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if let Some(first) = opened.turns.first_mut() {
+                        if first["question"]
+                            .as_str()
+                            .is_none_or(|q| q.trim().is_empty())
+                        {
+                            first["question"] = json!(prompt);
+                        }
+                    }
+                }
+                return Ok(opened);
+            }
+            let loaded =
+                agent::history::load_codex_subagent(&cwd, trimmed_id, manual_path.as_deref())
+                    .await?;
+            let turns = loaded["turns"].as_array().cloned().unwrap_or_default();
+            let live = loaded["live"].as_bool().unwrap_or(false);
+            let status = loaded["status"]
+                .as_str()
+                .unwrap_or("completed")
+                .to_owned();
+            let model = loaded["model"].as_str().map(str::to_owned);
+            let effort = loaded["effort"].as_str().map(str::to_owned);
+            let subscription_id = subagent_hub.register_subscription("codex", trimmed_id, None);
+            Ok(runtime::SubAgentOpenResult {
+                subscription_id,
+                live,
+                status,
+                model,
+                effort,
+                turns,
+                seq: 0,
+                notice: None,
+            })
+        }
+        "zcode-desktop" => {
+            if let Some(opened) = zcode_rt
+                .subscribe_subagent(
+                    runtime_mgr.inner(),
+                    parent_chat_id.as_deref(),
+                    parent_native_id.as_deref(),
+                    trimmed_id,
+                )
+                .await?
+            {
+                return Ok(opened);
+            }
+            let loaded =
+                agent::zcode::load_subagent(&cwd, trimmed_id, manual_path.as_deref()).await?;
+            let turns = loaded["turns"].as_array().cloned().unwrap_or_default();
+            let last_outcome = turns
+                .last()
+                .and_then(|t| t["outcome"].as_str())
+                .unwrap_or("completed");
+            let status = match last_outcome {
+                "failed" => "failed",
+                "stopped" => "stopped",
+                _ => "completed",
+            };
+            let subscription_id =
+                subagent_hub.register_subscription("zcode-desktop", trimmed_id, None);
+            Ok(runtime::SubAgentOpenResult {
+                subscription_id,
+                live: false,
+                status: status.to_owned(),
+                model: None,
+                effort: None,
+                turns,
+                seq: 0,
+                notice: None,
+            })
+        }
+        "agy" => {
+            let parent_busy = {
+                let store = state.lock().unwrap();
+                parent_chat_id.as_deref().is_some_and(|cid| {
+                    store
+                        .sessions
+                        .get(&(project, "agy".to_owned(), cid.to_owned()))
+                        .is_some_and(|s| s.busy)
+                })
+            };
+            let transcript_path =
+                agent::agy_subagents::find_child_transcript_path(trimmed_id, source.as_deref());
+            if let Some(path) = transcript_path {
+                let p_for_read = path.clone();
+                let view = tokio::task::spawn_blocking(move || {
+                    agent::agy_subagents::load_child_transcript_file(&p_for_read, parent_busy)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
+                let subscription_id = subagent_hub.register_subscription(
+                    "agy",
+                    trimmed_id,
+                    Some(Box::new(move || {
+                        let _ = cancel_tx.send(());
+                    })),
+                );
+                if view.live || parent_busy {
+                    let hub_clone = subagent_hub.inner().clone();
+                    let sink = runtime::TauriSubAgentSink::new(app.clone());
+                    let app_for_state = app.clone();
+                    let sub_id_clone = subscription_id.clone();
+                    let parent_chat_clone = parent_chat_id.clone();
+                    let initial_meta = std::fs::metadata(&path)
+                        .ok()
+                        .map(|m| (m.len(), m.modified().ok()));
+                    tauri::async_runtime::spawn(async move {
+                        let mut last_meta = initial_meta;
+                        let mut ticker =
+                            tokio::time::interval(std::time::Duration::from_millis(700));
+                        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                        // 跳过立即触发的首次 tick
+                        ticker.tick().await;
+                        loop {
+                            tokio::select! {
+                                _ = &mut cancel_rx => break,
+                                _ = ticker.tick() => {
+                                    if !hub_clone.is_subscription_active(&sub_id_clone) {
+                                        break;
+                                    }
+                                    let p_busy = {
+                                        let shared = app_for_state.state::<Shared>();
+                                        let store = shared.lock().unwrap();
+                                        parent_chat_clone.as_deref().is_some_and(|cid| {
+                                            store
+                                                .sessions
+                                                .get(&(project, "agy".to_owned(), cid.to_owned()))
+                                                .is_some_and(|s| s.busy)
+                                        })
+                                    };
+                                    let cur_meta = std::fs::metadata(&path)
+                                        .ok()
+                                        .map(|m| (m.len(), m.modified().ok()));
+                                    let meta_changed = cur_meta != last_meta;
+                                    if !meta_changed && p_busy {
+                                        continue;
+                                    }
+                                    last_meta = cur_meta;
+                                    let p_clone = path.clone();
+                                    let Ok(Ok(next_view)) = tokio::task::spawn_blocking(move || {
+                                        agent::agy_subagents::load_child_transcript_file(&p_clone, p_busy)
+                                    })
+                                    .await
+                                    else {
+                                        if !p_busy {
+                                            break;
+                                        }
+                                        continue;
+                                    };
+                                    if let Some(env) = hub_clone.emit_for_subscription(
+                                        &sub_id_clone,
+                                        runtime::SubAgentEventKind::Snapshot,
+                                        json!({
+                                            "turns": next_view.turns,
+                                            "live": next_view.live,
+                                            "status": next_view.status,
+                                            "model": next_view.model,
+                                        }),
+                                    ) {
+                                        use runtime::SubAgentSink;
+                                        sink.emit_subagent(&env);
+                                    }
+                                    if !next_view.live && !p_busy {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+                return Ok(runtime::SubAgentOpenResult {
+                    subscription_id,
+                    live: view.live,
+                    status: view.status,
+                    model: view.model,
+                    effort: None,
+                    turns: view.turns,
+                    seq: 0,
+                    notice: None,
+                });
+            }
+            if parent_busy {
+                return Err("子 Agent 日志尚未落盘，请稍候重试".into());
+            }
+            let adapter = adapters::registry()
+                .get("agy")
+                .ok_or_else(|| "Unknown agent".to_owned())?;
+            let app_data_dir = adapter
+                .resolve_app_data_dir(source.as_deref())
+                .map(str::to_owned);
+            let loaded = adapter
+                .load_session(&cwd, trimmed_id, app_data_dir.as_deref(), manual_path.as_deref())
+                .await?;
+            let turns = loaded["turns"].as_array().cloned().unwrap_or_default();
+            let subscription_id = subagent_hub.register_subscription("agy", trimmed_id, None);
+            Ok(runtime::SubAgentOpenResult {
+                subscription_id,
+                live: false,
+                status: "completed".into(),
+                model: loaded["model"].as_str().map(str::to_owned),
+                effort: loaded["effort"].as_str().map(str::to_owned),
+                turns,
+                seq: 0,
+                notice: None,
+            })
+        }
+        _ => Err(format!(
+            "Sub-agent inspection is not supported yet for assistant: {agent}"
+        )),
+    }
+}
+
+#[tauri::command]
+fn subagent_close(subagent_hub: State<'_, runtime::SubAgentHub>, subscription_id: String) {
+    subagent_hub.close(&subscription_id);
 }
 
 #[cfg(target_os = "windows")]
@@ -1360,6 +1620,7 @@ async fn send(
     app: tauri::AppHandle,
     tasks: State<'_, agent::env::CliTaskRegistry>,
     state: State<'_, Shared>,
+    subagent_hub: State<'_, runtime::SubAgentHub>,
     cache: State<'_, agent::ModelCache>,
     history_cache: State<'_, agent::HistoryCache>,
     usage_cache: State<'_, agent::UsageCache>,
@@ -1408,6 +1669,11 @@ async fn send(
             return Err("CLI update in progress".into());
         }
         let session = store.sessions.entry(key.clone()).or_default();
+        if let Some(ref nid) = session.native {
+            if subagent_hub.is_known_child(&agent, nid) {
+                return Err("[CREEL_ERR:SUBAGENT_READ_ONLY] Subagent sessions are read-only".into());
+            }
+        }
         if session.busy {
             return Err("正在生成".into());
         }
@@ -1658,10 +1924,16 @@ fn main() {
             app.manage(DefaultAttachmentsDir(default_attachments_dir.clone()));
             app.manage(local_config.clone());
             app.manage(cli_tasks);
+            let subagent_hub = runtime::SubAgentHub::default();
             app.manage(runtime::RuntimeManager::default());
             app.manage(runtime::SessionEventHub::default());
-            app.manage(agent::zcode::managed::ZCodeManagedRuntime::default());
-            app.manage(agent::codex_runtime::managed::CodexManagedRuntime::default());
+            app.manage(subagent_hub.clone());
+            app.manage(agent::zcode::managed::ZCodeManagedRuntime::with_subagent_hub(
+                subagent_hub.clone(),
+            ));
+            app.manage(agent::codex_runtime::managed::CodexManagedRuntime::with_subagent_hub(
+                subagent_hub,
+            ));
             app.manage(terminal::TerminalManager::default());
             app.manage(attachment_store.clone());
             app.manage(model_cache.clone());
@@ -1867,6 +2139,8 @@ fn main() {
             runtime_send,
             runtime_stop,
             runtime_steer,
+            subagent_open,
+            subagent_close,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,
@@ -1882,6 +2156,9 @@ fn main() {
                 agent::acp_pool::clear_all();
                 if let Some(runtime) = app_handle.try_state::<runtime::RuntimeManager>() {
                     runtime.kill_all_now();
+                }
+                if let Some(sub_hub) = app_handle.try_state::<runtime::SubAgentHub>() {
+                    sub_hub.close_all();
                 }
                 app_handle.state::<agent::env::CliTaskRegistry>().cancel_all();
                 app_handle.state::<terminal::TerminalManager>().close_all();

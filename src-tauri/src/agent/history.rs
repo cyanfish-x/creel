@@ -502,10 +502,11 @@ pub(super) fn parse_codex_thread(result: &Value) -> Value {
             continue;
         }
         let outcome = match t["status"].as_str() {
-            Some("completed") => "completed",
-            Some("interrupted") => "stopped",
-            Some("failed") => "failed",
-            _ => "completed",
+            Some("completed") => Some("completed"),
+            Some("interrupted") => Some("stopped"),
+            Some("failed") => Some("failed"),
+            Some("inProgress" | "in_progress" | "running") => None,
+            _ => Some("completed"),
         };
         let notice = t["error"]["message"].as_str().unwrap_or_default();
         let (started, ended) = extract_codex_turn_times(t);
@@ -1313,6 +1314,93 @@ fn fork_uses_visible_turn_and_rejects_stale_history() {
     ]}}));
     assert_eq!(fork_turn(&data, 1, 2).unwrap(), "first");
     assert!(fork_turn(&data, 1, 1).is_err());
+}
+
+#[test]
+fn parse_codex_subagent_thread_fills_preview_and_preserves_in_progress() {
+    let data = parse_codex_subagent_thread(&json!({
+        "thread": {
+            "id": "sub-1",
+            "preview": "Investigate parser",
+            "model": "gpt-6.3-astra",
+            "reasoningEffort": "medium",
+            "turns": [{
+                "id": "turn-1",
+                "status": "inProgress",
+                "items": [
+                    { "type": "agentMessage", "id": "m1", "text": "Scanning files" }
+                ]
+            }]
+        }
+    }));
+    assert_eq!(data["live"], true);
+    assert_eq!(data["status"], "running");
+    assert_eq!(data["model"], "gpt-6.3-astra");
+    assert_eq!(data["turns"][0]["question"], "Investigate parser");
+    assert_eq!(data["turns"][0]["reply"], "Scanning files");
+    assert!(data["turns"][0]["outcome"].is_null());
+}
+
+pub(super) fn parse_codex_subagent_thread(result: &Value) -> Value {
+    let mut parsed = parse_codex_thread(result);
+    let thread = &result["thread"];
+    let preview = thread["preview"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let (Some(prompt), Some(first)) = (
+        preview,
+        parsed["turns"].as_array_mut().and_then(|arr| arr.first_mut()),
+    ) {
+        if first["question"]
+            .as_str()
+            .is_none_or(|q| q.trim().is_empty())
+        {
+            first["question"] = json!(prompt);
+        }
+    }
+    let last_status = thread["turns"]
+        .as_array()
+        .and_then(|arr| arr.last())
+        .and_then(|t| t["status"].as_str());
+    let live = matches!(last_status, Some("inProgress" | "in_progress" | "running"));
+    let status = match last_status {
+        Some("inProgress" | "in_progress" | "running") => "running",
+        Some("interrupted") => "stopped",
+        Some("failed") => "failed",
+        Some("completed") => "completed",
+        _ => "completed",
+    };
+    parsed["live"] = json!(live);
+    parsed["status"] = json!(status);
+    parsed
+}
+
+pub(crate) async fn load_codex_subagent(
+    cwd: &Path,
+    native_id: &str,
+    manual_path: Option<&str>,
+) -> Result<Value> {
+    let mut child = codex_runtime::spawn(cwd, manual_path)?;
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let query = async {
+        request_with_updates(&mut input, &mut lines, codex_runtime::initialize(), |_| {}).await?;
+        write(&mut input, json!({"method":"initialized"})).await?;
+        let res = request_with_updates(
+            &mut input,
+            &mut lines,
+            json!({"id":2,"method":"thread/read","params":{"threadId":native_id,"includeTurns":true}}),
+            |_| {},
+        )
+        .await?;
+        Ok(parse_codex_subagent_thread(&res))
+    };
+    let outcome = timeout(Duration::from_secs(20), query)
+        .await
+        .map_err(|_| "加载子 Agent 历史超时")?;
+    let _ = child.kill().await;
+    outcome
 }
 
 pub(crate) async fn load_codex(

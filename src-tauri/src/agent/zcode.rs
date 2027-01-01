@@ -4,6 +4,7 @@ pub(crate) mod managed;
 #[path = "zcode/tests.rs"]
 mod protocol_tests;
 pub(super) mod transcript;
+pub(crate) mod v4_subagent;
 use super::{locate_cli, resolve_custom_command, spawn_with_proxy, Result, RunOutcome, RunRequest};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -161,6 +162,22 @@ pub(crate) async fn list(cwd: &Path, path: Option<&str>) -> Result<Vec<Value>> {
         })
         .collect())
 }
+pub(crate) async fn load_subagent(
+    cwd: &Path,
+    child_id: &str,
+    path: Option<&str>,
+) -> Result<Value> {
+    let mut c = Client::open(cwd, path).await?;
+    let d = c
+        .call(
+            "session/messages",
+            json!({"sessionId": child_id, "direction": "forward"}),
+        )
+        .await?;
+    let history = replay(d["messages"].as_array().ok_or("ZCode 子会话消息列表无效")?);
+    Ok(history)
+}
+
 pub(crate) async fn load(cwd: &Path, id: &str, path: Option<&str>) -> Result<Value> {
     let mut c = Client::open(cwd, path).await?;
     let d = c

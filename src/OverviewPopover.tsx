@@ -14,6 +14,7 @@ import {
   type OverviewTask,
 } from "./overview";
 import type { ActivityStatusKey } from "./locales/en";
+import { canInspectSubAgent } from "./subagent";
 import styles from "./overview.module.css";
 
 type Props = {
@@ -28,6 +29,7 @@ type Props = {
   onOpenGit: () => void;
   onOpenFiles: () => void;
   onOpenTerminal: () => void;
+  onOpenSubAgent?: (task: OverviewTask) => void;
   onLocateActivity: (activityId: string) => void;
   onLocateTurn?: (turnIndex: number) => void;
 };
@@ -103,6 +105,7 @@ export function OverviewPopover({
   onOpenGit,
   onOpenFiles,
   onOpenTerminal,
+  onOpenSubAgent,
   onLocateActivity,
   onLocateTurn,
 }: Props) {
@@ -493,49 +496,70 @@ export function OverviewPopover({
                         task.subAgent?.lastMessage ||
                         task.subAgent?.path,
                     );
+                    const inspectable =
+                      task.category === "subAgent" &&
+                      Boolean(onOpenSubAgent) &&
+                      canInspectSubAgent(chat?.agent, task.subAgent?.threadId);
                     return (
                       <div
                         key={task.key}
                         className={`${styles.overviewTask}${expanded ? ` ${styles.expanded}` : ""}`}
                       >
-                        <button
-                          type="button"
-                          className={styles.overviewTaskRow}
-                          aria-expanded={expanded}
-                          onClick={() =>
-                            setExpandedKey((cur) =>
-                              cur === task.key ? null : task.key,
-                            )
-                          }
-                        >
-                          <span className={`${styles.overviewTaskIcon}${styles[tone] ? ` ${styles[tone]}` : ""}`}>
-                            <Icon name={taskIcon(task)} />
-                          </span>
-                          <span className={styles.overviewTaskMain}>
-                            <span className={`${styles.overviewTaskTitle} clip`} title={displayTitle}>
-                              {displayTitle}
+                        <div className={styles.overviewTaskHeader}>
+                          <button
+                            type="button"
+                            className={styles.overviewTaskRow}
+                            aria-expanded={expanded}
+                            onClick={() =>
+                              setExpandedKey((cur) =>
+                                cur === task.key ? null : task.key,
+                              )
+                            }
+                          >
+                            <span className={`${styles.overviewTaskIcon}${styles[tone] ? ` ${styles[tone]}` : ""}`}>
+                              <Icon name={taskIcon(task)} />
                             </span>
-                            <span className={`${styles.overviewTaskSub} clip`}>
-                              <span className={`${styles.overviewStatusText} overviewStatusText${tone === "live" ? ` ${styles.live} live` : styles[tone] ? ` ${styles[tone]}` : ""}`}>
-                                {statusLabel}
+                            <span className={styles.overviewTaskMain}>
+                              <span className={`${styles.overviewTaskTitle} clip`} title={displayTitle}>
+                                {displayTitle}
                               </span>
-                              {(task.start != null || task.duration != null) && (
-                                <>
-                                  <span> · </span>
-                                  <LiveDuration
-                                    start={task.start}
-                                    duration={task.active ? undefined : task.duration}
-                                    tick={open && tasksOpen && task.active}
-                                  />
-                                </>
-                              )}
-                              {task.exit != null && (
-                                <span> · {s.reply.exitCode(task.exit)}</span>
-                              )}
+                              <span className={`${styles.overviewTaskSub} clip`}>
+                                <span className={`${styles.overviewStatusText} overviewStatusText${tone === "live" ? ` ${styles.live} live` : styles[tone] ? ` ${styles[tone]}` : ""}`}>
+                                  {statusLabel}
+                                </span>
+                                {(task.start != null || task.duration != null) && (
+                                  <>
+                                    <span> · </span>
+                                    <LiveDuration
+                                      start={task.start}
+                                      duration={task.active ? undefined : task.duration}
+                                      tick={open && tasksOpen && task.active}
+                                    />
+                                  </>
+                                )}
+                                {task.exit != null && (
+                                  <span> · {s.reply.exitCode(task.exit)}</span>
+                                )}
+                              </span>
                             </span>
-                          </span>
-                          <Icon name={expanded ? "down" : "right"} />
-                        </button>
+                            <Icon name={expanded ? "down" : "right"} />
+                          </button>
+                          {inspectable && (
+                            <button
+                              type="button"
+                              className={styles.overviewInspectBtn}
+                              title={s.overview.viewProcess}
+                              aria-label={s.overview.viewProcess}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenSubAgent?.(task);
+                                setOpen(false);
+                              }}
+                            >
+                              <Icon name="panel" />
+                            </button>
+                          )}
+                        </div>
 
                         {expanded && (
                           <div className={styles.overviewTaskDetail}>
@@ -562,6 +586,18 @@ export function OverviewPopover({
                               </pre>
                             )}
                             <div className={styles.overviewTaskActions}>
+                              {inspectable && (
+                                <button
+                                  type="button"
+                                  className={`overviewActBtn ${styles.overviewActBtn}`}
+                                  onClick={() => {
+                                    onOpenSubAgent?.(task);
+                                    setOpen(false);
+                                  }}
+                                >
+                                  {s.overview.viewProcess}
+                                </button>
+                              )}
                               {task.locatable && (
                                 <button
                                   type="button"

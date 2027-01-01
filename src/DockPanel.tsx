@@ -7,6 +7,9 @@ import { FileTab } from "./FileTab";
 import { DiffTab } from "./DiffTab";
 import { BrowserPane, useBrowserHost } from "./BrowserPane";
 import { TerminalTab } from "./TerminalTab";
+import { SubAgentTab } from "./SubAgentTab";
+import type { Chat } from "./chat";
+import type { OpenDiffFn } from "./Reply";
 import type { Status } from "./git";
 import type { GitAutoFetchMode } from "./settings";
 import {
@@ -35,10 +38,14 @@ type Props = {
   ctx: DockContext;
   dockOpen?: boolean;
   noProject?: boolean;
+  projectPath?: string;
   projectLabel: string;
+  chat?: Chat;
   chatTitle: string;
   maximized: boolean;
   onShowChat: () => void;
+  onLocateActivity?: (activityId: string) => void;
+  onOpenDiff?: OpenDiffFn;
   activity: string;
   gitDrafts: Map<number, string>;
   gitStatus: Record<number, Status | null>;
@@ -60,10 +67,14 @@ export function DockPanel({
   ctx,
   dockOpen = true,
   noProject = false,
+  projectPath,
   projectLabel,
+  chat,
   chatTitle,
   maximized,
   onShowChat,
+  onLocateActivity,
+  onOpenDiff,
   activity,
   gitDrafts,
   gitStatus,
@@ -113,8 +124,27 @@ export function DockPanel({
     if (tab.kind === "git") return "git";
     if (tab.kind === "diff") return "diff";
     if (tab.kind === "terminal") return "term";
+    if (tab.kind === "subagent") return "subagent";
     return "file";
   }
+
+  const hasPendingSubAgentApproval = (taskId?: string): boolean => {
+    if (!chat) return false;
+    const pendingTaskApproval = (t: Chat["turns"][number]) =>
+      (t.blocks ?? []).some(
+        (b) =>
+          typeof b !== "string" &&
+          b.kind === "approval" &&
+          b.approval &&
+          !b.approval.outcome,
+      );
+    if (!taskId) return chat.turns.some(pendingTaskApproval);
+    return chat.turns.some(
+      (t) =>
+        (t.blocks ?? []).some((b) => typeof b !== "string" && b.id === taskId) &&
+        pendingTaskApproval(t),
+    );
+  };
 
   function handleOpenFile(
     relPath: string,
@@ -266,8 +296,8 @@ export function DockPanel({
       <div className={dockCx("dockContent")}>
         {tabs
           .filter(
-            (t): t is Exclude<DockTab, { kind: "terminal" | "browser" }> =>
-              t.kind !== "terminal" && t.kind !== "browser",
+            (t): t is Exclude<DockTab, { kind: "terminal" | "browser" | "subagent" }> =>
+              t.kind !== "terminal" && t.kind !== "browser" && t.kind !== "subagent",
           )
           .map((tab) => {
             const isActive = tab.id === currentId;
@@ -330,6 +360,44 @@ export function DockPanel({
               page={browser.pages[tab.id]} send={browser.send} />
           </div>
         ))}
+
+        {state.tabs
+          .filter(
+            (t): t is Extract<DockTab, { kind: "subagent" }> =>
+              t.kind === "subagent",
+          )
+          .map((tab) => {
+            const isVisible = isTabVisible(tab, ctx) && tab.id === currentId;
+            return (
+              <div
+                key={tab.id}
+                className={dockCx("dockPane")}
+                hidden={!isVisible}
+                role="tabpanel"
+              >
+                <SubAgentTab
+                  payload={tab.payload}
+                  title={tab.title}
+                  active={dockOpen && isVisible}
+                  projectPath={projectPath}
+                  hasPendingApproval={
+                    tab.payload.parentChatId === ctx.chatId &&
+                    hasPendingSubAgentApproval(tab.payload.taskId)
+                  }
+                  onLocateInChat={
+                    tab.payload.taskId && onLocateActivity
+                      ? () => {
+                          if (maximized) onShowChat();
+                          onLocateActivity(tab.payload.taskId!);
+                        }
+                      : undefined
+                  }
+                  onOpenFile={(relPath, line) => handleOpenFile(relPath, line)}
+                  onOpenDiff={onOpenDiff}
+                />
+              </div>
+            );
+          })}
 
         {state.tabs
           .filter(

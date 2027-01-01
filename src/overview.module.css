@@ -572,6 +572,43 @@
   border-color: var(--accent);
 }
 
+.overviewTaskHeader {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.overviewTaskHeader .overviewTaskRow {
+  flex: 1;
+  min-width: 0;
+}
+
+.overviewInspectBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.overviewInspectBtn:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.overviewInspectBtn svg {
+  width: 13px;
+  height: 13px;
+}
+
 :global(.reply details.locateFlash > summary) {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   transition: background var(--transition-duration) ease;

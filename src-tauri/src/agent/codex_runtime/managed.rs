@@ -23,6 +23,7 @@ use crate::{
             ApprovalDelivery, SessionEventEnvelope, SessionEventHub, SessionEventKind,
             SessionMetadata, RUNTIME_SESSION_EVENT,
         },
+        subagent_hub::{SubAgentEventEnvelope, SubAgentHub, RUNTIME_SUBAGENT_EVENT},
         transport::{
             JsonRpcTransport, Notification, ServerRequest, TransportConfig, TransportError,
             TransportStreams,
@@ -101,6 +102,7 @@ fn is_terminal_status(status: TaskStatus) -> bool {
 /// 抽象 Codex 托管运行时的桌面副作用下沉接口，离线协议测试与生产路径共用同一驱动。
 pub(crate) trait CodexEventSink: Send + Sync + 'static {
     fn emit_envelope(&self, envelope: &SessionEventEnvelope);
+    fn emit_subagent(&self, _envelope: &SubAgentEventEnvelope) {}
     fn on_session_committed(&self, session_id: &str, native_id: &str);
     fn on_context_usage(&self, native_id: &str, context_usage: &Value);
     fn on_rate_limits(&self, snapshot: &Value);
@@ -122,6 +124,10 @@ impl TauriCodexSink {
 impl CodexEventSink for TauriCodexSink {
     fn emit_envelope(&self, envelope: &SessionEventEnvelope) {
         let _ = self.app.emit_to("main", RUNTIME_SESSION_EVENT, envelope);
+    }
+
+    fn emit_subagent(&self, envelope: &SubAgentEventEnvelope) {
+        let _ = self.app.emit_to("main", RUNTIME_SUBAGENT_EVENT, envelope);
     }
 
     fn on_session_committed(&self, session_id: &str, native_id: &str) {
@@ -305,6 +311,16 @@ pub(crate) struct CodexManagedRuntime {
     drivers: Arc<Mutex<HashMap<String, DriverHandle>>>,
     session_bindings: Arc<Mutex<HashMap<String, (Binding, String /* native_id */)>>>,
     reaper_started: Arc<AtomicBool>,
+    subagent_hub: SubAgentHub,
+}
+
+impl CodexManagedRuntime {
+    pub(crate) fn with_subagent_hub(subagent_hub: SubAgentHub) -> Self {
+        Self {
+            subagent_hub,
+            ..Self::default()
+        }
+    }
 }
 
 pub(crate) struct ManagedSendParams<'a> {
@@ -382,6 +398,7 @@ impl CodexManagedRuntime {
         );
         let drivers = self.drivers.clone();
         let session_bindings = self.session_bindings.clone();
+        let subagent_hub = self.subagent_hub.clone();
         let gen_owned = generation.clone();
         tokio::spawn(async move {
             run_instance_driver(
@@ -394,6 +411,7 @@ impl CodexManagedRuntime {
                 approval_rx,
                 manager,
                 hub,
+                subagent_hub,
                 sink,
                 drivers,
                 session_bindings,
@@ -1116,6 +1134,7 @@ async fn run_instance_driver(
     mut approval_rx: mpsc::Receiver<ApprovalDelivery>,
     manager: RuntimeManager,
     hub: SessionEventHub,
+    subagent_hub: SubAgentHub,
     sink: Arc<dyn CodexEventSink>,
     drivers: Arc<Mutex<HashMap<String, DriverHandle>>>,
     session_bindings: Arc<Mutex<HashMap<String, (Binding, String)>>>,
@@ -1308,6 +1327,7 @@ async fn run_instance_driver(
                         &cmd_tx,
                         &manager,
                         &hub,
+                        &subagent_hub,
                         &sink,
                     );
                 }
@@ -1333,6 +1353,7 @@ async fn run_instance_driver(
                     &cmd_tx,
                     &manager,
                     &hub,
+                    &subagent_hub,
                     &sink,
                 );
             }
@@ -1353,6 +1374,7 @@ async fn run_instance_driver(
             &cmd_tx,
             &manager,
             &hub,
+            &subagent_hub,
             &sink,
         );
     }
@@ -1688,6 +1710,71 @@ async fn handle_server_request(
     sink.notify_background_event(&track.binding.session_id, "approval");
 }
 
+fn project_codex_subagent_notification(
+    notif: &Notification,
+    incoming_thread: &str,
+    subagent_hub: &SubAgentHub,
+    sink: &Arc<dyn CodexEventSink>,
+) {
+    let method = notif.method.as_str();
+    let p = &notif.params;
+    let turn_id = p["turn"]["id"]
+        .as_str()
+        .or_else(|| p["turnId"].as_str())
+        .filter(|s| !s.is_empty());
+
+    if method == "turn/started" {
+        let tid = turn_id.unwrap_or("sub-turn");
+        for env in subagent_hub.ingest_turn_started(ID, incoming_thread, tid, None, now_ms()) {
+            sink.emit_subagent(&env);
+        }
+        return;
+    }
+
+    if method == "turn/completed" {
+        let t = &p["turn"];
+        let status_str = t["status"].as_str().unwrap_or("completed");
+        let stopped = status_str == "interrupted";
+        let error = if status_str == "completed" || stopped {
+            None
+        } else {
+            Some(
+                t["error"]["message"]
+                    .as_str()
+                    .unwrap_or("Generation failed"),
+            )
+        };
+        for env in
+            subagent_hub.ingest_turn_finished(ID, incoming_thread, turn_id, stopped, error, now_ms())
+        {
+            sink.emit_subagent(&env);
+        }
+        return;
+    }
+
+    if let Some(ev) = activity(&notif.raw) {
+        let envs = if ev.get("boundary").is_some() || ev.get("snapshot").is_some() {
+            subagent_hub.ingest_delta(ID, incoming_thread, turn_id, ev)
+        } else {
+            subagent_hub.ingest_activity(ID, incoming_thread, turn_id, ev)
+        };
+        for env in envs {
+            sink.emit_subagent(&env);
+        }
+    }
+
+    if let Some(s) = delta(&notif.raw) {
+        for env in subagent_hub.ingest_delta(
+            ID,
+            incoming_thread,
+            turn_id,
+            json!({"delta": s, "messageId": p["itemId"]}),
+        ) {
+            sink.emit_subagent(&env);
+        }
+    }
+}
+
 fn handle_notification(
     notif: &Notification,
     sessions: &mut HashMap<String, SessionTrack>,
@@ -1695,6 +1782,7 @@ fn handle_notification(
     cmd_tx: &mpsc::UnboundedSender<DriverCmd>,
     manager: &RuntimeManager,
     hub: &SessionEventHub,
+    subagent_hub: &SubAgentHub,
     sink: &Arc<dyn CodexEventSink>,
 ) {
     let method = notif.method.as_str();
@@ -1752,6 +1840,9 @@ fn handle_notification(
         let Some(parent_nid) = parent_nid else {
             return;
         };
+        // 将子线程完整原始通知（含正文增量、思考与工具细节）分流到独立 SubAgentHub 投影，绝不污染父会话轮次。
+        project_codex_subagent_notification(notif, incoming_thread, subagent_hub, sink);
+
         let track = sessions.get_mut(&parent_nid).unwrap();
         let (task_id, orig_turn_id, path) = {
             let need_fresh_run = method == "turn/started"
@@ -1915,6 +2006,29 @@ fn handle_notification(
                 item["status"].as_str(),
                 method == "item/started",
             );
+            let sub_model = item["model"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let sub_effort = item["reasoningEffort"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let sub_prompt = item["prompt"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            subagent_hub.register_child(ID, tid, sub_model, sub_effort, sub_prompt);
+            if is_terminal_status(status) {
+                let status_str = match status {
+                    TaskStatus::Failed => "failed",
+                    TaskStatus::Cancelled => "stopped",
+                    _ => "completed",
+                };
+                for env in subagent_hub.ingest_status(ID, tid, status_str, false, None) {
+                    sink.emit_subagent(&env);
+                }
+            }
             let (task_id, orig_turn_id) = if let Some(existing) = track.subagents.get_mut(tid) {
                 if !path.is_empty() {
                     existing.path = path;

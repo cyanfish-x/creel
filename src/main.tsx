@@ -14,6 +14,7 @@ import {
   openEmptyFileTab,
   openFileTab,
   openGitTab,
+  openSubAgentTab,
   openTerminalTab,
   visibleTabs,
 } from "./dock";
@@ -2752,6 +2753,64 @@ function App({
     },
     [native, noProj, project.id, project.path, active],
   );
+  const locateActivityInChat = useCallback(
+    (activityId: string) => {
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(activityId)
+          : activityId.replace(/"/g, '\\"');
+      const el = document.querySelector<HTMLElement>(
+        `[data-activity-id="${escaped}"]`,
+      );
+      if (!el) return;
+      let cur: HTMLElement | null = el;
+      while (cur) {
+        if (cur.tagName === "DETAILS") {
+          (cur as HTMLDetailsElement).open = true;
+        }
+        cur = cur.parentElement;
+      }
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      flashLocated(el);
+    },
+    [flashLocated],
+  );
+  const openSubAgentPreview = useCallback(
+    (input: {
+      childId?: string;
+      title?: string;
+      taskId?: string;
+      role?: string;
+      typeName?: string;
+      model?: string;
+      effort?: string;
+      initialPrompt?: string;
+    }) => {
+      const childId = input.childId?.trim();
+      if (!childId) return;
+      setDockState((prev) =>
+        openSubAgentTab(
+          prev,
+          { projectId: project.id, chatId: active },
+          {
+            agent,
+            source: resolveChatSource(current),
+            parentNativeId: current.nativeId,
+            childId,
+            title: input.title || input.role || input.typeName || "Sub-agent",
+            taskId: input.taskId,
+            role: input.role,
+            typeName: input.typeName,
+            model: input.model,
+            effort: input.effort,
+            initialPrompt: input.initialPrompt,
+          },
+        ),
+      );
+      setDock(true);
+    },
+    [project.id, active, agent, current],
+  );
   const capabilities = getAgentDescriptor(agent, registeredAgents)?.capabilities;
   const canSteer = capabilities?.steer;
   const canRedirect = canSteer || capabilities?.cancel;
@@ -3311,25 +3370,19 @@ function App({
             );
             setDock(true);
           }}
-          onLocateActivity={(activityId) => {
-            const escaped =
-              typeof CSS !== "undefined" && typeof CSS.escape === "function"
-                ? CSS.escape(activityId)
-                : activityId.replace(/"/g, '\\"');
-            const el = document.querySelector<HTMLElement>(
-              `[data-activity-id="${escaped}"]`,
-            );
-            if (!el) return;
-            let cur: HTMLElement | null = el;
-            while (cur) {
-              if (cur.tagName === "DETAILS") {
-                (cur as HTMLDetailsElement).open = true;
-              }
-              cur = cur.parentElement;
-            }
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
-            flashLocated(el);
-          }}
+          onOpenSubAgent={(task) =>
+            openSubAgentPreview({
+              childId: task.subAgent?.threadId,
+              title: task.title,
+              taskId: task.locatable ? task.id : undefined,
+              role: task.subAgent?.role,
+              typeName: task.subAgent?.typeName,
+              model: task.subAgent?.model,
+              effort: task.subAgent?.effort,
+              initialPrompt: task.detail,
+            })
+          }
+          onLocateActivity={locateActivityInChat}
           onLocateTurn={(turnIndex) => {
             const el = document.querySelector<HTMLElement>(
               `[data-turn-index="${turnIndex}"]`,
@@ -4506,6 +4559,26 @@ function App({
                     projectPath={project.path}
                     onOpenFile={native ? openFilePreview : undefined}
                     onOpenDiff={openDiffPreview}
+                    onOpenSubAgent={
+                      native
+                        ? (item) =>
+                            openSubAgentPreview({
+                              childId: item.subAgent?.threadId,
+                              title:
+                                item.subAgent?.role ||
+                                item.label ||
+                                item.subAgent?.path ||
+                                item.subAgent?.typeName ||
+                                "Sub-agent",
+                              taskId: item.id,
+                              role: item.subAgent?.role,
+                              typeName: item.subAgent?.typeName,
+                              model: item.subAgent?.model,
+                              effort: item.subAgent?.effort,
+                              initialPrompt: item.detail,
+                            })
+                        : undefined
+                    }
                   />
                 </div>
               </section>
@@ -5006,10 +5079,14 @@ function App({
           setState={setDockState}
           ctx={{ projectId: project.id, chatId: active }}
           noProject={noProj}
+          projectPath={project.path}
           projectLabel={projectName(project, strings.main.noProject)}
+          chat={current}
           chatTitle={title}
           maximized={dock && dockMax}
           onShowChat={() => setDockMax(false)}
+          onLocateActivity={locateActivityInChat}
+          onOpenDiff={openDiffPreview}
           activity={status}
           gitDrafts={gitDrafts.current}
           gitStatus={gitStatus}

@@ -38,6 +38,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { isInlineMathClass, isMathLanguage, preprocessMath } from "./math";
 import { MathBlock, MathInline } from "./MathView";
 import { MessageActions } from "./MessageActions";
+import { canInspectSubAgent } from "./subagent";
 import mentionStyles from "./mention.module.css";
 import type {
   ActivityKindKey,
@@ -649,16 +650,20 @@ const FileOperation = memo(function FileOperation({
 
 const Operation = memo(function Operation({
   item,
+  agent,
   fallbackKey,
   projectPath,
   onOpenFile,
   onOpenDiff,
+  onOpenSubAgent,
 }: {
   item: Activity;
+  agent?: string;
   fallbackKey: string;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
   onOpenDiff?: OpenDiffFn;
+  onOpenSubAgent?: (item: Activity) => void;
 }) {
   const s = useStrings();
   const files = resolveActivityFiles(item, projectPath);
@@ -746,6 +751,10 @@ const Operation = memo(function Operation({
     item.status === "declined" ||
     subState === "errored";
   const isRunning = running(item) && !isError;
+  const inspectableSubAgent =
+    knownKind === "subAgent" &&
+    Boolean(onOpenSubAgent) &&
+    canInspectSubAgent(agent, item.subAgent?.threadId);
   return (
     <details
       className={knownKind === "reasoning" ? "reasoningOp" : undefined}
@@ -763,6 +772,20 @@ const Operation = memo(function Operation({
           <Clock start={item.start} />
         ) : null}
         {item.exit != null && <span>{s.reply.exitCode(item.exit)}</span>}
+        {inspectableSubAgent && (
+          <button
+            type="button"
+            className="subAgentOpenBtn"
+            title={s.reply.viewSubAgent}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenSubAgent?.(item);
+            }}
+          >
+            {s.reply.viewSubAgent}
+          </button>
+        )}
         <Icon name="right" />
       </summary>
       {bodyParts.length > 0 && <pre>{bodyParts.join("\n")}</pre>}
@@ -965,10 +988,12 @@ function renderGroups(
   keyPrefix: string,
   live: boolean,
   s: ReturnType<typeof useStrings>,
+  agent?: string,
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void,
   projectPath?: string,
   onOpenFile?: OpenFileFn,
   onOpenDiff?: OpenDiffFn,
+  onOpenSubAgent?: (item: Activity) => void,
 ) {
   return groups.map((g, i) => {
     if (typeof g === "string")
@@ -992,10 +1017,12 @@ function renderGroups(
         <Operation
           key={`${keyPrefix}-${i}`}
           item={g[0]}
+          agent={agent}
           fallbackKey={`${keyPrefix}-g${i}`}
           projectPath={projectPath}
           onOpenFile={onOpenFile}
           onOpenDiff={onOpenDiff}
+          onOpenSubAgent={onOpenSubAgent}
         />
       );
     const count = g.filter(running).length;
@@ -1032,10 +1059,12 @@ function renderGroups(
           <Operation
             key={j}
             item={item}
+            agent={agent}
             fallbackKey={`${keyPrefix}-g${i}-${j}`}
             projectPath={projectPath}
             onOpenFile={onOpenFile}
             onOpenDiff={onOpenDiff}
+            onOpenSubAgent={onOpenSubAgent}
           />
         ))}
       </details>
@@ -1119,6 +1148,7 @@ export const Reply = memo(function Reply({
   projectPath,
   onOpenFile,
   onOpenDiff,
+  onOpenSubAgent,
 }: {
   onFork?: () => void;
   agent?: string;
@@ -1128,6 +1158,7 @@ export const Reply = memo(function Reply({
   projectPath?: string;
   onOpenFile?: OpenFileFn;
   onOpenDiff?: OpenDiffFn;
+  onOpenSubAgent?: (item: Activity) => void;
 }) {
   const s = useStrings();
   const isLive = !!status;
@@ -1199,10 +1230,12 @@ export const Reply = memo(function Reply({
                 "p",
                 isLive && tailGroups.length === 0,
                 s,
+                agent,
                 onApprove,
                 projectPath,
                 onOpenFile,
                 onOpenDiff,
+                onOpenSubAgent,
               )}
             </div>
           </details>
@@ -1229,10 +1262,12 @@ export const Reply = memo(function Reply({
           "t",
           isLive,
           s,
+          agent,
           onApprove,
           projectPath,
           onOpenFile,
           onOpenDiff,
+          onOpenSubAgent,
         )}
         {references.length > 0 && <MemoryReferences references={references} />}
       </div>
