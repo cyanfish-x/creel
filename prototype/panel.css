@@ -112,3 +112,32 @@
 .fileLayout.closed .fileList{display:none}
 .fileLayout.floating .fileList{position:absolute;inset:0 0 0 auto;width:min(192px,80%);background:#fafbfc;box-shadow:-6px 0 18px #0002}
 #toggleTree[aria-pressed=true]{color:var(--teal);background:#24927b16}
+
+/* 网页工具栏与页面状态 */
+#tabs [data-tool^=web]{max-width:155px}
+#tabs [data-tool^=web] span{overflow:hidden;text-overflow:ellipsis}
+#dock:has(#webBar) .bar{gap:2px;padding-inline:6px}
+#dock:has(#webBar) #tabs{min-width:0}
+#dock:has(#webBar) #tabs button{padding-inline:6px}
+#dock:has(#webBar) #tabs #dismiss{padding-inline:5px}
+#pane:has(#webBar){padding:0;display:flex;flex-direction:column;background:var(--surface,white)}
+#webBar{flex:none;display:flex;align-items:center;gap:2px;padding:7px;border-bottom:1px solid var(--line)}
+#webBar button{padding:6px;color:var(--muted)}
+#webBar button:disabled{opacity:.4;background:none;cursor:default}
+#webBar input{flex:1;min-width:0;background:var(--raised,#f2f5f6);border-radius:7px;padding:5px 9px;font-size:12px;margin:0 3px}
+.webEmpty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--muted);padding:20px 12px 15%;text-align:center}
+#dock .webEmpty>svg{width:32px;height:32px;color:var(--teal);stroke-width:1.4;margin-bottom:8px}
+.webEmpty strong{font-size:16px;color:var(--teal);font-weight:600}
+.webEmpty button,.webSample button{font:13px Consolas,monospace;color:var(--teal);border:1px solid var(--line);margin-top:9px}
+.webEmpty button:hover,.webSample button:hover{border-color:var(--teal)}
+.webSample{padding:28px 20px;overflow-wrap:anywhere}
+.webSample h2{font-size:23px;margin:20px 0 0}
+.webSample p{color:var(--muted);margin:6px 0 10px}
+#webTools{border:1px solid var(--line);border-radius:12px;padding:22px;background:var(--surface,white);color:inherit;max-width:min(340px,92vw)}
+#webTools::backdrop{background:#13202342}
+#webTools button{float:right;background:var(--teal);color:var(--surface,white)}
+@container (max-width:320px){
+ #webBar{gap:0;padding:6px 3px}
+ #webBar button{padding:4px}
+ #webBar input{margin-inline:1px;padding-inline:5px}
+}
