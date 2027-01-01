@@ -159,7 +159,7 @@ type Props = {
   dark: boolean;
   recentFiles?: string[];
   treeWidth?: number | null;
-  onTreeWidthChange?: (width: number) => void;
+  onTreeWidthChange?: (width: number | null) => void;
   onRequestOpenFileSearch?: () => void;
   onOpenFile: (relPath: string, line?: number) => void;
 };

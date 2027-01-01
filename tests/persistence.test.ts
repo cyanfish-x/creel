@@ -65,8 +65,9 @@ describe("persistence helpers", () => {
     expect(clampFileTreeWidth(Number.NaN)).toBeNull();
     expect(clampFileTreeWidth(80)).toBe(140);
     expect(clampFileTreeWidth(240.4)).toBe(240);
-    expect(clampFileTreeWidth(900)).toBe(480);
-    expect(clampFileTreeWidth(400, 500)).toBe(300);
+    expect(clampFileTreeWidth(900)).toBe(280);
+    expect(clampFileTreeWidth(400, 500)).toBe(175);
+    expect(clampFileTreeWidth(400, 1000)).toBe(280);
   });
 
   test("persists and sanitizes layout state", () => {

@@ -10,7 +10,8 @@ const MAX_DRAFTS_PER_BUCKET = 100;
 const DOCK_MIN_WIDTH = 200;
 const DOCK_MAX_WIDTH = 1200;
 export const FILE_TREE_MIN_WIDTH = 140;
-const FILE_TREE_MAX_WIDTH = 480;
+export const FILE_TREE_MAX_WIDTH = 280;
+export const FILE_TREE_MAX_RATIO = 0.35;
 
 export type LayoutState = {
   side: boolean;
@@ -81,7 +82,10 @@ export function clampFileTreeWidth(
   }
   const dynamicMax =
     containerWidth !== undefined && Number.isFinite(containerWidth) && containerWidth > 0
-      ? Math.max(FILE_TREE_MIN_WIDTH, Math.min(FILE_TREE_MAX_WIDTH, Math.floor(containerWidth * 0.6)))
+      ? Math.max(
+          FILE_TREE_MIN_WIDTH,
+          Math.min(FILE_TREE_MAX_WIDTH, Math.floor(containerWidth * FILE_TREE_MAX_RATIO)),
+        )
       : FILE_TREE_MAX_WIDTH;
   return Math.round(Math.min(dynamicMax, Math.max(FILE_TREE_MIN_WIDTH, width)));
 }

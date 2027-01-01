@@ -56,7 +56,7 @@ type Props = {
   width?: number | null;
   onWidthChange?: (width: number | null) => void;
   fileTreeWidth?: number | null;
-  onFileTreeWidthChange?: (width: number) => void;
+  onFileTreeWidthChange?: (width: number | null) => void;
   onRequestOpenFileSearch?: () => void;
   close: () => void;
 };

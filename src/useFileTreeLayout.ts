@@ -4,7 +4,7 @@ import { fileTreeLayout } from "./fileTreeLayout";
 import { clampFileTreeWidth, FILE_TREE_MIN_WIDTH } from "./persistence";
 
 export function useFileTreeLayout(path: string, active: boolean, external: boolean,
-  treeWidth: number | null, onWidthChange?: (width: number) => void) {
+  treeWidth: number | null, onWidthChange?: (width: number | null) => void) {
   const isEmpty = !path;
   const [panelWidth, setPanelWidth] = useState<number | null>(null);
   const [emptyMinimum, setEmptyMinimum] = useState(180);
@@ -94,6 +94,10 @@ export function useFileTreeLayout(path: string, active: boolean, external: boole
     if (changed) onWidthChange?.(next);
   }
   const grip = {
+    onDoubleClick() {
+      finishDrag(!onWidthChange);
+      onWidthChange?.(null);
+    },
     onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
       if (e.button !== 0 || drag.current || panelWidth === null) return;
       e.preventDefault();
