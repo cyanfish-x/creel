@@ -218,9 +218,6 @@ export const en = {
       busy: "Keep running only during tasks",
       always: "Always minimize to tray",
       exit: "Quit Creel",
-      completed: "Task completed",
-      failed: "Task failed",
-      approval: "Task needs approval",
       languageDesc:
         "Switch display language immediately without restarting or clearing drafts.",
       languageAuto: (resolvedNativeName: string) =>

@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{
     agent::{approval, locate_cli, PreparedImage, Result},
+    notify::TaskNoticeKind,
     runtime::{
         manager::{DEFAULT_SHUTDOWN_GRACE, RuntimeKey, RuntimeManager, ShutdownHandle},
         process_tree::ManagedProcess,
@@ -80,7 +81,7 @@ pub(crate) trait ZCodeEventSink: Send + Sync + 'static {
     fn on_session_committed(&self, session_id: &str, native_id: &str);
     fn on_turn_finished(&self, native_id: &str);
     fn refresh_tray(&self);
-    fn notify_background_event(&self, session_id: &str, kind: &str);
+    fn notify_background_event(&self, session_id: &str, kind: TaskNoticeKind, detail: Option<&str>);
 }
 
 pub(crate) struct TauriZCodeSink {
@@ -122,18 +123,13 @@ impl ZCodeEventSink for TauriZCodeSink {
         crate::tray::refresh(&self.app);
     }
 
-    fn notify_background_event(&self, session_id: &str, kind: &str) {
-        let message = match kind {
-            "approval" => "ZCode · Permission requested",
-            "failed" => "ZCode · Task failed",
-            _ => "ZCode · Reply completed",
-        };
-        let app = self.app.clone();
-        let chat = session_id.to_owned();
-        let msg = message.to_owned();
-        tauri::async_runtime::spawn(async move {
-            let _ = crate::tray::task_notification(app, chat, msg).await;
-        });
+    fn notify_background_event(
+        &self,
+        session_id: &str,
+        kind: TaskNoticeKind,
+        detail: Option<&str>,
+    ) {
+        crate::notify::dispatch_session(&self.app, session_id, ID, kind, detail);
     }
 }
 
@@ -166,6 +162,15 @@ struct SessionTrack {
     pending_approvals: HashMap<String, PendingApprovalEntry>,
     resolved_request_ids: HashSet<String>,
     next_approval_seq: u64,
+}
+
+impl SessionTrack {
+    fn has_active_work(&self) -> bool {
+        self.active_turn_id.is_some()
+            || !self.running_tasks.is_empty()
+            || !self.pending_approvals.is_empty()
+            || self.pending_send.is_some()
+    }
 }
 
 enum DriverCmd {
@@ -1634,8 +1639,12 @@ async fn run_instance_driver(
             .as_str()
             .unwrap_or_default()
             .to_owned();
+        let had_active_work = sessions
+            .values()
+            .find(|t| t.binding.session_id == sid)
+            .is_some_and(SessionTrack::has_active_work);
         let binding = Binding {
-            session_id: sid,
+            session_id: sid.clone(),
             generation: generation.clone(),
         };
         if let Some(env) = hub.publish(
@@ -1649,6 +1658,9 @@ async fn run_instance_driver(
             json!({}),
         ) {
             sink.emit_envelope(&env);
+        }
+        if had_active_work {
+            sink.notify_background_event(&sid, TaskNoticeKind::RuntimeDisconnected, None);
         }
     }
     sink.refresh_tray();
@@ -1806,6 +1818,7 @@ async fn handle_server_request(
         },
     );
     hub.register_approval(&track.binding, &aid, approval_tx.clone());
+    let approval_detail = crate::notify::extract_approval_detail(&event);
     if let Some(env) = hub.publish(
         &track.binding,
         SessionEventKind::ApprovalRequested,
@@ -1819,7 +1832,11 @@ async fn handle_server_request(
         sink.emit_envelope(&env);
     }
     sink.refresh_tray();
-    sink.notify_background_event(&track.binding.session_id, "approval");
+    sink.notify_background_event(
+        &track.binding.session_id,
+        TaskNoticeKind::ApprovalRequested,
+        approval_detail.as_deref(),
+    );
 }
 
 fn is_explicit_auto_turn(payload: &Value) -> bool {
@@ -1954,6 +1971,21 @@ fn handle_notification(
                                 |entry| entry.task_id.as_deref() == Some(task_id),
                             );
                             sink.on_turn_finished(&track.native_id);
+                            if track.active_turn_id.is_none() {
+                                match status {
+                                    TaskStatus::Failed => sink.notify_background_event(
+                                        &track.binding.session_id,
+                                        TaskNoticeKind::BackgroundTaskFailed,
+                                        None,
+                                    ),
+                                    TaskStatus::Completed => sink.notify_background_event(
+                                        &track.binding.session_id,
+                                        TaskNoticeKind::BackgroundTaskCompleted,
+                                        None,
+                                    ),
+                                    _ => {}
+                                }
+                            }
                         }
                         sink.refresh_tray();
                     }
@@ -2204,7 +2236,11 @@ fn handle_notification(
                     .unwrap_or("ZCode 请求失败")
                     .to_owned()
             });
-            let notify_kind = if error.is_some() { "failed" } else { "completed" };
+            let notify_kind = if error.is_some() {
+                TaskNoticeKind::TurnFailed
+            } else {
+                TaskNoticeKind::TurnCompleted
+            };
             if let Some(env) = hub.publish(
                 &track.binding,
                 SessionEventKind::TurnFinished,
@@ -2225,7 +2261,11 @@ fn handle_notification(
             sink.on_turn_finished(&track.native_id);
             sink.refresh_tray();
             if !was_stopped {
-                sink.notify_background_event(&track.binding.session_id, notify_kind);
+                sink.notify_background_event(
+                    &track.binding.session_id,
+                    notify_kind,
+                    error.as_deref(),
+                );
             }
         }
         "turn.cancelled" | "turn.stopped" | "turn.interrupted" => {
@@ -2285,6 +2325,7 @@ mod tests {
         envelopes: Mutex<Vec<SessionEventEnvelope>>,
         committed: Mutex<Vec<(String, String)>>,
         finished: Mutex<Vec<String>>,
+        notifications: Mutex<Vec<(String, TaskNoticeKind, Option<String>)>>,
     }
 
     impl ZCodeEventSink for TestSink {
@@ -2301,7 +2342,17 @@ mod tests {
             self.finished.lock().unwrap().push(native_id.to_owned());
         }
         fn refresh_tray(&self) {}
-        fn notify_background_event(&self, _session_id: &str, _kind: &str) {}
+        fn notify_background_event(
+            &self,
+            session_id: &str,
+            kind: TaskNoticeKind,
+            detail: Option<&str>,
+        ) {
+            self.notifications
+                .lock()
+                .unwrap()
+                .push((session_id.to_owned(), kind, detail.map(str::to_owned)));
+        }
     }
 
     async fn send_line(w: &mut (impl tokio::io::AsyncWrite + Unpin), val: Value) {
@@ -2569,7 +2620,184 @@ mod tests {
             assert!(final_snap.turns[1].blocks.iter().all(|b| b["id"] != rev));
         }
 
+        let notices = sink.notifications.lock().unwrap().clone();
+        assert!(
+            notices.iter().any(|(sid, kind, detail)| {
+                sid == "chat-m3"
+                    && *kind == TaskNoticeKind::ApprovalRequested
+                    && detail.as_deref().is_some_and(|d| !d.is_empty())
+            }),
+            "expected cross-turn approval notice with detail, got: {notices:?}"
+        );
+        // rev-1/2/3 在前台 turn-2 进行中结束，不提前打扰，由 turn-2 与 auto 轮次终态通知。
+        assert!(
+            notices.iter().all(|(_, kind, _)| *kind != TaskNoticeKind::BackgroundTaskCompleted),
+            "background tasks finishing during an active foreground turn should not double-notify: {notices:?}"
+        );
+        assert_eq!(
+            notices
+                .iter()
+                .filter(|(sid, kind, _)| {
+                    sid == "chat-m3" && *kind == TaskNoticeKind::TurnCompleted
+                })
+                .count(),
+            3,
+            "expected completion notices for turn-1, follow-up turn-2 and auto summary turn, got: {notices:?}"
+        );
+
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn zcode_idle_background_task_and_active_disconnect_emit_notifications() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace_key = dir.path().display().to_string().to_lowercase();
+        let manager = RuntimeManager::default();
+        let hub = SessionEventHub::default();
+        let sink = Arc::new(TestSink::default());
+        let zcode_rt = ZCodeManagedRuntime::default();
+
+        let (client_in, server_read) = duplex(16384);
+        let (mut server_write, client_out) = duplex(16384);
+        let (transport, streams) = JsonRpcTransport::spawn(
+            client_in,
+            client_out,
+            TransportConfig {
+                inject_jsonrpc_version: false,
+                ..TransportConfig::default()
+            },
+        );
+        let key = RuntimeKey {
+            agent: ID.into(),
+            workspace: workspace_key.clone(),
+            profile: None,
+            policy_scope: None,
+            manual_path: None,
+            proxy: crate::config::current_effective_proxy(),
+        };
+        let _gen_id = zcode_rt
+            .attach_instance(
+                key,
+                transport,
+                streams,
+                None,
+                manager.clone(),
+                hub.clone(),
+                sink.clone(),
+            )
+            .unwrap();
+
+        let server = tokio::spawn(async move {
+            let mut reader = BufReader::new(server_read).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                let id = msg["id"].clone();
+                let method = msg["method"].as_str().unwrap_or_default();
+                match method {
+                    "session/create" => {
+                        send_line(
+                            &mut server_write,
+                            json!({"id": id, "result": {
+                                "session": {"sessionId": "z-bg-1"},
+                                "settings": {"model": {"current": {"providerId": "p", "modelId": "m"}, "available": []}}
+                            }}),
+                        )
+                        .await;
+                    }
+                    "session/setMode" => {
+                        send_line(
+                            &mut server_write,
+                            json!({"id": id, "result": {"settings": {"permission": {"mode": "build"}}}}),
+                        )
+                        .await;
+                    }
+                    "session/send" => {
+                        send_line(&mut server_write, json!({"id": id, "result": {"accepted": true}})).await;
+                        send_line(&mut server_write, json!({"method":"session/event","params":{"type":"turn.started","sessionId":"z-bg-1","turnId":"t1","payload":{"messageId":"m1"}}})).await;
+                        send_line(&mut server_write, json!({"method":"session/event","params":{
+                            "type":"session.updated","sessionId":"z-bg-1","turnId":"t1",
+                            "payload":{"agentId":"bg-1","background":true,"parentToolCallId":"bg-1","childSessionId":"c1","description":"bg-1"}
+                        }})).await;
+                        send_line(&mut server_write, json!({"method":"session/event","params":{
+                            "type":"session.updated","sessionId":"z-bg-1","turnId":"t1",
+                            "payload":{"agentId":"bg-2","background":true,"parentToolCallId":"bg-2","childSessionId":"c2","description":"bg-2"}
+                        }})).await;
+                        // 主轮先结束，前台进入空闲
+                        send_line(&mut server_write, json!({"method":"session/event","params":{"type":"turn.completed","sessionId":"z-bg-1","turnId":"t1","payload":{}}})).await;
+                        // 前台空闲期间 bg-1 失败结束 -> 应触发 BackgroundTaskFailed
+                        send_line(&mut server_write, json!({"method":"session/event","params":{
+                            "type":"session.updated","sessionId":"z-bg-1","turnId":Value::Null,
+                            "payload":{"agentId":"bg-1","background":true,"parentToolCallId":"bg-1","childSessionId":"c1","status":"failed"}
+                        }})).await;
+                        // bg-2 仍在运行期间连接异常断开 -> 应触发 RuntimeDisconnected
+                        tokio::time::sleep(Duration::from_millis(30)).await;
+                        drop(server_write);
+                        break;
+                    }
+                    _ => {
+                        send_line(&mut server_write, json!({"id": id, "result": {}})).await;
+                    }
+                }
+            }
+        });
+
+        let choice = json!({"mode": "build"});
+        zcode_rt
+            .send(
+                &manager,
+                &hub,
+                sink.clone(),
+                ManagedSendParams {
+                    session_id: "chat-bg-disc",
+                    project: 0,
+                    cwd: dir.path(),
+                    workspace_key: &workspace_key,
+                    is_no_project: false,
+                    existing_native: None,
+                    manual_path: None,
+                    source: Some("zcode_desktop"),
+                    request_id: "req-bg-1",
+                    text: "run background",
+                    choice: &choice,
+                    images: &[],
+                },
+            )
+            .await
+            .unwrap();
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if hub
+                .snapshot_session("chat-bg-disc")
+                .is_some_and(|s| s.control["control"]["disconnected"] == true)
+            {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "timed out waiting for disconnect");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let notices = sink.notifications.lock().unwrap().clone();
+        assert!(
+            notices.iter().any(|(sid, kind, _)| {
+                sid == "chat-bg-disc" && *kind == TaskNoticeKind::TurnCompleted
+            }),
+            "expected TurnCompleted, got: {notices:?}"
+        );
+        assert!(
+            notices.iter().any(|(sid, kind, _)| {
+                sid == "chat-bg-disc" && *kind == TaskNoticeKind::BackgroundTaskFailed
+            }),
+            "expected BackgroundTaskFailed while foreground idle, got: {notices:?}"
+        );
+        assert!(
+            notices.iter().any(|(sid, kind, _)| {
+                sid == "chat-bg-disc" && *kind == TaskNoticeKind::RuntimeDisconnected
+            }),
+            "expected RuntimeDisconnected while bg-2 running, got: {notices:?}"
+        );
+
+        server.await.unwrap();
     }
 
     #[tokio::test]

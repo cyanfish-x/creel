@@ -16,6 +16,7 @@ use crate::{
         approval::{self, deny},
         locate_cli, usage, PreparedImage, Result,
     },
+    notify::TaskNoticeKind,
     runtime::{
         manager::{DEFAULT_SHUTDOWN_GRACE, RuntimeKey, RuntimeManager, ShutdownHandle},
         process_tree::ManagedProcess,
@@ -108,7 +109,7 @@ pub(crate) trait CodexEventSink: Send + Sync + 'static {
     fn on_rate_limits(&self, snapshot: &Value);
     fn on_turn_finished(&self, native_id: &str);
     fn refresh_tray(&self);
-    fn notify_background_event(&self, session_id: &str, kind: &str);
+    fn notify_background_event(&self, session_id: &str, kind: TaskNoticeKind, detail: Option<&str>);
 }
 
 pub(crate) struct TauriCodexSink {
@@ -162,18 +163,13 @@ impl CodexEventSink for TauriCodexSink {
         crate::tray::refresh(&self.app);
     }
 
-    fn notify_background_event(&self, session_id: &str, kind: &str) {
-        let message = match kind {
-            "approval" => "Codex · Permission requested",
-            "failed" => "Codex · Task failed",
-            _ => "Codex · Reply completed",
-        };
-        let app = self.app.clone();
-        let chat = session_id.to_owned();
-        let msg = message.to_owned();
-        tauri::async_runtime::spawn(async move {
-            let _ = crate::tray::task_notification(app, chat, msg).await;
-        });
+    fn notify_background_event(
+        &self,
+        session_id: &str,
+        kind: TaskNoticeKind,
+        detail: Option<&str>,
+    ) {
+        crate::notify::dispatch_session(&self.app, session_id, ID, kind, detail);
     }
 }
 
@@ -233,6 +229,15 @@ struct SessionTrack {
     running_tasks: HashSet<String>,
     /// `approval_id` -> 待审批条目
     pending_approvals: HashMap<String, PendingApprovalEntry>,
+}
+
+impl SessionTrack {
+    fn has_active_work(&self) -> bool {
+        self.active_turn_id.is_some()
+            || !self.running_tasks.is_empty()
+            || !self.pending_approvals.is_empty()
+            || self.pending_send.is_some()
+    }
 }
 
 #[derive(Debug)]
@@ -1392,6 +1397,7 @@ async fn run_instance_driver(
             .values()
             .find(|t| t.binding.session_id == session_id)
         {
+            let had_active_work = track.has_active_work();
             if let Some(env) = hub.publish(
                 &track.binding,
                 SessionEventKind::Control,
@@ -1403,6 +1409,13 @@ async fn run_instance_driver(
                 json!({"disconnected": true}),
             ) {
                 sink.emit_envelope(&env);
+            }
+            if had_active_work {
+                sink.notify_background_event(
+                    &track.binding.session_id,
+                    TaskNoticeKind::RuntimeDisconnected,
+                    None,
+                );
             }
         }
     }
@@ -1694,6 +1707,7 @@ async fn handle_server_request(
         },
     );
 
+    let approval_detail = crate::notify::extract_approval_detail(&event);
     if let Some(env) = hub.publish(
         &track.binding,
         SessionEventKind::ApprovalRequested,
@@ -1707,7 +1721,11 @@ async fn handle_server_request(
         sink.emit_envelope(&env);
     }
     sink.refresh_tray();
-    sink.notify_background_event(&track.binding.session_id, "approval");
+    sink.notify_background_event(
+        &track.binding.session_id,
+        TaskNoticeKind::ApprovalRequested,
+        approval_detail.as_deref(),
+    );
 }
 
 fn project_codex_subagent_notification(
@@ -1888,7 +1906,7 @@ fn handle_notification(
         }
 
         let mut ctrl = None;
-        let mut notify_kind: Option<&'static str> = None;
+        let mut notify_kind: Option<TaskNoticeKind> = None;
         if method == "turn/started" {
             let (c, drained) = manager.apply_change(
                 &track.binding,
@@ -1923,11 +1941,11 @@ fn handle_notification(
             ShutdownHandle::spawn_all(drained, DEFAULT_SHUTDOWN_GRACE);
             ctrl = c;
             if track.active_turn_id.is_none() {
-                notify_kind = Some(if status == TaskStatus::Failed {
-                    "failed"
-                } else {
-                    "completed"
-                });
+                notify_kind = match status {
+                    TaskStatus::Failed => Some(TaskNoticeKind::BackgroundTaskFailed),
+                    TaskStatus::Completed => Some(TaskNoticeKind::BackgroundTaskCompleted),
+                    _ => None,
+                };
             }
         }
 
@@ -1947,7 +1965,7 @@ fn handle_notification(
             sink.refresh_tray();
         }
         if let Some(kind) = notify_kind {
-            sink.notify_background_event(&track.binding.session_id, kind);
+            sink.notify_background_event(&track.binding.session_id, kind, None);
         }
         return;
     }
@@ -2250,7 +2268,12 @@ fn handle_notification(
         if !stopped {
             sink.notify_background_event(
                 &track.binding.session_id,
-                if error.is_some() { "failed" } else { "completed" },
+                if error.is_some() {
+                    TaskNoticeKind::TurnFailed
+                } else {
+                    TaskNoticeKind::TurnCompleted
+                },
+                error.as_deref(),
             );
         }
         return;
@@ -2322,7 +2345,7 @@ mod tests {
         finished_natives: Mutex<Vec<String>>,
         rate_limits: Mutex<Vec<Value>>,
         context_usages: Mutex<Vec<(String, Value)>>,
-        notifications: Mutex<Vec<(String, String)>>,
+        notifications: Mutex<Vec<(String, TaskNoticeKind, Option<String>)>>,
     }
 
     impl CodexEventSink for TestSink {
@@ -2351,11 +2374,16 @@ mod tests {
                 .push(native_id.to_owned());
         }
         fn refresh_tray(&self) {}
-        fn notify_background_event(&self, session_id: &str, kind: &str) {
+        fn notify_background_event(
+            &self,
+            session_id: &str,
+            kind: TaskNoticeKind,
+            detail: Option<&str>,
+        ) {
             self.notifications
                 .lock()
                 .unwrap()
-                .push((session_id.to_owned(), kind.to_owned()));
+                .push((session_id.to_owned(), kind, detail.map(str::to_owned)));
         }
     }
 
@@ -2755,6 +2783,22 @@ mod tests {
         })
         .await;
 
+        let notices = sink.notifications.lock().unwrap().clone();
+        assert!(
+            notices.iter().any(|(sid, kind, _)| {
+                sid == "chat-ap" && *kind == TaskNoticeKind::TurnCompleted
+            }),
+            "expected main turn completion notice, got: {notices:?}"
+        );
+        assert!(
+            notices.iter().any(|(sid, kind, detail)| {
+                sid == "chat-ap"
+                    && *kind == TaskNoticeKind::ApprovalRequested
+                    && detail.as_deref().is_some_and(|d| !d.is_empty())
+            }),
+            "expected approval notice with detail, got: {notices:?}"
+        );
+
         server.await.unwrap();
     }
 
@@ -3127,6 +3171,23 @@ mod tests {
         let snap_end = hub.snapshot_session("chat-st").unwrap();
         assert_eq!(snap_end.turns[1].outcome.as_deref(), Some("stopped"));
         assert_eq!(snap_end.turns[1].blocks[0]["status"], "unknown");
+
+        // 核对通知：t1 完成通知 1 次，t2 手动停止不通知，但因后台任务仍在运行断连应通知 RuntimeDisconnected。
+        let notices = sink.notifications.lock().unwrap().clone();
+        assert_eq!(
+            notices
+                .iter()
+                .filter(|(sid, kind, _)| sid == "chat-st" && *kind == TaskNoticeKind::TurnCompleted)
+                .count(),
+            1,
+            "stopped turn must not emit TurnCompleted, got: {notices:?}"
+        );
+        assert!(
+            notices.iter().any(|(sid, kind, _)| {
+                sid == "chat-st" && *kind == TaskNoticeKind::RuntimeDisconnected
+            }),
+            "disconnect while background task running must emit RuntimeDisconnected, got: {notices:?}"
+        );
 
         server.await.unwrap();
     }

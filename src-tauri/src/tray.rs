@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager,
+    AppHandle, Manager,
 };
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]
@@ -178,6 +178,11 @@ pub fn install(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result<
     });
     Ok(())
 }
+pub fn is_english(app: &AppHandle) -> bool {
+    app.try_state::<Tray>()
+        .is_some_and(|t| t.prefs.lock().unwrap().english)
+}
+
 #[tauri::command]
 pub fn window_foreground(app: AppHandle) -> bool {
     app.get_webview_window("main").is_some_and(|w| {
@@ -185,32 +190,6 @@ pub fn window_foreground(app: AppHandle) -> bool {
             && !w.is_minimized().unwrap_or(true)
             && w.is_focused().unwrap_or(false)
     })
-}
-
-#[tauri::command]
-pub async fn task_notification(
-    app: AppHandle,
-    chat: String,
-    message: String,
-) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        if window_foreground(app.clone()) {
-            return Ok(());
-        }
-        let id = app.config().identifier.clone();
-        tauri_winrt_notification::Toast::new(&id)
-            .title("Creel")
-            .text1(&message)
-            .on_activated(move |_| {
-                let _ = app.emit_to("main", "tray-select", &chat);
-                restore(&app);
-                Ok(())
-            })
-            .show()
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 #[test]
 fn close_policy() {

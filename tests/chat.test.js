@@ -13,7 +13,6 @@ import {
   eventQueue,
   isChatReading,
   isDeliveredEvent,
-  taskNotice,
   shouldLoadChatHistory,
 } from "../src/chat";
 
@@ -735,16 +734,6 @@ test("applyLoadedHistory 仅在空且待水合时写入回放，不覆盖已有�
   const failedWithLive = applyHistoryError(withLive, "boom", false);
   expect(failedWithLive.historyState).toBe("ready");
   expect(failedWithLive.historyError).toBe("");
-});
-
-test("task notifications prefer final status and skip cancelled or resolved requests", () => {
-  const request = { approval: { id: "a" } };
-  expect(taskNotice([{ delta: "text" }])).toBeNull();
-  expect(taskNotice([request])).toBe("approval");
-  expect(taskNotice([request, { approvalResolved: { id: "a" } }])).toBeNull();
-  expect(taskNotice([request, { finished: true, stopped: true }])).toBeNull();
-  expect(taskNotice([request, { finished: true, error: "failed" }])).toBe("failed");
-  expect(taskNotice([{ finished: true }])).toBe("completed");
 });
 
 test("isChatReading requires foreground window and no blocking overlay", () => {

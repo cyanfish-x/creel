@@ -977,18 +977,6 @@ export function receive(
   );
 }
 
-export function taskNotice(batch: Event[]) {
-  const end = batch.find(e => e.finished);
-  if (end?.stopped) return null;
-  if (end) return end.error ? "failed" : "completed";
-  const pending = new Set<string>();
-  for (const event of batch) {
-    if (event.approval) pending.add(event.approval.id);
-    if (event.approvalResolved) pending.delete(event.approvalResolved.id);
-  }
-  return pending.size ? "approval" : null;
-}
-
 export function isChatReading(state: {
   foreground: boolean;
   settingsOpen: boolean;

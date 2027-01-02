@@ -81,9 +81,6 @@ export const zhCN: Strings = {
       busy: "仅有任务时收起到托盘",
       always: "始终收起到托盘",
       exit: "退出应用",
-      completed: "任务已完成",
-      failed: "任务执行失败",
-      approval: "任务等待审批",
       languageDesc: "即时切换显示语言，无需重启，不会清空草稿。",
       languageAuto: (resolvedNativeName: string) =>
         `跟随系统（${resolvedNativeName}）`,

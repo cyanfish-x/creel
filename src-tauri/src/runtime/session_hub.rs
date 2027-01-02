@@ -937,6 +937,13 @@ impl SessionEventHub {
             .map_err(|_| "Approval handler dropped before confirming delivery".to_owned())?
     }
 
+    /// 返回指定会话所属项目目录名（无项目或未注册返回 `None`，避免克隆完整快照）。
+    pub(crate) fn session_project_name(&self, session_id: &str) -> Option<String> {
+        let state = self.inner.lock().unwrap();
+        let meta = &state.sessions.get(session_id)?.meta;
+        crate::notify::project_name_from_cwd(&meta.cwd, meta.is_no_project)
+    }
+
     /// 返回指定会话的权威恢复快照（用于序号缺口或缓冲溢出时重同步）。
     pub(crate) fn snapshot_session(&self, session_id: &str) -> Option<SessionRecoverySnapshot> {
         let state = self.inner.lock().unwrap();

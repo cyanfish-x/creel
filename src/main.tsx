@@ -135,7 +135,6 @@ import {
   promoteQueuedInterrupt,
   receiveManagedEvent,
   removeQueuedItem,
-  taskNotice,
   chatHistory,
   chatTitle,
   isDesktopSource,
@@ -3194,12 +3193,6 @@ function App({
           ),
         );
         const ended = batch.find((e) => e.finished);
-        const notice = taskNotice(batch);
-        if (native && notice) {
-          const message = strings.settings.general[notice];
-          void invoke("task_notification", { chat: active, message: agent + " · " + message })
-            .catch(console.warn);
-        }
         if (ended) {
           dispatching.current.delete(active);
         }

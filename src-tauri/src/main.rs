@@ -6,6 +6,7 @@ mod cli_commands;
 mod config;
 mod fs;
 mod git;
+mod notify;
 mod runtime;
 mod runtime_contract;
 mod terminal;
@@ -841,10 +842,13 @@ async fn runtime_send(
         }
     }
     let manual_path = local_config.cli_path(&agent);
-    let (binding, native_id, delivered, control) = match agent.as_str() {
+    let project_name = (!is_no_project)
+        .then(|| notify::project_name_from_path(&cwd))
+        .flatten();
+    let send_res = match agent.as_str() {
         "zcode-desktop" => {
             let sink = agent::zcode::managed::TauriZCodeSink::new(app.clone());
-            let res = zcode_rt
+            zcode_rt
                 .send(
                     runtime_mgr.inner(),
                     hub.inner(),
@@ -864,12 +868,12 @@ async fn runtime_send(
                         images: &prepared_images,
                     },
                 )
-                .await?;
-            (res.binding, res.native_id, res.delivered, res.control)
+                .await
+                .map(|res| (res.binding, res.native_id, res.delivered, res.control))
         }
         "codex" => {
             let sink = agent::codex_runtime::managed::TauriCodexSink::new(app.clone());
-            let res = codex_rt
+            codex_rt
                 .send(
                     runtime_mgr.inner(),
                     hub.inner(),
@@ -889,10 +893,26 @@ async fn runtime_send(
                         images: &prepared_images,
                     },
                 )
-                .await?;
-            (res.binding, res.native_id, res.delivered, res.control)
+                .await
+                .map(|res| (res.binding, res.native_id, res.delivered, res.control))
         }
         _ => return Err(format!("Managed runtime is not enabled for agent: {agent}")),
+    };
+    let (binding, native_id, delivered, control) = match send_res {
+        Ok(ok) => ok,
+        Err(err) => {
+            notify::dispatch(
+                &app,
+                notify::TaskNotice {
+                    session_id: chat.clone(),
+                    agent: agent.clone(),
+                    kind: notify::TaskNoticeKind::TurnFailed,
+                    project_name,
+                    detail: Some(err.clone()),
+                },
+            );
+            return Err(err);
+        }
     };
     if delivered {
         {
@@ -1657,13 +1677,15 @@ async fn send(
         .get(&agent)
         .ok_or_else(|| "Unknown agent".to_owned())?;
     let caps = adapter.descriptor().capabilities;
+    let chat_id = chat.clone();
     let key = (project, agent.clone(), chat);
     let (tx, rx) = oneshot::channel();
     let (stx, srx) = mpsc::channel(1);
     let (atx, arx) = mpsc::channel(32);
-    let (cwd, existing_native, app_data_dir) = {
+    let (cwd, is_no_project, existing_native, app_data_dir) = {
         let mut store = state.lock().unwrap();
         let cwd = store.folders.get(project).ok_or("项目不存在")?.clone();
+        let is_no_project = store.no_project_id == Some(project);
         ensure_no_project_dir(&store, project, &cwd)?;
         if tasks.updating(&agent) {
             return Err("CLI update in progress".into());
@@ -1690,8 +1712,11 @@ async fn send(
         } else {
             None
         };
-        (cwd, native, dir)
+        (cwd, is_no_project, native, dir)
     };
+    let project_name = (!is_no_project)
+        .then(|| notify::project_name_from_path(&cwd))
+        .flatten();
     tray::refresh(&app);
     // 对照当前 (agent, cwd) 已发现的 Skill 白名单校验前端传来的 path，防止任意路径注入。
     if let Some(obj) = choice.as_object_mut() {
@@ -1756,6 +1781,18 @@ async fn send(
             if let Some(rl) = event.get("rateLimits") {
                 usage_cache.store(&agent, rl.clone());
             }
+            if let Some(approval) = event.get("approval") {
+                notify::dispatch(
+                    &app,
+                    notify::TaskNotice {
+                        session_id: chat_id.clone(),
+                        agent: agent.clone(),
+                        kind: notify::TaskNoticeKind::ApprovalRequested,
+                        project_name: project_name.clone(),
+                        detail: notify::extract_approval_detail(approval),
+                    },
+                );
+            }
             events.send(event).map_err(|e| e.to_string())
         },
     )
@@ -1781,12 +1818,32 @@ async fn send(
     // 终态与增量走同一有序通道，避免大输出晚于命令返回；delivered 透出是否已送达 CLI。
     let finish_event = match result {
         Ok(agent::RunOutcome::Completed) => {
+            notify::dispatch(
+                &app,
+                notify::TaskNotice {
+                    session_id: chat_id,
+                    agent,
+                    kind: notify::TaskNoticeKind::TurnCompleted,
+                    project_name,
+                    detail: None,
+                },
+            );
             serde_json::json!({"finished": true, "delivered": delivered})
         }
         Ok(agent::RunOutcome::Stopped) => {
             serde_json::json!({"finished": true, "stopped": true, "delivered": delivered})
         }
         Err(err) => {
+            notify::dispatch(
+                &app,
+                notify::TaskNotice {
+                    session_id: chat_id,
+                    agent,
+                    kind: notify::TaskNoticeKind::TurnFailed,
+                    project_name,
+                    detail: Some(err.clone()),
+                },
+            );
             serde_json::json!({"finished": true, "error": err, "delivered": delivered})
         }
     };
@@ -2076,13 +2133,13 @@ fn main() {
             tray::install(app.handle(), &window)?;
             Ok(())
         })
+        .manage(notify::NotificationGate::default())
         .manage(Mutex::new(Store {
             folders: vec![folder],
             ..Store::default()
         }))
         .invoke_handler(main_commands(tauri::generate_handler![
             tray::tray_preferences,
-            tray::task_notification,
             tray::window_foreground,
             initial_folder,
             no_project_folder,
