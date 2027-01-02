@@ -239,8 +239,10 @@ pub(crate) fn dispatch_session(
 
 /// 统一桌面通知入口：前景抑制 → 去重门控 → 格式化 → 任务栏闪烁兜底 + Windows Toast。
 pub(crate) fn dispatch(app: &AppHandle, notice: TaskNotice) {
-    // 自动化后台验证模式不触发系统通知或任务栏闪烁，避免干扰宿主机。
-    if crate::verify_root().is_some() {
+    // 自动化后台验证模式不触发系统通知或任务栏闪烁；显式 --foreground 验证允许实测真实通知。
+    let background_verify = crate::verify_root().is_some()
+        && std::env::var("CREEL_VERIFY_FOREGROUND").as_deref() != Ok("1");
+    if background_verify {
         return;
     }
     if crate::tray::window_foreground(app.clone()) {
@@ -298,11 +300,14 @@ fn is_aumid_registered(app_id: &str) -> bool {
     {
         return true;
     }
-    if let Some(app_data) = std::env::var_os("APPDATA") {
-        let shortcut = Path::new(&app_data)
-            .join("Microsoft\\Windows\\Start Menu\\Programs\\Creel.lnk");
-        if shortcut.is_file() {
-            return true;
+    // 开始菜单 Creel.lnk 由正式版安装器创建，只绑定正式版 AUMID，绝不代表 .debug / .verify 派生标识已注册。
+    if !app_id.contains(".debug") {
+        if let Some(app_data) = std::env::var_os("APPDATA") {
+            let shortcut = Path::new(&app_data)
+                .join("Microsoft\\Windows\\Start Menu\\Programs\\Creel.lnk");
+            if shortcut.is_file() {
+                return true;
+            }
         }
     }
     false
@@ -345,10 +350,10 @@ fn resolve_windows_aumid(
         return primary_aumid.to_owned();
     }
     if is_dev {
-        // debug 构建在 main.rs 中给 identifier 追加了 ".debug"（避免单实例冲突），
+        // debug 构建在 main.rs 中给 identifier 追加了 ".debug"（验证实例还追加 ".verify<pid>"），
         // 优先复用已安装的正式 AUMID（保留 Creel 应用名与图标），否则回退 PowerShell AUMID。
-        if let Some(release_aumid) = primary_aumid.strip_suffix(".debug") {
-            if is_registered(release_aumid) {
+        if let Some((release_aumid, _)) = primary_aumid.split_once(".debug") {
+            if !release_aumid.is_empty() && is_registered(release_aumid) {
                 return release_aumid.to_owned();
             }
         }
@@ -516,9 +521,15 @@ mod tests {
             resolve_windows_aumid("dev.cyanfish.creel", false, |id| id == "dev.cyanfish.creel"),
             "dev.cyanfish.creel"
         );
-        // 2. debug 构建（.debug 后缀未注册）但本机装有正式版时，复用正式版 AUMID 以保留 Creel 图标与应用名
+        // 2. debug 构建（.debug 或 .debug.verify<pid> 未注册）但本机装有正式版时，复用正式版 AUMID
         assert_eq!(
             resolve_windows_aumid("dev.cyanfish.creel.debug", true, |id| {
+                id == "dev.cyanfish.creel"
+            }),
+            "dev.cyanfish.creel"
+        );
+        assert_eq!(
+            resolve_windows_aumid("dev.cyanfish.creel.debug.verify12345", true, |id| {
                 id == "dev.cyanfish.creel"
             }),
             "dev.cyanfish.creel"
