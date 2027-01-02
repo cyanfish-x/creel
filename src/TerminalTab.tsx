@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, isTauri } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
 import { formatError } from "./errors";
 import { useStrings } from "./i18n";
 import { Icon } from "./Icon";
@@ -362,7 +363,7 @@ export function TerminalTab({ active, projectId }: Props) {
       </div>
 
       <div className={styles.termBody}>
-        <div className={styles.termHost} ref={hostRef} />
+        <div className={styles.termHost} data-terminal-host="" ref={hostRef} />
         {phase === "desktopOnly" && (
           <div className={dockCx("fvState", styles.termOverlay)}>
             <span>{s.terminal.desktopOnly}</span>

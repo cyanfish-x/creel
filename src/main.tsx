@@ -1840,7 +1840,7 @@ function App({
         !imageMenu &&
         !searchOpen &&
         !menu &&
-        Boolean((e.target as HTMLElement | null)?.closest(".termHost"));
+        Boolean((e.target as HTMLElement | null)?.closest("[data-terminal-host]"));
       if (e.key === "Escape") {
         if (chatMenu || projectMenu) {
           setChatMenu(null);

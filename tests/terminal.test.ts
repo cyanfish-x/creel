@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { extractErrorCode, formatError } from "../src/errors";
 import { en } from "../src/locales/en";
 import { zhCN } from "../src/locales/zh-CN";
@@ -116,5 +118,27 @@ describe("terminal error codes", () => {
     });
     expect(formatError(spawnRaw, en.errors)).toBe(en.errors.TERMINAL_SPAWN_FAILED());
     expect(formatError(spawnRaw, zhCN.errors)).toBe(zhCN.errors.TERMINAL_SPAWN_FAILED());
+  });
+});
+
+describe("terminal styling and focus boundary", () => {
+  test("no CSS module uses @import (prevents third-party selectors from being hashed)", () => {
+    const srcDir = join(import.meta.dir, "..", "src");
+    const moduleCssFiles = readdirSync(srcDir).filter((name) => name.endsWith(".module.css"));
+    expect(moduleCssFiles.length).toBeGreaterThan(0);
+    for (const file of moduleCssFiles) {
+      const content = readFileSync(join(srcDir, file), "utf8");
+      expect(content, `${file} must not contain @import`).not.toMatch(/^\s*@import\b/m);
+    }
+  });
+
+  test("xterm stylesheet is imported directly from TerminalTab and host uses data attribute", () => {
+    const srcDir = join(import.meta.dir, "..", "src");
+    const tabSource = readFileSync(join(srcDir, "TerminalTab.tsx"), "utf8");
+    const mainSource = readFileSync(join(srcDir, "main.tsx"), "utf8");
+    expect(tabSource).toContain('import "@xterm/xterm/css/xterm.css";');
+    expect(tabSource).toContain("data-terminal-host");
+    expect(mainSource).toContain('closest("[data-terminal-host]")');
+    expect(mainSource).not.toContain('closest(".termHost")');
   });
 });
