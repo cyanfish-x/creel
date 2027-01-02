@@ -2,7 +2,7 @@
 
 | 要判断的事情 | 直接证据 | 使用边界 |
 | --- | --- | --- |
-| Creel Dock 品牌精灵 | [果冻鲨设计](intent/creel-dock.md) | 形象以图中 B 版为准。悬浮栏交互与动效仍在设计中 |
+| Creel Dock 桌面悬浮栏 | [果冻鲨与交互设计](intent/creel-dock.md)、[多任务交互原型](creel-dock.html) | B 版形象、会话状态、重力回收与队列补位。独立浏览器原型，尚未接入桌面应用 |
 | 内置网页浏览器选型与边界 | [开发浏览器架构](intent/embedded-browser.md) | 项目级右栏标签、Rust 管理子视图、网页共享独立 Profile。支持公网、内网、本机网页与必应搜索，后台验证覆盖同源存储、附件隔离与原生布局。单屏前台焦点、托盘与 DevTools 已验，跨屏 DPI 待验 |
 | 当前能用什么，如何启动 | [README](../README.md)、[界面](../src/main.tsx)、[桌面命令](../src-tauri/src/main.rs) | Codex、Antigravity 与 ZCode Desktop 内置 CLI 支持对话、环境检测、手动定位、模型与档位、原生历史和续聊。安装、登录、审批、附件、技能与用量能力按助手区分，ZCode 验证边界见[协议实测](protocol.md#creel-适配器验证) |
 | 桌面更新、签名与发版 | [发版流程](release.md)、[更新日志](../CHANGELOG.md)、[发版脚本](../scripts/release.ts) | Windows x64，首次签名发布后启用 main 根目录清单 |

@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creel Dock · 果冻鲨</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f2f9ff;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;
+ background:radial-gradient(ellipse at 82% 48%,#ffbd9c88,transparent 46%),linear-gradient(#152949,#486997 40%,#de9f9b 66%,#223656 67%,#101d34) fixed}
+.land{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+main{min-height:100svh;display:grid;align-content:center;justify-items:center;padding:24px 68px 24px 16px;gap:16px}
+h1{font-size:clamp(28px,5vw,42px);letter-spacing:-1px;margin:0;font-weight:600}
+small{letter-spacing:3px;font-size:11px;color:#c4eaff}
+#large{width:clamp(144px,32vh,248px);margin:10px 0 18px}
+.controls{padding:14px;border-radius:24px;text-align:center;background:#0c1e36d9;border:1px solid #ffffff24;box-shadow:0 15px 48px #05152933}
+nav,footer{display:flex;justify-content:center;gap:5px;flex-wrap:wrap;align-items:center}
+footer{margin-top:12px;gap:10px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;border-radius:14px;padding:6px 12px}
+button:hover{background-color:#ffffff1c}
+button[aria-pressed=true]{background:#d6f6ff;color:#10293f}
+footer button{background:#ffffff12;font-size:13px}
+button.swatch{padding:0;width:20px;height:20px;border-radius:50%;background:hsl(var(--h) 86% 70%)}
+.swatch[aria-pressed=true]{outline:1px solid white;outline-offset:2px}
+#add{background:#b5edff;color:#10293f;font-weight:600}
+button:disabled{cursor:default}
+.controls button:disabled{opacity:.55}
+.controls{width:min(390px,100%);min-width:0}
+#caption{margin:0 0 10px;color:#d2edff;font-size:14px}
+.palette{display:flex;justify-content:center;gap:15px;margin:16px 0 18px}
+footer{border-top:1px solid #ffffff20;padding-top:13px}
+#reset{background:none;color:#bfd0e1}
+.instructions{margin:0;color:#e2edff;font-size:13px;text-align:center;text-shadow:0 1px 4px #13233a}
+main{justify-items:center;grid-template-columns:minmax(0,1fr);text-align:center}
+aside{position:fixed;right:clamp(8px,3vw,44px);bottom:clamp(12px,calc(50vh - 190px),24vh);width:52px}
+#stack{position:absolute;bottom:66px;width:100%;padding:5px 0;isolation:isolate}
+#stack:empty{display:none}
+.task,#brand{position:relative;display:grid;place-items:center;padding:0;width:52px;height:52px;border-radius:28px}
+.task{height:min(50px,calc((100svh - 104px)/5))}
+#capsule{position:absolute;bottom:0;width:100%;height:100%;border-radius:28px;background:#101924df;border:1px solid #ffffff36;box-shadow:0 6px 20px #0003;transform-origin:50% 100%;pointer-events:none}
+.task[aria-pressed=true]{background:transparent}
+.task[aria-pressed=true]::after{content:"";position:absolute;right:2px;width:4px;height:4px;border-radius:50%;background:#e6faff}
+.task.returning{pointer-events:none;z-index:2}
+.task.returning::after,aside.busy .hint{display:none}
+#brand{transform-origin:50% 84%}
+.hint{position:absolute;right:62px;text-align:left;width:208px;padding:12px 16px;border-radius:14px;background:#121e30f5;box-shadow:0 6px 18px #10253c33;pointer-events:none;opacity:0;transform:translateX(5px);transition:opacity .14s,transform .14s;color:#fff}
+.hint span{display:block;color:#bfd0e1;font-size:13px}
+.hint strong{font-size:13px;color:#ffe2a9}
+.task:focus-visible .hint{opacity:1;transform:none}
+@media(hover:hover){
+ .task:hover .hint{opacity:1;transform:none}
+ #stack:has(.task:hover) .task:not(:hover) .hint{opacity:0}
+}
+.fish,#large,#brand{position:relative}
+.fish{width:36px}
+@media(max-height:460px){
+ aside{bottom:6px}
+ #stack{bottom:54px}
+ .task{height:max(24px,calc((100svh - 76px)/5))}
+ .fish{width:min(36px,calc((100svh - 80px)/5))}
+ .task:first-of-type .hint{top:0}
+ .task:last-of-type .hint{top:auto;bottom:0}
+}
+@media(max-width:560px){
+ main{padding:18px 83px 18px 10px;gap:10px}
+ .controls{padding:12px 6px}
+ nav{display:grid;grid-template-columns:1fr 1fr}
+ button{padding:6px 8px;font-size:13px}
+ footer{gap:3px}
+ #large{width:min(165px,80%)}
+}
+@media(prefers-reduced-motion:reduce){.hint{transition:none}}
+svg.shark{position:relative;display:block;width:100%;overflow:visible}
+.refraction{position:absolute;inset:0;backdrop-filter:blur(14px)}
+svg.shark,.refraction{animation:float 3s ease-in-out infinite}
+#brand{--delay:-1.2s}
+#brand svg{width:44px}
+.glints{transform-origin:30px 33px;animation:glints 3s ease-in-out infinite}
+svg.shark,.glints{animation-delay:var(--delay,0s)}
+@keyframes glints{50%{transform:translate(1.6px,-1px) rotate(6deg) scale(1.08,.93)}}
+.eyes{transform-origin:50px 56px;animation:blink 5s infinite}
+.mark{position:absolute;right:-7%;top:-2%;width:42%;filter:drop-shadow(0 1px 1px #0005)}
+#large .mark{width:23%;right:1%;top:10%}
+@keyframes float{50%{transform:translateY(-4%) scale(.985,1.02)}}
+@keyframes blink{0%,43%,47%,100%{transform:scaleY(1)}45%{transform:scaleY(.06)}}
+@media(prefers-reduced-motion:reduce){svg.shark,.eyes,.glints,.refraction{animation:none}}
+</style>
+<svg class="land" viewBox="0 0 1200 800" preserveAspectRatio="none" aria-hidden="true">
+ <circle cx="958" cy="244" r="40" fill="#fff2d7" opacity=".92"/>
+ <path fill="#697399" d="M0 440L124 357 259 420 328 395 663 539 812 461 890 483 1124 352 1200 399V800H0Z"/>
+ <path fill="#384e73" d="M0 384Q130 403 320 501L554 580 860 522 1200 401V800H0Z"/>
+ <path fill="#203959" d="M0 478Q230 502 480 614L1200 535V800H0Z"/>
+ <path fill="#142843" d="M0 641Q690 665 1200 474V800H0Z"/>
+</svg>
+<main>
+ <small>CREEL &nbsp; / &nbsp; JELLY SHARK</small>
+ <h1>Creel Dock</h1>
+ <div id="large"></div>
+ <div class="controls">
+  <p id="caption" aria-live="polite"></p>
+  <nav aria-label="会话状态"></nav>
+  <div class="palette" role="group" aria-label="任务体色"></div>
+  <footer>
+   <button id="add">＋ 添加任务</button>
+   <button id="action">回收所选</button>
+   <button id="reset">重置</button>
+  </footer>
+ </div>
+ <p class="instructions">悬停查看详情 · 点击右侧鲨鱼选择任务</p>
+</main>
+<aside aria-label="实际尺寸">
+ <div id="stack"></div>
+ <button id="brand" aria-label="添加任务" title="添加任务"></button>
+</aside>
+<script>
+const $ = s => document.querySelector(s)
+const brand=$('#brand'),large=$('#large'),stack=$('#stack')
+const capsule=document.createElement('div')
+capsule.id='capsule'
+const states = ['工作中','等待审批','完成未读','执行失败']
+const marks = [
+ '',
+ '<circle cx="10" cy="10" r="10" fill="#ffbc42"/><path d="M10 5v6m0 4v.1" stroke="#242132" stroke-width="2.6" stroke-linecap="round"/>',
+ '<rect x=".5" y="3" width="19" height="14" rx="3" fill="#fff4d9"/><path d="m1 5 9 7 9-7" stroke="#483b35" stroke-width="1.7" fill="none"/>',
+ '<circle cx="10" cy="10" r="10" fill="#ff5650"/><path d="m6 6 8 8m0-8-8 8" stroke="white" stroke-width="2.5"/>'
+]
+function shark(id,preview=false){
+ const outline='M36 20C47 5 65 0 72 6Q74 9 70 12Q63 17 64 22C83 29 93 52 87 71C78 101 23 103 13 71C6 50 18 28 36 20Z'
+ const blur=preview ? `<span class="refraction" style="clip-path:url(#${id}clip)"></span>` : ''
+ return `${blur}<svg class="shark" viewBox="0 0 100 100" aria-hidden="true">
+ <defs>
+  <linearGradient id="${id}" x2="0" y2="1">
+   <stop stop-color="hsl(var(--h) 100% 82%)" stop-opacity=".9"/>
+   <stop offset=".16" stop-color="hsl(var(--h) 94% 62%)" stop-opacity=".8"/>
+   <stop offset=".52" stop-color="hsl(var(--h) 100% 69%)" stop-opacity=".58"/>
+   <stop offset=".89" stop-color="hsl(calc(var(--h) - 13) 100% 75%)" stop-opacity=".86"/>
+   <stop offset="1" stop-color="hsl(var(--h) 96% 62%)" stop-opacity=".8"/>
+  </linearGradient>
+  <!-- 亮度向外递增，交给身体路径裁出边缘，避免在脸颊内形成第二条亮线。 -->
+  <radialGradient id="${id}rim" cx=".5" cy=".59" r=".50" gradientTransform="translate(0 .08) scale(1 .85)">
+   <stop offset=".76" stop-color="hsl(var(--h) 94% 52%)" stop-opacity="0"/>
+   <stop offset=".925" stop-color="hsl(var(--h) 94% 52%)" stop-opacity=".24"/>
+   <stop offset="1" stop-color="hsl(var(--h) 100% 91%)" stop-opacity=".32"/>
+  </radialGradient>
+  <clipPath id="${id}clip" clipPathUnits="objectBoundingBox">
+   <use href="#${id}body" transform="scale(.01)"/>
+  </clipPath>
+ </defs>
+ <g fill="url(#${id})" stroke="#ffffff91" stroke-width=".56">
+  <path class="fins" d="M12 54C-1 63 0 79 15 75M88 54C101 63 100 79 85 75"/>
+  <path id="${id}body" d="${outline}"/>
+ </g>
+ <path class="rim" d="${outline}" fill="url(#${id}rim)"/>
+ <g class="shine">
+  <g class="glints" fill="white">
+   <ellipse cx="31" cy="31" rx="5.9" ry="2.15" transform="rotate(-37 31 31)" opacity=".94"/>
+   <ellipse cx="23" cy="39.5" rx="1.55" ry="2.1" transform="rotate(28 23 39.5)" opacity=".8"/>
+  </g>
+ </g>
+ <g class="eyes" fill="#102132"><rect x="40" y="50" width="6" height="12" rx="3"/><rect x="54" y="50" width="6" height="12" rx="3"/></g>
+ </svg>`
+}
+brand.innerHTML=shark('blue')
+brand.style.setProperty('--h',194)
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+const colors={淡紫:264,薄荷:157,蜜桃:26,玫瑰:330,柠黄:49}
+const examples=[
+ ['优化提交历史','Creel · Codex',0],
+ ['检查浏览器权限','Creel · Antigravity',1],
+ ['整理渲染笔记','Tellux · Codex',2],
+ ['运行桌面测试','Creel · ZCode',3],
+ ['更新文章目录','Blog · Codex',0]
+]
+const tasks=[]
+let selected=null,busy=false
+function badge(state){
+ return state ? `<svg class="mark" viewBox="0 0 20 20">${marks[state]}</svg>` : ''
+}
+function elapsed(item){
+ const seconds=Math.floor((Date.now()-item.start)/1000)
+ return Math.floor(seconds/60)+' 分 '+seconds%60+' 秒'
+}
+function paint(item){
+ const {el,fish,state,title,hue}=item
+ el.setAttribute('aria-label',title+' · '+states[state])
+ el.querySelector('strong').textContent=states[state]
+ fish.style.setProperty('--h',hue)
+ fish.querySelector('.mark')?.remove()
+ fish.insertAdjacentHTML('beforeend',badge(state))
+}
+function select(item){
+ selected=item
+ for(const t of tasks)t.el.setAttribute('aria-pressed',t===item)
+ large.style.setProperty('--h',item?.hue??194)
+ large.innerHTML=shark('preview',true)+badge(item?.state??0)
+ $('#caption').textContent=item ? item.title+'　·　'+tasks.length+' / 5' : '暂无任务'
+ for(const [i,b] of document.querySelectorAll('nav button').entries()){
+  b.disabled=!item
+  b.setAttribute('aria-pressed',item?.state===i)
+ }
+ for(const b of document.querySelectorAll('.swatch')){
+  b.disabled=!item
+  b.setAttribute('aria-pressed',item?.hue===Number(b.dataset.hue))
+ }
+ $('#action').disabled=!item
+ $('#add').disabled=brand.disabled=tasks.length===examples.length
+ $('#add').textContent=brand.disabled?'已满 5 条':'＋ 添加任务'
+ brand.title=brand.disabled?'已满 5 条':'添加任务'
+}
+function create(id,state){
+ const [title,meta]=examples[id]
+ const el=document.createElement('button')
+ el.className='task'
+ el.style.setProperty('--delay',-id*.7+'s')
+ el.innerHTML=`<span class="fish">${shark('task'+id)}</span>
+  <span class="hint" role="tooltip"><b>${title}</b><span>${meta}</span><strong></strong><span><time></time></span></span>`
+ const hue=Object.values(colors).find(h=>!tasks.some(t=>t.hue===h))
+ const item={id,title,el,hue,state,fish:el.querySelector('.fish'),start:Date.now()}
+ el.onclick=()=>{if(!busy)select(item)}
+ el.onmouseenter=el.onfocus=()=>el.querySelector('time').textContent=elapsed(item)
+ el.querySelector('time').textContent=elapsed(item)
+ paint(item)
+ if(!tasks.length)stack.append(capsule)
+ tasks.push(item)
+ stack.append(el)
+ return item
+}
+setInterval(()=>{
+ for(const t of tasks)if(t.el.matches(':hover,:focus-visible'))t.el.querySelector('time').textContent=elapsed(t)
+},1000)
+function reset(){
+ if(busy)return
+ stack.replaceChildren()
+ tasks.length=0
+ for(let i=0;i<4;i++)create(i,examples[i][2])
+ select(tasks[2])
+}
+async function run(change){
+ if(busy)return
+ busy=true
+ $('aside').classList.add('busy')
+ try{await change()}
+ finally{
+  busy=false
+  $('aside').classList.remove('busy')
+ }
+}
+function add(){
+ if(tasks.length===examples.length)return
+ return run(async()=>{
+  const before=stack.offsetHeight
+  const item=create(examples.findIndex((_,id)=>!tasks.some(t=>t.id===id)),0)
+  select(item)
+  if(motion.matches)return
+  const step=item.el.getBoundingClientRect().height
+ const distance=brand.getBoundingClientRect().top-item.el.getBoundingClientRect().top+(brand.offsetHeight-step)/2
+  const rise={duration:270,easing:'cubic-bezier(.2,.8,.25,1)'}
+  const animations=tasks.slice(0,-1).map(t=>t.el.animate([{transform:'translateY('+step+'px)'},{transform:'none'}],rise))
+  animations.push(capsule.animate([{height:before+'px',opacity:before?1:0},{height:'100%',opacity:1}],rise))
+  animations.push(item.fish.animate([
+   {transform:'translateY('+distance+'px) scale(.15)',opacity:0},
+   {transform:'translateY(-4px) scale(.96,1.06)',opacity:1,offset:.72},
+   {transform:'none',opacity:1}
+  ],{duration:350,easing:'ease-out'}))
+  await Promise.all(animations.map(a=>a.finished))
+ })
+}
+async function absorb(item){
+ const {el:task,fish,hue}=item
+ const index=tasks.indexOf(item)
+ const step=task.getBoundingClientRect().height
+ const bypass=index<tasks.length-1
+ // 以两个 SVG 的实际位置计算水珠底部到蓝鲨迎接点的净空。
+ // 刚切到等待审批时，先结束提示跳动，再测量起点。
+ fish.getAnimations().forEach(anim=>anim.finish())
+ const floats=[fish.querySelector('.shark'),brand.querySelector('.shark')].flatMap(svg=>
+  svg.getAnimations().filter(anim=>anim.animationName==='float'&&anim.playState==='running'))
+ floats.forEach(anim=>anim.pause())
+ const source=fish.querySelector('.shark').getBoundingClientRect()
+ const target=brand.querySelector('.shark').getBoundingClientRect()
+ const release=120, liftOff=8, gravity=6000 // ms、CSS px、CSS px/s²
+ const radius=source.width*.21
+ const height=Math.max(0,target.top-source.top-source.height/2-liftOff-radius)
+ const flight=Math.sqrt(2*height/gravity)
+ const hit=release+flight*1000
+ const speed=gravity*flight
+
+ // 欠阻尼响应。冲击越快，初始压缩速度越大，包络衰减至 0.3% 后停止。
+ const amplitude=.38*Math.tanh(speed/960)
+ const decay=17, omega=40
+ const settle=Math.max(.22,Math.log(amplitude/.003)/decay)
+ const duration=hit+settle*1000
+ function sample(seconds,pose){
+  const steps=Math.max(1,Math.ceil(seconds*120))
+  return Array.from({length:steps+1},(_,i)=>pose(seconds*(i/steps)))
+ }
+ const tracks=[]
+ function play(el,frames){
+  if(frames.at(-1)[0]<duration)frames.push([duration,frames.at(-1)[1]])
+  tracks.push(el.animate(frames.map(([ms,props,easing='ease-in-out'])=>({
+   offset:ms/duration,easing,...props
+  })),{duration,fill:'both'}))
+ }
+ function morph(path,frames){
+  // SVG use 不继承源路径上的 CSS d 动画，形变期间直接绘制同一条路径。
+  const poses=[[0,path.getAttribute('d')],...frames].map(([ms,d])=>[ms,{d:'path("'+d+'")'}])
+  play(path,poses)
+  play(path.ownerSVGElement.querySelector('.rim'),poses)
+ }
+ task.classList.add('returning')
+ const badge=fish.querySelector('.mark')
+ if(badge)play(badge,[[0,{opacity:1}],[65,{opacity:0,transform:'scale(.5)'}]])
+ if(tasks.length===1){
+  play(capsule,[
+   [0,{opacity:1}],[60,{opacity:1,transform:'scale(1.03,.96)'}],
+   [release+Math.min(90,flight*800),{opacity:0,transform:'scale(.28,.12)'}]
+  ])
+ }else{
+  // 仅上方的会话向下补位，下方会话与品牌鲨保持原位。
+  const start=bypass?release:release+35
+  for(const t of tasks.slice(0,index)){
+   play(t.el,[[start,{transform:'none'}],[start+190,{transform:'translateY('+step+'px)'}]])
+  }
+  const size=stack.getBoundingClientRect().height
+  play(capsule,[[start,{height:size+'px'}],[start+190,{height:(size-step)+'px'}]])
+ }
+ const eyes=fish.querySelector('.eyes')
+ play(eyes,[[0,{transform:getComputedStyle(eyes).transform}],[61,{transform:'scaleY(.1)',opacity:1}],
+  [105,{opacity:0,transform:'scaleY(.08)'}]])
+ play(fish.querySelector('.fins'),[[0,{opacity:1}],[112,{opacity:0,transform:'translateX(20px) scaleX(.6)'}]])
+ play(fish.querySelector('.shine'),[[0,{transform:'none'}],[release,{transform:'translate(18px,34px) scale(.65)'}],
+  [hit,{transform:'translate(23px,23px) scale(.6)'}]])
+ morph(fish.querySelector('path[id]'),[
+  [48,'M35 23C48 10 62 6 69 10Q71 13 67 15Q62 20 64 24C84 31 94 54 88 71C78 100 22 101 12 71C6 51 16 30 35 23Z'],
+  [release,'M37 33C42 26 47 19 50 12Q52 17 56 23Q59 28 63 33C70 42 79 55 74 70C66 93 34 93 26 70C21 55 30 42 37 33Z'],
+  [release+flight*650,'M36 34C40 30 45 26 50 23Q54 25 58 29Q62 32 64 34C72 41 74 52 69 62C62 77 38 77 31 62C26 52 28 41 36 34Z'],
+  [hit,'M35 35C39 31 44 29 50 29Q54 29 58 30.5Q62 32 65 35C73 43 73 57 65 65C57 73 43 73 35 65C27 57 27 43 35 35Z']
+ ])
+ // 中上层的水滴沿胶囊外侧下落。水平位移独立于竖直重力。
+ const approach=Math.min(67,height*.8)
+ const fall=sample(flight,t=>{
+  const y=.5*gravity*t*t
+  const reach=approach?Math.min(1,.28+y/33,(height-y)/approach):0
+  const x=bypass?-37*Math.sin(reach*Math.PI/2):0
+  return [release+t*1000,{transform:'translate('+x+'px,'+(liftOff+y)+'px)',opacity:1},t===flight?'ease-out':'linear']
+ })
+ play(fish,[
+  [0,{transform:'none'}],[48,{transform:'translateY(2px) scale(1.09,.88)'}],
+  ...fall,
+  [hit+55,{transform:'translateY('+(liftOff+height+target.height*.55)+'px) scale(1.38,.5)',opacity:0}]
+ ])
+ const body=$('#bluebody')
+ const rest=body.getAttribute('d')
+ morph(body,[
+  [hit-38,rest],
+  [hit,'M36 18C45 13 44 -4 50 -3Q55 -2 56 6Q59 15 65 21C83 29 93 52 87 71C78 101 23 103 13 71C6 50 18 28 36 18Z'],
+  [hit+63,'M36 20C51 17 65 6 74 11Q75 14 70 16Q65 19 64 22C83 29 93 52 87 71C78 101 23 103 13 71C6 50 18 28 36 20Z'],
+  [hit+146,'M36 20C44 4 60 -5 67 2Q69 5 66 9Q61 16 64 22C83 29 93 52 87 71C78 101 23 103 13 71C6 50 18 28 36 20Z'],
+  [duration,rest]
+ ])
+ const tint=document.createElementNS(body.namespaceURI,'ellipse')
+ tint.setAttribute('fill','hsl('+hue+' 95% 72%)')
+ tint.setAttribute('cx',50)
+ tint.setAttribute('cy',20)
+ tint.setAttribute('rx',15)
+ tint.setAttribute('ry',13)
+ tint.style.cssText='opacity:0;transform-origin:50px 20px;filter:blur(5px)'
+ body.parentNode.after(tint)
+ play(tint,[[hit,{opacity:0}],[hit+40,{opacity:.85}],[hit+185,{opacity:0,transform:'translateY(29px) scale(2.2)'}]])
+ const nextHue=tasks[index+1]?.hue??tasks[index-1]?.hue??194
+ const turn=(nextHue-hue+540)%360-180
+ play(large.querySelector('.shark'),[[hit,{filter:'hue-rotate(0deg)'}],[hit+200,{filter:'hue-rotate('+turn+'deg)'}]])
+ function bounce(el,delay,transform){
+  play(el,sample(settle,t=>{
+   const u=Math.max(0,t-delay)
+   const compression=amplitude*Math.exp(-decay*u)*Math.sin(omega*u)
+   return [hit+t*1000,{transform:transform(compression)},'linear']
+  }))
+ }
+ bounce(brand,0,x=>'scale('+(1+.85*x)+','+(1-x)+')')
+ bounce(brand.querySelector('.fins'),.03,x=>'translateY('+x*40+'px)')
+ bounce(brand.querySelector('.shine'),.014,x=>'translate('+x*20+'px,'+x*36+'px)')
+ await Promise.all(tracks.map(track=>track.finished))
+ tracks.forEach(track=>track.cancel())
+ floats.forEach(anim=>anim.play())
+ tint.remove()
+ task.classList.remove('returning')
+}
+function removeSelected(){
+ if(!selected)return
+ return run(async()=>{
+  const index=tasks.indexOf(selected)
+  if(!motion.matches)await absorb(selected)
+  selected.el.remove()
+  tasks.splice(index,1)
+  if(!tasks.length)capsule.remove()
+  select(tasks[index]??tasks.at(-1)??null)
+ })
+}
+states.forEach((name,i)=>{
+ const b=document.createElement('button')
+ b.textContent=name
+ b.onclick=()=>{
+  if(busy||!selected)return
+  selected.state=i
+  paint(selected)
+  select(selected)
+  if(i===1&&!motion.matches)selected.fish.animate(
+   ['none','translateY(-5px)','none'].map(transform=>({transform})),{duration:320,easing:'ease-in-out'})
+ }
+ $('nav').append(b)
+})
+for(const [name,h] of Object.entries(colors)){
+ const b=document.createElement('button')
+ b.className='swatch'
+ b.style.setProperty('--h',h)
+ b.dataset.hue=h
+ b.setAttribute('aria-label',name)
+ b.onclick=()=>{
+  if(busy||!selected)return
+  selected.hue=h
+  paint(selected)
+  select(selected)
+ }
+ $('.palette').append(b)
+}
+$('#action').onclick=removeSelected
+$('#add').onclick=brand.onclick=add
+$('#reset').onclick=reset
+reset()
+</script>
+</html>
