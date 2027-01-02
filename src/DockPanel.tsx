@@ -30,6 +30,10 @@ import {
   type DockTab,
   type TabKind,
 } from "./dock";
+import {
+  normalizeAbsoluteFilePath,
+  normalizeProjectRelPath,
+} from "./fileRef";
 import { dockCx, dockStyles } from "./dockStyles";
 
 type Props = {
@@ -155,6 +159,23 @@ export function DockPanel({
     setState((prev) =>
       openFileTab(prev, ctx, relPath, line, external, replaceEmptyTabId),
     );
+  }
+
+  function handleOpenReplyFile(rawPath: string, line?: number) {
+    const rel = projectPath
+      ? normalizeProjectRelPath(rawPath, projectPath)
+      : null;
+    if (rel) {
+      handleOpenFile(rel, line);
+      return;
+    }
+    const abs = normalizeAbsoluteFilePath(rawPath);
+    if (!abs) return;
+    handleOpenFile(abs, line, true);
+  }
+
+  function handleOpenUrl(url: string) {
+    setState((prev) => openBrowserTab(prev, ctx, url));
   }
 
   const gitChangeCount = gitStatus[ctx.projectId]?.files.length ?? 0;
@@ -392,7 +413,8 @@ export function DockPanel({
                         }
                       : undefined
                   }
-                  onOpenFile={(relPath, line) => handleOpenFile(relPath, line)}
+                  onOpenFile={handleOpenReplyFile}
+                  onOpenUrl={handleOpenUrl}
                   onOpenDiff={onOpenDiff}
                 />
               </div>

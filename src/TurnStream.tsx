@@ -10,6 +10,7 @@ import mentionStyles from "./mention.module.css";
 import styles from "./subagentTab.module.css";
 
 type OpenFileFn = (path: string, line?: number) => void;
+type OpenUrlFn = (url: string) => void;
 
 type Props = {
   agent?: string;
@@ -17,6 +18,7 @@ type Props = {
   live: boolean;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
+  onOpenUrl?: OpenUrlFn;
   onOpenDiff?: OpenDiffFn;
 };
 
@@ -30,6 +32,7 @@ export function TurnStream({
   live,
   projectPath,
   onOpenFile,
+  onOpenUrl,
   onOpenDiff,
 }: Props) {
   const s = useStrings();
@@ -130,6 +133,7 @@ export function TurnStream({
                     status={status}
                     projectPath={projectPath}
                     onOpenFile={onOpenFile}
+                    onOpenUrl={onOpenUrl}
                     onOpenDiff={onOpenDiff}
                   />
                 </div>

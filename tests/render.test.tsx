@@ -366,6 +366,41 @@ test("Reply 解码中文相对路径和 file:// 链接为可点击文件按钮",
   expect(html).not.toContain("javascript:");
 });
 
+test("Reply 渲染项目外尖括号 file:// 图片链接和 https 链接，并保持 javascript: 无效", () => {
+  const turn = stream([
+    {
+      delta:
+        "[高清原图](<file:///C:/Users/Spring/.codex/generated_images/t1/exec-1.png>) 与 [文档](https://example.com/guide) 与 [危险](javascript:alert(1))",
+    },
+  ]);
+  const htmlWithBrowser = renderToStaticMarkup(
+    <Reply
+      turn={turn}
+      projectPath={"D:\\dev_work\\creel"}
+      onOpenFile={() => {}}
+      onOpenUrl={() => {}}
+    />,
+  );
+  expect(htmlWithBrowser).toContain(
+    en.markdown.clickToPreview(
+      "C:/Users/Spring/.codex/generated_images/t1/exec-1.png",
+    ),
+  );
+  expect(htmlWithBrowser).toContain('title="https://example.com/guide"');
+  expect(htmlWithBrowser).toContain("<span>危险</span>");
+  expect(htmlWithBrowser).not.toContain("javascript:");
+
+  const htmlDefault = renderToStaticMarkup(
+    <Reply
+      turn={turn}
+      projectPath={"D:\\dev_work\\creel"}
+      onOpenFile={() => {}}
+    />,
+  );
+  expect(htmlDefault).toContain('href="https://example.com/guide"');
+  expect(htmlDefault).toContain('target="_blank"');
+});
+
 test("ModelPicker 在模型名前渲染当前助手图标", () => {
   const html = renderToStaticMarkup(
     <ModelPicker

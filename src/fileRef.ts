@@ -131,6 +131,45 @@ export function normalizeProjectRelPath(
 }
 
 /**
+ * 将本地绝对路径或 file:// URI（含可选 :line / #Lline 后缀）解析为 FileRef。
+ * 相对路径与非 file 协议链接返回 null。
+ */
+export function parseAbsoluteFileRef(
+  raw: string,
+  opts?: { decode?: boolean },
+): FileRef | null {
+  let body = raw.trim();
+  if (!body) return null;
+  if (
+    (body.startsWith('"') && body.endsWith('"')) ||
+    (body.startsWith("'") && body.endsWith("'"))
+  ) {
+    body = body.slice(1, -1);
+  }
+  if (!body) return null;
+
+  let pathPart = body;
+  let line: number | undefined;
+  const m = LINE_SUFFIX_RE.exec(body);
+  if (m && m[1]) {
+    pathPart = m[1];
+    const parsedLine = Number(m[2] ?? m[3]);
+    if (Number.isInteger(parsedLine) && parsedLine > 0) {
+      line = parsedLine;
+    }
+  }
+
+  // file:// 会在 normalizeAbsoluteFilePath 中解码一次，避免 %2520 等字面百分号被二次解码。
+  if (opts?.decode && !/^file:\/\//i.test(pathPart.trimStart())) {
+    pathPart = safeDecode(pathPart);
+  }
+
+  const absPath = normalizeAbsoluteFilePath(pathPart);
+  if (!absPath) return null;
+  return line ? { path: absPath, line } : { path: absPath };
+}
+
+/**
  * 解析带可选行号的文件引用，例如：
  * - `@src/main.tsx`
  * - `@src/main.tsx:42`

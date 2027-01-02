@@ -131,6 +131,14 @@ pub(super) fn subagent_stream_event(
                         }
                     }))
                 }
+                "imageGeneration" => {
+                    if method == "item/completed" {
+                        if let Some(saved_path) = item["savedPath"].as_str().filter(|s| !s.is_empty()) {
+                            crate::fs::allow_external_file(saved_path);
+                        }
+                    }
+                    None
+                }
                 "commandExecution" | "fileChange" | "webSearch" | "mcpToolCall"
                 | "dynamicToolCall" => {
                     let brief = match kind {
@@ -378,6 +386,14 @@ fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
                 extra_sub_agent = Some(sub);
             }
             (item["id"].clone(), tool.to_owned(), parts.join("\n"), norm_status)
+        }
+        "imageGeneration" => {
+            if !start {
+                if let Some(saved_path) = item["savedPath"].as_str().filter(|s| !s.is_empty()) {
+                    crate::fs::allow_external_file(saved_path);
+                }
+            }
+            return None;
         }
         "mcpToolCall" | "dynamicToolCall" => {
             let tool = item["tool"].as_str().unwrap_or("");

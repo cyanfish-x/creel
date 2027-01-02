@@ -26,6 +26,7 @@ import { baseName } from "./fs";
 import {
   normalizeAbsoluteFilePath,
   normalizeProjectRelPath,
+  parseAbsoluteFileRef,
   parseFileRef,
   resolveInlineFileRef,
   splitMentions,
@@ -51,6 +52,7 @@ import type {
 } from "./locales/en";
 
 type OpenFileFn = (path: string, line?: number) => void;
+type OpenUrlFn = (url: string) => void;
 export type OpenDiffFn = (input: {
   key: string;
   path: string;
@@ -220,11 +222,13 @@ export const TextBlock = memo(function TextBlock({
   live = false,
   projectPath,
   onOpenFile,
+  onOpenUrl,
 }: {
   text: string;
   live?: boolean;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
+  onOpenUrl?: OpenUrlFn;
 }) {
   const s = useStrings();
   const processedText = useMemo(() => preprocessMath(text), [text]);
@@ -232,22 +236,74 @@ export const TextBlock = memo(function TextBlock({
     () => ({
       img: ({ alt }) => <span>{alt}</span>,
       a: ({ href, children }) => {
-        if (onOpenFile && href) {
-          const ref = resolveInlineFileRef(href, projectPath, {
-            strict: false,
-            decode: true,
-          });
-          if (ref) {
-            const fullPath = `${ref.path}${ref.line ? `:${ref.line}` : ""}`;
+        if (href) {
+          if (onOpenFile) {
+            const ref = resolveInlineFileRef(href, projectPath, {
+              strict: false,
+              decode: true,
+            });
+            if (ref) {
+              const fullPath = `${ref.path}${ref.line ? `:${ref.line}` : ""}`;
+              return (
+                <button
+                  type="button"
+                  className={mentionStyles.fileRefLink}
+                  title={s.markdown.clickToPreview(fullPath)}
+                  onClick={() => onOpenFile(ref.path, ref.line)}
+                >
+                  {children}
+                </button>
+              );
+            }
+            const absRef = parseAbsoluteFileRef(href, { decode: true });
+            if (absRef) {
+              const fullPath = `${absRef.path}${absRef.line ? `:${absRef.line}` : ""}`;
+              return (
+                <button
+                  type="button"
+                  className={mentionStyles.fileRefLink}
+                  title={s.markdown.clickToPreview(fullPath)}
+                  onClick={() => onOpenFile(absRef.path, absRef.line)}
+                >
+                  {children}
+                </button>
+              );
+            }
+          } else {
+            const absRef = parseAbsoluteFileRef(href, { decode: true });
+            if (absRef) {
+              return <span title={absRef.path}>{children}</span>;
+            }
+          }
+          if (/^https?:\/\//i.test(href)) {
+            if (onOpenUrl) {
+              return (
+                <button
+                  type="button"
+                  className={mentionStyles.fileRefLink}
+                  title={href}
+                  onClick={() => onOpenUrl(href)}
+                >
+                  {children}
+                </button>
+              );
+            }
             return (
-              <button
-                type="button"
+              <a
                 className={mentionStyles.fileRefLink}
-                title={s.markdown.clickToPreview(fullPath)}
-                onClick={() => onOpenFile(ref.path, ref.line)}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
               >
                 {children}
-              </button>
+              </a>
+            );
+          }
+          if (/^mailto:/i.test(href)) {
+            return (
+              <a className={mentionStyles.fileRefLink} href={href}>
+                {children}
+              </a>
             );
           }
         }
@@ -344,7 +400,7 @@ export const TextBlock = memo(function TextBlock({
         </div>
       ),
     }),
-    [live, projectPath, onOpenFile, s],
+    [live, projectPath, onOpenFile, onOpenUrl, s],
   );
   return (
     <Markdown
@@ -913,10 +969,12 @@ function GrowingBlock({
   text,
   projectPath,
   onOpenFile,
+  onOpenUrl,
 }: {
   text: string;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
+  onOpenUrl?: OpenUrlFn;
 }) {
   const open = /^(`{3,}|~{3,})[^\n]*\n/.exec(text);
   if (open) {
@@ -939,6 +997,7 @@ function GrowingBlock({
       live
       projectPath={projectPath}
       onOpenFile={onOpenFile}
+      onOpenUrl={onOpenUrl}
     />
   );
 }
@@ -947,11 +1006,13 @@ const Message = memo(function Message({
   live,
   projectPath,
   onOpenFile,
+  onOpenUrl,
 }: {
   text: string;
   live: boolean;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
+  onOpenUrl?: OpenUrlFn;
 }) {
   return (
     <>
@@ -962,6 +1023,7 @@ const Message = memo(function Message({
             text={part}
             projectPath={projectPath}
             onOpenFile={onOpenFile}
+            onOpenUrl={onOpenUrl}
           />
         ) : (
           <TextBlock
@@ -969,6 +1031,7 @@ const Message = memo(function Message({
             text={part}
             projectPath={projectPath}
             onOpenFile={onOpenFile}
+            onOpenUrl={onOpenUrl}
           />
         ),
       )}
@@ -992,6 +1055,7 @@ function renderGroups(
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void,
   projectPath?: string,
   onOpenFile?: OpenFileFn,
+  onOpenUrl?: OpenUrlFn,
   onOpenDiff?: OpenDiffFn,
   onOpenSubAgent?: (item: Activity) => void,
 ) {
@@ -1004,6 +1068,7 @@ function renderGroups(
           live={live && i === groups.length - 1}
           projectPath={projectPath}
           onOpenFile={onOpenFile}
+          onOpenUrl={onOpenUrl}
         />
       );
     if (g.length === 1)
@@ -1147,6 +1212,7 @@ export const Reply = memo(function Reply({
   onApprove,
   projectPath,
   onOpenFile,
+  onOpenUrl,
   onOpenDiff,
   onOpenSubAgent,
 }: {
@@ -1157,6 +1223,7 @@ export const Reply = memo(function Reply({
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
+  onOpenUrl?: OpenUrlFn;
   onOpenDiff?: OpenDiffFn;
   onOpenSubAgent?: (item: Activity) => void;
 }) {
@@ -1234,6 +1301,7 @@ export const Reply = memo(function Reply({
                 onApprove,
                 projectPath,
                 onOpenFile,
+                onOpenUrl,
                 onOpenDiff,
                 onOpenSubAgent,
               )}
@@ -1266,6 +1334,7 @@ export const Reply = memo(function Reply({
           onApprove,
           projectPath,
           onOpenFile,
+          onOpenUrl,
           onOpenDiff,
           onOpenSubAgent,
         )}

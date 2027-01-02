@@ -12,6 +12,7 @@ import {
   initialDockState,
   openDiffTab,
   openEmptyFileTab,
+  openBrowserTab,
   openFileTab,
   openGitTab,
   openSubAgentTab,
@@ -912,6 +913,16 @@ function App({
       setDock(true);
     },
     [native, noProj, project.id, project.path, active],
+  );
+  const openWebUrl = useCallback(
+    (url: string) => {
+      if (!native) return;
+      setDockState((prev) =>
+        openBrowserTab(prev, { projectId: project.id, chatId: active }, url),
+      );
+      setDock(true);
+    },
+    [native, project.id, active],
   );
   const fileActionsValue = useMemo(
     () => ({
@@ -4551,6 +4562,7 @@ function App({
                     onApprove={respondPermission}
                     projectPath={project.path}
                     onOpenFile={native ? openFilePreview : undefined}
+                    onOpenUrl={native ? openWebUrl : undefined}
                     onOpenDiff={openDiffPreview}
                     onOpenSubAgent={
                       native

@@ -5,6 +5,7 @@ import {
   highlightText,
   isLikelyFilePath,
   normalizeProjectRelPath,
+  parseAbsoluteFileRef,
   parseFileRef,
   resolveInlineFileRef,
   splitMentions,
@@ -191,6 +192,40 @@ describe("fileRef parsing and normalization", () => {
     expect(highlightText("fs.ts", "ts")).toEqual(["fs.", { match: "ts" }]);
     expect(highlightText("fs.ts", "")).toEqual(["fs.ts"]);
   });
+});
+
+test("parseAbsoluteFileRef parses out-of-project file:// and absolute paths safely", () => {
+  expect(
+    parseAbsoluteFileRef(
+      "file:///C:/Users/Spring/.codex/generated_images/t1/exec-1.png",
+      { decode: true },
+    ),
+  ).toEqual({
+    path: "C:/Users/Spring/.codex/generated_images/t1/exec-1.png",
+  });
+  expect(
+    parseAbsoluteFileRef("file:///C:/dir/%E4%B8%AD%E6%96%87%20%E5%9B%BE.png#L3", {
+      decode: true,
+    }),
+  ).toEqual({
+    path: "C:/dir/中文 图.png",
+    line: 3,
+  });
+  expect(
+    parseAbsoluteFileRef("file:///D:/dir/my%2520file.ts", { decode: true }),
+  ).toEqual({
+    path: "D:/dir/my%20file.ts",
+  });
+  expect(parseAbsoluteFileRef("C:\\temp\\a.png:12")).toEqual({
+    path: "C:/temp/a.png",
+    line: 12,
+  });
+  expect(parseAbsoluteFileRef("/d:/foo/bar.png")).toEqual({
+    path: "d:/foo/bar.png",
+  });
+  expect(parseAbsoluteFileRef("src/main.tsx")).toBeNull();
+  expect(parseAbsoluteFileRef("https://example.com/a.png")).toBeNull();
+  expect(parseAbsoluteFileRef("javascript:alert(1)")).toBeNull();
 });
 
 test("explicit file references round-trip without truncation or inferred line numbers", () => {

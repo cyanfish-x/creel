@@ -3276,3 +3276,70 @@ async fn agy_catalog_empty_commands_marked_stale_and_nonempty_is_fresh() {
     assert!(fresh_hit.get("stale").is_none());
     assert_eq!(fresh_hit["commands"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn codex_image_generation_allowlists_saved_path_on_live_and_replay() {
+    let dir = std::env::temp_dir().join(format!(
+        "creel-img-allowlist-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let allowed_live = dir.join("live.png");
+    let allowed_replay = dir.join("replay.png");
+    let blocked = dir.join("blocked.png");
+    let png = [
+        0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H',
+        b'D', b'R',
+    ];
+    std::fs::write(&allowed_live, png).unwrap();
+    std::fs::write(&allowed_replay, png).unwrap();
+    std::fs::write(&blocked, png).unwrap();
+
+    // 未登记路径必须仍被拒绝。
+    let err = crate::fs::read_image_external(&blocked.to_string_lossy()).unwrap_err();
+    assert!(err.contains("not allowed"), "unexpected err: {err}");
+
+    // 实时 item/completed 登记 savedPath。
+    let live_ev = json!({
+        "method": "item/completed",
+        "params": {
+            "item": {
+                "type": "imageGeneration",
+                "id": "exec-live",
+                "status": "completed",
+                "savedPath": allowed_live.to_string_lossy(),
+                "result": "base64-should-not-leak"
+            }
+        }
+    });
+    let _ = activity(&live_ev);
+    let read_live = crate::fs::read_image_external(&allowed_live.to_string_lossy()).unwrap();
+    assert_eq!(read_live["mime"], "image/png");
+
+    // 历史回放 thread/read 也必须登记 savedPath。
+    let thread = json!({
+        "thread": {
+            "turns": [{
+                "id": "t1",
+                "status": "completed",
+                "items": [{
+                    "type": "imageGeneration",
+                    "id": "exec-replay",
+                    "status": "completed",
+                    "savedPath": allowed_replay.to_string_lossy(),
+                    "result": "base64-should-not-leak"
+                }]
+            }]
+        }
+    });
+    let _ = history::parse_codex_thread(&thread);
+    let read_replay = crate::fs::read_image_external(&allowed_replay.to_string_lossy()).unwrap();
+    assert_eq!(read_replay["mime"], "image/png");
+
+    // 再次确认无关文件仍被拦截。
+    assert!(crate::fs::read_image_external(&blocked.to_string_lossy()).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

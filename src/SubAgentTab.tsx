@@ -18,6 +18,7 @@ import { TurnStream } from "./TurnStream";
 import styles from "./subagentTab.module.css";
 
 type OpenFileFn = (path: string, line?: number) => void;
+type OpenUrlFn = (url: string) => void;
 
 type Props = {
   payload: SubAgentPayload;
@@ -27,6 +28,7 @@ type Props = {
   hasPendingApproval?: boolean;
   onLocateInChat?: () => void;
   onOpenFile?: OpenFileFn;
+  onOpenUrl?: OpenUrlFn;
   onOpenDiff?: OpenDiffFn;
 };
 
@@ -47,6 +49,7 @@ export const SubAgentTab = memo(function SubAgentTab({
   hasPendingApproval = false,
   onLocateInChat,
   onOpenFile,
+  onOpenUrl,
   onOpenDiff,
 }: Props) {
   const s = useStrings();
@@ -254,6 +257,7 @@ export const SubAgentTab = memo(function SubAgentTab({
             live={view.live}
             projectPath={projectPath}
             onOpenFile={onOpenFile}
+            onOpenUrl={onOpenUrl}
             onOpenDiff={onOpenDiff}
           />
         )}
