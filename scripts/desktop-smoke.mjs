@@ -170,11 +170,25 @@ try {
   const historyHead = page.getByRole("button", {name:"提交历史", exact:true});
   await historyHead.click();
   await page.getByText("history-0", {exact:true}).waitFor();
+  const historySearch = page.locator('input[aria-label="搜索提交信息或哈希"]');
+  await historySearch.fill("history-3");
+  await historySearch.press("Enter");
+  await page.getByText("history-3", {exact:true}).waitFor();
+  await page.getByText("history-0", {exact:true}).waitFor({state:"hidden"});
+  await page.locator('button[aria-label="清空搜索"]').click();
+  await page.getByText("history-0", {exact:true}).waitFor();
+  const authorTrigger = page.locator('button[aria-label="按作者筛选提交"]');
+  await authorTrigger.click();
+  await page.getByRole("option").filter({hasText:"Creel"}).click();
+  await authorTrigger.getByText("Creel", {exact:true}).waitFor();
+  await authorTrigger.click();
+  await page.getByRole("option").filter({hasText:"全部作者"}).click();
+  await authorTrigger.getByText("作者", {exact:true}).waitFor();
   const {heights,scrollBefore,scrollAfter} = await historyHead.evaluate(async head => {
     const pane = head.closest("section");
     const settle = () => Promise.all(pane.getAnimations().map(a => a.finished));
     await settle();
-    const timeline = head.nextElementSibling.firstElementChild;
+    const timeline = head.parentElement.nextElementSibling.firstElementChild;
     timeline.scrollTop = 80;
     const scrollBefore = timeline.scrollTop;
     const samples = [pane.offsetHeight];

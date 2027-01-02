@@ -121,6 +121,8 @@ pub struct Request {
     mode: String,
     index: Option<usize>,
     choice: String,
+    query: String,
+    author: String,
 }
 #[derive(Default, Serialize, Debug)]
 struct Stash {
@@ -152,6 +154,24 @@ struct Change {
     work: String,
     conflict: bool,
     submodule: bool,
+}
+
+fn escape_posix_ere(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(
+            ch,
+            '\\' | '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn is_hex_prefix(raw: &str) -> bool {
+    (4..=64).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn parse_numstat(raw: &str, untracked: Option<bool>) -> Vec<Value> {
@@ -608,28 +628,147 @@ impl Repo {
             .collect();
         Ok(json!({"local":local,"remote":remote,"remotes":remote_names,"remoteUrls":urls}))
     }
+    async fn unpushed_oids(&self) -> Option<std::collections::HashSet<String>> {
+        let raw = self
+            .git(&["rev-list", "--max-count=3001", "@{u}..HEAD"])
+            .await
+            .ok()?;
+        Some(
+            raw.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+    async fn authors(&self) -> Result<Value> {
+        let raw = match self
+            .git(&["-c", "log.mailmap=false", "shortlog", "-sn", "HEAD"])
+            .await
+        {
+            Ok(out) => out,
+            Err(err) => {
+                // 未诞生仓库（无任何提交）返回空列表
+                if self.git(&["rev-parse", "--verify", "--quiet", "HEAD"]).await.is_err() {
+                    return Ok(json!([]));
+                }
+                return Err(err);
+            }
+        };
+        let mut authors = Vec::new();
+        for line in raw.lines() {
+            let Some((count_raw, name)) = line.split_once('\t') else {
+                continue;
+            };
+            let name = name.trim_end_matches('\r');
+            if name.is_empty() {
+                continue;
+            }
+            let count = count_raw.trim().parse::<usize>().unwrap_or(0);
+            authors.push(json!({"name": name, "count": count}));
+        }
+        Ok(json!(authors))
+    }
     async fn history(&self, r: &Request) -> Result<Value> {
         let limit = r.limit.clamp(1, 3000);
-        let raw = self
-            .git(&[
-                "log",
-                "--no-show-signature",
-                "-z",
-                &format!("-{}", limit + 1),
-                "--format=%H%x00%an%x00%at%x00%s%x00%D",
-            ])
-            .await?;
+        let query = r.query.trim();
+        let author = r.author.trim();
+        let limit_arg = format!("-{}", limit + 1);
+        let mut owned_args: Vec<String> = vec![
+            "log".into(),
+            "--no-show-signature".into(),
+            "-z".into(),
+            limit_arg,
+            "--format=%H%x00%an%x00%at%x00%s%x00%D".into(),
+        ];
+        if !query.is_empty() || !author.is_empty() {
+            owned_args.push("--extended-regexp".into());
+            owned_args.push("--regexp-ignore-case".into());
+        }
+        if !query.is_empty() {
+            owned_args.push(format!("--grep={}", escape_posix_ere(query)));
+        }
+        if !author.is_empty() {
+            owned_args.push(format!("--author=^{} <", escape_posix_ere(author)));
+        }
+        let arg_refs: Vec<&str> = owned_args.iter().map(String::as_str).collect();
+        let raw = self.git(&arg_refs).await?;
+        let unpushed = self.unpushed_oids().await;
+        let is_outgoing = |hash: &str| match &unpushed {
+            Some(set) => set.contains(hash),
+            None => true,
+        };
         let mut entries = Vec::new();
         for fields in raw
             .split_terminator('\0')
             .collect::<Vec<_>>()
             .chunks_exact(5)
         {
-            entries.push(json!({"hash":fields[0],"author":fields[1],"time":fields[2],"title":fields[3],"refs":fields[4]}))
+            entries.push(json!({
+                "hash": fields[0],
+                "author": fields[1],
+                "time": fields[2],
+                "title": fields[3],
+                "refs": fields[4],
+                "outgoing": is_outgoing(fields[0]),
+            }));
+        }
+        // 支持按提交哈希前缀搜索（4~64 位十六进制且必须是当前 HEAD 的祖先提交）
+        if is_hex_prefix(query) {
+            let rev = format!("{query}^{{commit}}");
+            if let Ok(resolved) = self.git(&["rev-parse", "--verify", "--quiet", &rev]).await {
+                let oid = resolved.trim();
+                let already_present = entries
+                    .iter()
+                    .any(|item| item["hash"].as_str() == Some(oid));
+                if !oid.is_empty()
+                    && !already_present
+                    && self
+                        .git(&["merge-base", "--is-ancestor", oid, "HEAD"])
+                        .await
+                        .is_ok()
+                {
+                    if let Ok(single) = self
+                        .git(&[
+                            "log",
+                            "--no-show-signature",
+                            "-z",
+                            "-n",
+                            "1",
+                            "--format=%H%x00%an%x00%at%x00%s%x00%D",
+                            oid,
+                        ])
+                        .await
+                    {
+                        if let Some(fields) = single
+                            .split_terminator('\0')
+                            .collect::<Vec<_>>()
+                            .chunks_exact(5)
+                            .next()
+                        {
+                            let author_matches = author.is_empty()
+                                || fields[1].eq_ignore_ascii_case(author);
+                            if author_matches {
+                                entries.insert(
+                                    0,
+                                    json!({
+                                        "hash": fields[0],
+                                        "author": fields[1],
+                                        "time": fields[2],
+                                        "title": fields[3],
+                                        "refs": fields[4],
+                                        "outgoing": is_outgoing(fields[0]),
+                                    }),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
         let more = entries.len() > limit;
         entries.truncate(limit);
-        Ok(json!({"entries":entries,"more":more}))
+        Ok(json!({"entries": entries, "more": more}))
     }
     async fn diff(&self, r: &Request) -> Result<Value> {
         let s;
@@ -932,6 +1071,7 @@ impl Repo {
             "status" => return Ok(json!(self.status().await?)),
             "branches" => return self.branches().await,
             "history" => return self.history(r).await,
+            "authors" => return self.authors().await,
             "message" if !r.hash.is_empty() => return Ok(json!(self.git(&["show","-s","--format=%B",&r.hash]).await?.trim_end())),
             "files" if !r.hash.is_empty() => return self.files(r).await,
             "stashFiles" if !r.hash.is_empty() => return self.stash_files(r).await,
@@ -1063,7 +1203,7 @@ pub async fn git(
     }
     if matches!(
         request.op.as_str(),
-        "status" | "branches" | "history" | "files" | "stashFiles" | "stashDiff" | "diff" | "message" | "previewDiscard" | "conflicts" | "reveal"
+        "status" | "branches" | "history" | "authors" | "files" | "stashFiles" | "stashDiff" | "diff" | "message" | "previewDiscard" | "conflicts" | "reveal"
     ) {
         return repo.execute(&request).await;
     }

@@ -1028,3 +1028,215 @@ async fn auto_fetch_respects_upstream_mode_and_manual_guard() {
     drop(manual_guard);
     assert!(!lock_coordinator().manual_active.contains_key(&key));
 }
+
+#[tokio::test]
+async fn history_search_author_filter_hash_prefix_and_outgoing() {
+    let (_tmp, repo) = init().await;
+
+    // 未诞生仓库返回空作者列表
+    let empty_authors = repo
+        .execute(&Request {
+            op: "authors".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(empty_authors.as_array().unwrap().len(), 0);
+
+    let commit_as = |repo: &Repo, file: &str, content: &str, author: &str, msg: &str| {
+        let file_path = repo.root.join(file);
+        fs::write(&file_path, content).unwrap();
+        let add = std::process::Command::new("git")
+            .args(["add", "-A"])
+            .current_dir(&repo.root)
+            .status()
+            .unwrap();
+        assert!(add.success());
+        let commit = std::process::Command::new("git")
+            .args(["commit", "-q", "-m", msg])
+            .env("GIT_AUTHOR_NAME", author)
+            .env("GIT_AUTHOR_EMAIL", "author@example.invalid")
+            .current_dir(&repo.root)
+            .status()
+            .unwrap();
+        assert!(commit.success());
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo.root)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+
+    let c1 = commit_as(
+        &repo,
+        "a.txt",
+        "1\n",
+        "Alice",
+        "feat: initial [core]+(alpha)? setup",
+    );
+    let c2 = commit_as(
+        &repo,
+        "b.txt",
+        "2\n",
+        "Alice (Bot)",
+        "chore: sync deps",
+    );
+    let c3 = commit_as(
+        &repo,
+        "c.txt",
+        "3\n",
+        "Spring的个人台式机",
+        "fix(ui): 历史搜索支持中文",
+    );
+    let _c4 = commit_as(
+        &repo,
+        "d.txt",
+        "4\n",
+        "Alice",
+        "docs: update readme",
+    );
+
+    // 另一条未合并分支的提交不应被哈希前缀搜索泄漏
+    repo.git(&["switch", "-c", "other-branch"]).await.unwrap();
+    let other_oid = commit_as(&repo, "other.txt", "x\n", "Alice", "other branch commit");
+    repo.git(&["switch", "main"]).await.unwrap();
+
+    // 建立远端并推送 c1..c4，再在本地新增一条未推送提交 c5
+    let bare = tempfile::tempdir().unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "--bare", "-q", "-b", "main"])
+        .current_dir(bare.path())
+        .status()
+        .unwrap()
+        .success());
+    repo.git(&["remote", "add", "origin", bare.path().to_str().unwrap()])
+        .await
+        .unwrap();
+    repo.git(&["push", "-u", "origin", "main"]).await.unwrap();
+    let c5 = commit_as(
+        &repo,
+        "e.txt",
+        "5\n",
+        "Spring的个人台式机",
+        "feat: unpushed work",
+    );
+
+    // authors 按提交数降序，返回全部作者
+    let authors = repo
+        .execute(&Request {
+            op: "authors".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let list = authors.as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[2]["name"], "Alice (Bot)");
+    assert_eq!(list[2]["count"], 1);
+    let counts: std::collections::HashMap<_, _> = list
+        .iter()
+        .map(|a| (a["name"].as_str().unwrap(), a["count"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(counts.get("Alice"), Some(&2));
+    assert_eq!(counts.get("Spring的个人台式机"), Some(&2));
+    assert_eq!(counts.get("Alice (Bot)"), Some(&1));
+
+    // 关键词搜索：大小写不敏感且正确转义正则元字符
+    let by_query = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            query: "INITIAL [CORE]+(ALPHA)?".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let q_entries = by_query["entries"].as_array().unwrap();
+    assert_eq!(q_entries.len(), 1);
+    assert_eq!(q_entries[0]["hash"], c1);
+    assert_eq!(q_entries[0]["outgoing"], false);
+
+    // 作者精确过滤：Alice 不应匹配 Alice (Bot)
+    let by_alice = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            author: "Alice".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let alice_entries = by_alice["entries"].as_array().unwrap();
+    assert_eq!(alice_entries.len(), 2);
+    assert!(alice_entries.iter().all(|e| e["author"] == "Alice"));
+
+    // 作者含正则元字符（括号）也能精确匹配
+    let by_bot = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            author: "Alice (Bot)".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let bot_entries = by_bot["entries"].as_array().unwrap();
+    assert_eq!(bot_entries.len(), 1);
+    assert_eq!(bot_entries[0]["hash"], c2);
+
+    // 过滤结果仍准确标记未推送（outgoing）状态
+    let by_spring = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            author: "Spring的个人台式机".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let spring_entries = by_spring["entries"].as_array().unwrap();
+    assert_eq!(spring_entries.len(), 2);
+    assert_eq!(spring_entries[0]["hash"], c5);
+    assert_eq!(spring_entries[0]["outgoing"], true);
+    assert_eq!(spring_entries[1]["hash"], c3);
+    assert_eq!(spring_entries[1]["outgoing"], false);
+
+    // 哈希前缀搜索：匹配当前分支提交，且遵守作者过滤、不泄漏其他分支提交
+    let by_hash = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            query: c3[..7].to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let hash_entries = by_hash["entries"].as_array().unwrap();
+    assert_eq!(hash_entries.len(), 1);
+    assert_eq!(hash_entries[0]["hash"], c3);
+
+    let hash_wrong_author = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            query: c3[..7].to_string(),
+            author: "Alice".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(hash_wrong_author["entries"].as_array().unwrap().is_empty());
+
+    let hash_other_branch = repo
+        .execute(&Request {
+            op: "history".into(),
+            limit: 30,
+            query: other_oid[..7].to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(hash_other_branch["entries"].as_array().unwrap().is_empty());
+}

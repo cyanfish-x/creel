@@ -604,7 +604,108 @@
   padding: 10px 17px;
   gap: 6px;
 }
-.gBottomPane.open > .gPaneHead svg {
+.gPaneHeadBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  flex: none;
+  min-width: 0;
+}
+.gBottomPane.open > .gPaneHeadBar {
+  padding-right: 10px;
+}
+.gPaneHeadBar > .gPaneHead {
+  flex: 1 0 auto;
+  width: auto;
+  height: 100%;
+  padding: 0 8px 0 17px;
+  white-space: nowrap;
+}
+.gBottomPane.open > .gPaneHeadBar > .gPaneHead {
+  flex: 0 0 auto;
+  padding: 0 2px 0 12px;
+}
+.gHistoryControls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: auto;
+}
+.gHistoryControls > :global(.ui-select) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(96px, 44%);
+}
+.gHistorySearch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 60px;
+  min-width: 0;
+  max-width: 176px;
+  height: 26px;
+  padding: 0 4px 0 7px;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  transition: border-color var(--transition-duration) ease, box-shadow var(--transition-duration) ease;
+}
+.gHistorySearch:focus-within {
+  border-color: transparent;
+  box-shadow: var(--focus-ring);
+  color: var(--ink);
+}
+.gHistorySearch.hasValue {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--divider));
+}
+.gHistoryControls .gHistorySearch > svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--muted);
+}
+.gHistorySearch input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-12);
+  line-height: normal;
+  padding: 0;
+  outline: none;
+}
+.gHistorySearch input::placeholder {
+  color: var(--muted);
+}
+.gHistoryClear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.gHistoryClear:hover {
+  color: var(--ink);
+  background: var(--row-action-hover);
+}
+.gHistoryControls .gHistoryClear svg {
+  width: 11px;
+  height: 11px;
+}
+.gBottomPane.open > .gPaneHead svg,
+.gBottomPane.open > .gPaneHeadBar > .gPaneHead svg {
   transform: rotate(90deg);
 }
 .gPaneBody {
@@ -751,6 +852,25 @@
   overflow: auto;
   min-height: 0;
   padding: 0 12px 10px;
+}
+.gTimeline.loading {
+  opacity: 0.65;
+}
+.gHistoryEmpty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gHistoryEmpty button {
+  padding: 2px 7px;
+  font-size: var(--fs-12);
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--active);
+}
+.gHistoryEmpty button:hover {
+  filter: brightness(0.96);
 }
 .gRevision {
   position: relative;

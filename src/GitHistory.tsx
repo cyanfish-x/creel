@@ -1,23 +1,26 @@
-import { gitCx, gitStyles } from "./gitStyles";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { gitCx } from "./gitStyles";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import parser from "gitdiff-parser";
 import { formatError } from "./errors";
 import { useI18n, useStrings } from "./i18n";
-import {git,fileName,parseStashTitle,formatRelativeTime,PANE_HEADER_HEIGHT,type Revision,type RevisionFile,type Stash,type Status} from "./git";
+import {git,fileName,parseStashTitle,formatRelativeTime,PANE_HEADER_HEIGHT,type HistoryAuthor,type Revision,type RevisionFile,type Stash,type Status} from "./git";
 import {Icon} from "./Icon";
+import {Select, type SelectOption} from "./Select";
 
 function useRead<T>(read:()=>Promise<T>,deps:unknown[]){
  const {strings}=useI18n();
  const [data,set]=useState<T>();
+ const [loading,setLoading]=useState(true);
  const [rawError,fail]=useState<unknown>(null);
  useEffect(()=>{
    let active=true;
+   setLoading(true);
    fail(null);
-   read().then(value=>{if(active)set(value)},err=>{if(active)fail(err)});
+   read().then(value=>{if(active){set(value);setLoading(false)}},err=>{if(active){fail(err);setLoading(false)}});
    return ()=>{active=false};
  },deps);
  const error=rawError?formatError(rawError,strings.errors):"";
- return {data,error};
+ return {data,error,loading};
 }
 
 export function Patch({project,path,staged=false,hash="",revision="",op="diff",mode=""}:{project:number;path:string;staged?:boolean;hash?:string;revision?:string;op?:"diff"|"stashDiff";mode?:string}){
@@ -121,36 +124,178 @@ export function GitStashes({project,stashes,open,toggle,height,dragging,busy,dis
  </section>
 }
 
-function Timeline({project,status:s,notify}:{project:number;status:Status;notify:(msg:string)=>void}){
+const HISTORY_SEARCH_DEBOUNCE_MS=250;
+
+function Timeline({project,status:s,query,author,notify,onClearFilters}:{project:number;status:Status;query:string;author:string;notify:(msg:string)=>void;onClearFilters:()=>void}){
  const {locale,strings}=useI18n();
- const [limit,more]=useState(30);
+ const filterKey=`${query}\0${author}`;
+ const [page,setPage]=useState(()=>({key:filterKey,limit:30}));
+ const limit=page.key===filterKey?page.limit:30;
  const [detail,expand]=useState("");
- const {data,error}=useRead(()=>git<{entries:Revision[];more:boolean}>(project,"history",{limit}),[project,s.oid,s.upstream,s.ahead,s.behind,limit]);
+ useEffect(()=>{expand("")},[filterKey]);
+ const {data,error,loading}=useRead(
+  ()=>git<{entries:Revision[];more:boolean}>(project,"history",{limit,...(query?{query}:{}),...(author?{author}:{})}),
+  [project,s.oid,s.upstream,s.ahead,s.behind,limit,query,author],
+ );
  if(error||!data)return <div className={gitCx("gNote")}>{error||strings.gitHistory.loadingHistory}</div>;
- return <div className={gitCx("gTimeline")}>
+ const filtering=!!query||!!author;
+ if(!data.entries.length){
+  return filtering
+   ?<div className={gitCx("gNote gHistoryEmpty")}><span>{strings.gitHistory.noMatchingCommits}</span><button type="button" onClick={onClearFilters}>{strings.gitHistory.clearFilters}</button></div>
+   :<div className={gitCx("gNote")}>{strings.gitHistory.noCommits}</div>;
+ }
+ return <div className={gitCx("gTimeline"+(loading?" loading":""))}>
  {data.entries.map((r,i)=>{
  const tags=r.refs.split(", ").filter(tag=>tag===s.upstream);
- if(i===0)tags.unshift("HEAD");
- const outgoing=!s.upstream||i<s.ahead;
+ if(r.hash===s.oid)tags.unshift("HEAD");
+ const outgoing=r.outgoing??(!s.upstream||i<s.ahead);
  return <div key={r.hash} className={gitCx("gRevision"+(outgoing?" outgoing":""))}>
  <button className={gitCx("gEntry")} aria-expanded={detail===r.hash} title={r.title} onClick={()=>expand(detail===r.hash?"":r.hash)}><span className={gitCx("clip")}>{r.title||strings.gitHistory.untitled}</span>{tags.length>0&&<em className={gitCx("clip")}>{tags.join(" · ")}</em>}</button>
  <div className={gitCx("gMeta")}><span className={gitCx("clip")} title={r.author}>{r.author}</span> · <time title={new Date(+r.time*1000).toLocaleString(locale)}>{new Date(+r.time*1000).toLocaleDateString(locale)}</time>{outgoing&&<span className={gitCx("positive")}>{s.upstream?strings.gitHistory.unpushed:strings.gitHistory.localOnly}</span>}
  <button className={gitCx("push")} title={strings.gitHistory.copyHash} onClick={()=>navigator.clipboard.writeText(r.hash).then(()=>notify(strings.gitHistory.copiedHash),()=>notify(strings.gitHistory.clipboardDenied))}>{r.hash.slice(0,7)}<Icon name="copy"/></button></div>
  {detail===r.hash&&<Details project={project} hash={r.hash}/>}</div>
  })}
- {data.more&&limit<3000&&<button className={gitCx("positive")} onClick={()=>more(limit+30)}>{strings.gitHistory.loadMore}</button>}
+ {data.more&&limit<3000&&<button className={gitCx("positive")} onClick={()=>setPage({key:filterKey,limit:limit+30})}>{strings.gitHistory.loadMore}</button>}
  </div>
 }
 export function GitHistory({project,status,open,toggle,notify,height,dragging,onResizeStart,onResize,onResizeEnd,onStep}:{project:number;status:Status;open:boolean;toggle:()=>void;notify:(msg:string)=>void;height:number;dragging:boolean;onResizeStart:()=>void;onResize:(deltaY:number)=>void;onResizeEnd:()=>void;onStep:(delta:number)=>void}){
  const s=useStrings();
  const [loaded,setLoaded]=useState(open);
+ const [searchInput,setSearchInput]=useState("");
+ const [query,setQuery]=useState("");
+ const [author,setAuthor]=useState("");
+ const [authors,setAuthors]=useState<HistoryAuthor[]|null>(null);
+ const [authorsLoading,setAuthorsLoading]=useState(false);
+ const composingRef=useRef(false);
+ const debounceRef=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+ const authorsEpochRef=useRef(0);
+ const searchInputRef=useRef<HTMLInputElement>(null);
+
  useEffect(()=>{if(open)setLoaded(true)},[open]);
+ useEffect(()=>{
+  clearTimeout(debounceRef.current);
+  setSearchInput("");
+  setQuery("");
+  setAuthor("");
+  setAuthors(null);
+  setAuthorsLoading(false);
+  authorsEpochRef.current+=1;
+ },[project]);
+ useEffect(()=>{
+  setAuthors(null);
+  setAuthorsLoading(false);
+  authorsEpochRef.current+=1;
+ },[status.oid]);
+ useEffect(()=>()=>{clearTimeout(debounceRef.current)},[]);
+
+ function scheduleQuery(raw:string,immediate=false){
+  clearTimeout(debounceRef.current);
+  const trimmed=raw.trim();
+  if(immediate||!trimmed){
+   setQuery(trimmed);
+   return;
+  }
+  debounceRef.current=setTimeout(()=>{setQuery(trimmed)},HISTORY_SEARCH_DEBOUNCE_MS);
+ }
+ function clearSearch(){
+  clearTimeout(debounceRef.current);
+  setSearchInput("");
+  setQuery("");
+  searchInputRef.current?.focus();
+ }
+ function clearFilters(){
+  clearTimeout(debounceRef.current);
+  setSearchInput("");
+  setQuery("");
+  setAuthor("");
+ }
+ async function loadAuthors(){
+  const epoch=++authorsEpochRef.current;
+  setAuthorsLoading(true);
+  try{
+   const list=await git<HistoryAuthor[]>(project,"authors");
+   if(authorsEpochRef.current===epoch)setAuthors(list);
+  }catch{
+   // 失败时保留当前可选状态，下次打开可重试
+  }finally{
+   if(authorsEpochRef.current===epoch)setAuthorsLoading(false);
+  }
+ }
+ function handleAuthorsOpen(isOpen:boolean){
+  if(isOpen&&authors===null&&!authorsLoading&&status.oid){
+   void loadAuthors();
+  }
+ }
+ const authorOptions=useMemo<SelectOption[]>(()=>{
+  const opts:SelectOption[]=[{value:"",label:s.gitHistory.allAuthors}];
+  const seen=new Set<string>();
+  for(const item of authors??[]){
+   if(seen.has(item.name))continue;
+   seen.add(item.name);
+   opts.push({value:item.name,label:item.name,meta:String(item.count)});
+  }
+  if(author&&!seen.has(author)){
+   opts.push({value:author,label:author});
+  }
+  return opts;
+ },[authors,author,s.gitHistory.allAuthors]);
+
  const style={height:open?height:PANE_HEADER_HEIGHT};
  return <section className={gitCx("gBottomPane gHistory"+(open?" open":"")+(dragging?" dragging":""))} style={style}>
  {open&&<PaneGrip label={s.gitStash.resizeHistory} onStart={onResizeStart} onResize={onResize} onEnd={onResizeEnd} onStep={onStep}/>}
- <button className={gitCx("gPaneHead")} aria-expanded={open} onClick={toggle}><Icon name="right"/><span>{s.gitHistory.sectionTitle}</span></button>
+ <div className={gitCx("gPaneHeadBar")}>
+  <button className={gitCx("gPaneHead")} aria-expanded={open} onClick={toggle}><Icon name="right"/><span>{s.gitHistory.sectionTitle}</span></button>
+  {open&&status.oid&&<div className={gitCx("gHistoryControls")}>
+   <div className={gitCx("gHistorySearch"+(searchInput?" hasValue":""))}>
+    <Icon name="search"/>
+    <input
+     ref={searchInputRef}
+     type="text"
+     value={searchInput}
+     placeholder={s.gitHistory.searchPlaceholder}
+     aria-label={s.gitHistory.searchAria}
+     onChange={e=>{
+      const val=e.target.value;
+      setSearchInput(val);
+      if(!composingRef.current)scheduleQuery(val);
+     }}
+     onCompositionStart={()=>{composingRef.current=true}}
+     onCompositionEnd={e=>{
+      composingRef.current=false;
+      scheduleQuery(e.currentTarget.value);
+     }}
+     onKeyDown={e=>{
+      if(e.key==="Enter"&&!composingRef.current){
+       e.preventDefault();
+       scheduleQuery(e.currentTarget.value,true);
+      }else if(e.key==="Escape"&&searchInput){
+       e.preventDefault();
+       e.stopPropagation();
+       clearSearch();
+      }
+     }}
+    />
+    {searchInput&&<button type="button" className={gitCx("gHistoryClear")} title={s.gitHistory.clearSearch} aria-label={s.gitHistory.clearSearch} onClick={clearSearch}><Icon name="x"/></button>}
+   </div>
+   <Select
+    size="sm"
+    placement="bottom"
+    align="right"
+    minWidth={0}
+    label={s.gitHistory.authorFilterAria}
+    value={author}
+    triggerLabel={author||s.gitHistory.authorFilter}
+    active={!!author}
+    options={authorOptions}
+    loading={authorsLoading}
+    loadingText={s.gitHistory.loadingAuthors}
+    onOpenChange={handleAuthorsOpen}
+    onChange={setAuthor}
+   />
+  </div>}
+ </div>
  <div className={gitCx("gPaneBody")} aria-hidden={!open}>
-  {loaded&&(status.oid?<Timeline key={status.oid} {...{project,status,notify}}/>:<div className={gitCx("gNote")}>{s.gitHistory.noCommits}</div>)}
+  {loaded&&(status.oid?<Timeline key={status.oid} {...{project,status,query,author,notify}} onClearFilters={clearFilters}/>:<div className={gitCx("gNote")}>{s.gitHistory.noCommits}</div>)}
  </div>
  </section>
 }

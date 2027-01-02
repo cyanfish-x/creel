@@ -65,6 +65,49 @@
 .ui-select-trigger.ghost:focus-visible {
   box-shadow: var(--focus-ring);
 }
+.ui-select-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ui-select-trigger.sm {
+  height: 26px;
+  padding: 0 6px 0 8px;
+  gap: 4px;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  box-shadow: none;
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-select-trigger.sm:hover,
+.ui-select-trigger.sm[aria-expanded="true"] {
+  background: var(--row-hover);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--divider));
+}
+.ui-select-trigger.sm:focus-visible {
+  border-color: transparent;
+  box-shadow: var(--focus-ring);
+}
+.ui-select-trigger.sm.active {
+  background: var(--active);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  font-weight: 500;
+}
+.ui-select .ui-select-trigger.sm svg {
+  width: 12px;
+  height: 12px;
+}
+.ui-select .ui-select-trigger.sm.active svg {
+  color: var(--accent);
+}
 .ui-select-trigger.risky .ui-select-label {
   color: #f59e0b;
 }
@@ -156,10 +199,48 @@
 :global(.app:not(.dark)) .ui-select-option.risky .ui-select-copy strong {
   color: #c2410c;
 }
+.ui-select-menu.sm {
+  min-width: 176px;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 4px;
+  border-radius: 10px;
+}
+.ui-select-menu.sm .ui-select-option {
+  padding: 6px 8px;
+  gap: 8px;
+  border-radius: 6px;
+}
+.ui-select-menu.sm .ui-select-copy strong {
+  font-size: var(--fs-12);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-select-tail {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ui-select-meta {
+  font-size: var(--fs-11);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ui-select-note {
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
 .ui-select-option svg {
   width: 15px;
   height: 15px;
-  margin-left: auto;
   flex-shrink: 0;
   color: var(--accent);
+}
+.ui-select-menu.sm .ui-select-option svg {
+  width: 13px;
+  height: 13px;
 }

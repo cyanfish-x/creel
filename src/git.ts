@@ -7,13 +7,14 @@ export type RepoOperation=""|"merge"|"rebase"|"cherry-pick"|"revert";
 export type Status={root:string;branch:string;oid:string;upstream:string;ahead:number;behind:number;version:string;operation?:RepoOperation;mergeMessage?:string;stashes?:Stash[];files:Change[]};
 export type RemoteUrl={fetch:string;push:string};
 export type Branches={local:{name:string;oid:string}[];remote:string[];remotes:string[];remoteUrls?:Record<string,RemoteUrl>};
-export type Revision={hash:string;author:string;time:string;title:string;refs:string};
+export type Revision={hash:string;author:string;time:string;title:string;refs:string;outgoing?:boolean};
+export type HistoryAuthor={name:string;count:number};
 export type RevisionFile={path:string;add:string;del:string;untracked?:boolean};
 export type ConflictChoice="current"|"incoming"|"both";
 export type ConflictBlock={index:number;currentLabel:string;incomingLabel:string;baseLabel:string|null;beforeContext:string[];currentLines:string[];baseLines:string[]|null;incomingLines:string[];afterContext:string[]};
 export type ConflictInfo={kind:"text"|"no_markers"|"missing"|"binary"|"too_large"|"malformed"|"unsupported"|"submodule";path:string;code:string;operation:RepoOperation;hasOurs:boolean;hasTheirs:boolean;proof:string;blocks:ConflictBlock[]};
-export type Operation="status"|"branches"|"history"|"files"|"diff"|"stash"|"stashPop"|"stashApply"|"stashDrop"|"stashFiles"|"stashDiff"|"conflicts"|"reveal"|"message"|"stage"|"unstage"|"previewDiscard"|"discard"|"resolve"|"continue"|"abort"|"commit"|"amend"|"undo"|"push"|"pull"|"publish"|"fetch"|"autoFetch"|"sync"|"create"|"switch"|"delete"|"checkout";
-export type Params={version?:string;path?:string;staged?:boolean;hash?:string;message?:string;name?:string;remote?:string;limit?:number;proof?:string;mode?:string;index?:number;choice?:string};
+export type Operation="status"|"branches"|"history"|"authors"|"files"|"diff"|"stash"|"stashPop"|"stashApply"|"stashDrop"|"stashFiles"|"stashDiff"|"conflicts"|"reveal"|"message"|"stage"|"unstage"|"previewDiscard"|"discard"|"resolve"|"continue"|"abort"|"commit"|"amend"|"undo"|"push"|"pull"|"publish"|"fetch"|"autoFetch"|"sync"|"create"|"switch"|"delete"|"checkout";
+export type Params={version?:string;path?:string;staged?:boolean;hash?:string;message?:string;name?:string;remote?:string;limit?:number;proof?:string;mode?:string;index?:number;choice?:string;query?:string;author?:string};
 export async function git<T>(project:number,op:Operation,params:Params={}){
  if(!isTauri())throw makeCodedError("DESKTOP_ONLY","This action is only available in the desktop app.");
  return invoke<T>("git",{project,request:{op,...params}});
