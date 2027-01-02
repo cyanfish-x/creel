@@ -3302,7 +3302,7 @@ fn codex_image_generation_allowlists_saved_path_on_live_and_replay() {
     let err = crate::fs::read_image_external(&blocked.to_string_lossy()).unwrap_err();
     assert!(err.contains("not allowed"), "unexpected err: {err}");
 
-    // 实时 item/completed 登记 savedPath。
+    // 实时 item/completed 登记 savedPath 并产出不含 base64 result 的 imageGeneration activity。
     let live_ev = json!({
         "method": "item/completed",
         "params": {
@@ -3311,15 +3311,24 @@ fn codex_image_generation_allowlists_saved_path_on_live_and_replay() {
                 "id": "exec-live",
                 "status": "completed",
                 "savedPath": allowed_live.to_string_lossy(),
-                "result": "base64-should-not-leak"
+                "result": "base64-should-not-leak",
+                "startedAtMs": 1000,
+                "completedAtMs": 5500
             }
         }
     });
-    let _ = activity(&live_ev);
+    let live_act = activity(&live_ev).expect("imageGeneration should emit activity");
+    assert_eq!(live_act["activity"]["kind"], "imageGeneration");
+    assert_eq!(live_act["activity"]["duration"], 4500);
+    assert_eq!(
+        live_act["activity"]["imagePath"],
+        allowed_live.to_string_lossy().as_ref()
+    );
+    assert!(!live_act.to_string().contains("base64-should-not-leak"));
     let read_live = crate::fs::read_image_external(&allowed_live.to_string_lossy()).unwrap();
     assert_eq!(read_live["mime"], "image/png");
 
-    // 历史回放 thread/read 也必须登记 savedPath。
+    // 历史回放 thread/read 也必须登记 savedPath 并保留 imagePath。
     let thread = json!({
         "thread": {
             "turns": [{
@@ -3330,12 +3339,22 @@ fn codex_image_generation_allowlists_saved_path_on_live_and_replay() {
                     "id": "exec-replay",
                     "status": "completed",
                     "savedPath": allowed_replay.to_string_lossy(),
-                    "result": "base64-should-not-leak"
+                    "result": "base64-should-not-leak",
+                    "startedAtMs": 2000,
+                    "completedAtMs": 4000
                 }]
             }]
         }
     });
-    let _ = history::parse_codex_thread(&thread);
+    let replayed = history::parse_codex_thread(&thread);
+    let block = &replayed["turns"][0]["blocks"][0];
+    assert_eq!(block["kind"], "imageGeneration");
+    assert_eq!(block["duration"], 2000);
+    assert_eq!(
+        block["imagePath"],
+        allowed_replay.to_string_lossy().as_ref()
+    );
+    assert!(!replayed.to_string().contains("base64-should-not-leak"));
     let read_replay = crate::fs::read_image_external(&allowed_replay.to_string_lossy()).unwrap();
     assert_eq!(read_replay["mime"], "image/png");
 

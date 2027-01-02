@@ -221,6 +221,7 @@ export const zhCN: Strings = {
     sleep: "等待",
     execute: "命令",
     reasoning: "思考",
+    imageGeneration: "生成图片",
   },
   subAgentTools: {
     spawnAgent: "启动子 Agent",
@@ -807,6 +808,9 @@ export const zhCN: Strings = {
       `查看 ${name} 差异（+${add} -${del}）`,
     lineCountsAria: "增删行数",
     viewErrorDetails: "查看错误详情",
+    generatedImageLoading: "正在加载图片…",
+    generatedImageLoadFailed: "无法加载生成的图片",
+    generatedImageOpenTab: "在标签页打开",
     exitCode: (code: number) => `退出码 ${code}`,
     subAgentResult: "回报摘要",
     viewSubAgent: "查看过程",

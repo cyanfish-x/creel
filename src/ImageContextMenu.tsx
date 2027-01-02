@@ -32,7 +32,7 @@ export function ImageContextMenu({
   const s = useStrings();
   const { image, top, left, elevated } = state;
   const unavailable = !native || Boolean(image.missing) || !image.id;
-  const pathUnavailable = unavailable || !image.path;
+  const pathUnavailable = !native || Boolean(image.missing) || !image.path;
 
   return (
     <ContextMenu top={top} left={left} onClose={onClose} label={s.imageMenu.ariaLabel}

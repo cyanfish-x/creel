@@ -90,6 +90,30 @@ describe("ImageContextMenu", () => {
     expect(buttons[3]).toContain("另存为…");
     expect(buttons[3]).not.toContain('disabled=""');
   });
+
+  test("allows openInTab and reveal for external generated image without attachment id", () => {
+    const html = renderMenu({
+      locale: "zh-CN",
+      native: true,
+      image: {
+        id: "",
+        path: "C:/Users/demo/.codex/generated_images/t1/exec-1.png",
+        mime: "image/png",
+        size: 1234,
+        name: "exec-1.png",
+      },
+    });
+    const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
+    expect(buttons.length).toBe(4);
+    expect(buttons[0]).toContain("复制图像");
+    expect(buttons[0]).toContain('disabled=""');
+    expect(buttons[1]).toContain("在新标签页中打开图像");
+    expect(buttons[1]).not.toContain('disabled=""');
+    expect(buttons[2]).toContain("在资源管理器中打开");
+    expect(buttons[2]).not.toContain('disabled=""');
+    expect(buttons[3]).toContain("另存为…");
+    expect(buttons[3]).toContain('disabled=""');
+  });
 });
 
 describe("classifyLightboxKey", () => {

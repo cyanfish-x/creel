@@ -39,7 +39,8 @@ export type ActivityKindKey =
   | "collabAgentToolCall"
   | "sleep"
   | "execute"
-  | "reasoning";
+  | "reasoning"
+  | "imageGeneration";
 
 export type ActivityStatusKey =
   | "pending"
@@ -360,6 +361,7 @@ export const en = {
     sleep: "Waiting",
     execute: "Command",
     reasoning: "Thinking",
+    imageGeneration: "Image generation",
   } satisfies Record<ActivityKindKey, string>,
   subAgentTools: {
     spawnAgent: "Spawn sub-agent",
@@ -958,6 +960,9 @@ export const en = {
       `View ${name} diff (+${add} -${del})`,
     lineCountsAria: "Line changes",
     viewErrorDetails: "View error details",
+    generatedImageLoading: "Loading image…",
+    generatedImageLoadFailed: "Could not load generated image",
+    generatedImageOpenTab: "Open in tab",
     exitCode: (code: number) => `Exit ${code}`,
     subAgentResult: "Result",
     viewSubAgent: "View process",

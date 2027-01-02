@@ -19,6 +19,7 @@ export const ICON_PATHS: Record<string, string> = {
   up: "M12 20V4m-7 7 7-7 7 7",
   screen: "M2 4h20v13H2zM12 17v4m-5 0h10",
   file: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6",
+  image: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8.5 10a1.5 1.5 0 1 0 0-.01M21 15l-5-5-6 6-2-2-5 5",
   skill: "M12 3 4 7.5v9L12 21l8-4.5v-9L12 3ZM4 7.5 12 12l8-4.5M12 12v9",
   command: "M15 4 9 20M5 7h4m6 10h4",
   goal: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z",

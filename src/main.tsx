@@ -25,6 +25,7 @@ import {
   deleteAttachment,
   imageSrc,
   saveAttachment,
+  type ChatImage,
 } from "./attachments";
 import { ImageContextMenu } from "./ImageContextMenu";
 import { useImageActions } from "./hooks/useImageActions";
@@ -936,6 +937,10 @@ function App({
     }),
     [project.path, openFilePreview],
   );
+  const [previewExternalImg, setPreviewExternalImg] = useState<{
+    src: string;
+    image: ChatImage;
+  } | null>(null);
   const {
     previewImg,
     setPreviewImg,
@@ -4560,10 +4565,16 @@ function App({
                     turn={t}
                     status={i === turns.length - 1 ? status : ""}
                     onApprove={respondPermission}
+                    projectId={native ? project.id : undefined}
                     projectPath={project.path}
                     onOpenFile={native ? openFilePreview : undefined}
                     onOpenUrl={native ? openWebUrl : undefined}
                     onOpenDiff={openDiffPreview}
+                    onPreviewImage={(src, image) => {
+                      setPreviewImg(null);
+                      setPreviewExternalImg({ src, image });
+                    }}
+                    onImageContextMenu={openImageContextMenu}
                     onOpenSubAgent={
                       native
                         ? (item) =>
@@ -5466,13 +5477,25 @@ function App({
         onPickStorageDir={() => void handlePickStorageDir()}
         onComplete={completeOnboarding}
       />
-      {previewImg && (
+      {(previewImg || previewExternalImg) && (
         <ImageLightbox
-          src={imageSrc(previewImg)}
-          alt={previewImg.name || strings.main.attachedImageAlt}
+          src={previewImg ? imageSrc(previewImg) : previewExternalImg!.src}
+          alt={
+            (previewImg ?? previewExternalImg!.image).name ||
+            strings.main.attachedImageAlt
+          }
           menuOpen={Boolean(imageMenu)}
-          onClose={() => setPreviewImg(null)}
-          onContextMenu={(e) => openImageContextMenu(previewImg, e, true)}
+          onClose={() => {
+            setPreviewImg(null);
+            setPreviewExternalImg(null);
+          }}
+          onContextMenu={(e) =>
+            openImageContextMenu(
+              previewImg ?? previewExternalImg!.image,
+              e,
+              true,
+            )
+          }
         />
       )}
       {imageMenu && (
@@ -5480,7 +5503,10 @@ function App({
           state={imageMenu}
           native={native}
           onCopy={handleCopyImage}
-          onOpenInTab={handleOpenImageInTab}
+          onOpenInTab={(img) => {
+            setPreviewExternalImg(null);
+            handleOpenImageInTab(img);
+          }}
           onReveal={handleRevealImage}
           onSaveAs={handleSaveImageAs}
           onClose={closeImageMenu}

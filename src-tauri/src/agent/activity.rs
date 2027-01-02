@@ -388,12 +388,45 @@ fn parse_codex_item(method: &str, item: &Value) -> Option<Value> {
             (item["id"].clone(), tool.to_owned(), parts.join("\n"), norm_status)
         }
         "imageGeneration" => {
+            let saved_path = item["savedPath"].as_str().filter(|s| !s.is_empty());
             if !start {
-                if let Some(saved_path) = item["savedPath"].as_str().filter(|s| !s.is_empty()) {
-                    crate::fs::allow_external_file(saved_path);
+                if let Some(p) = saved_path {
+                    crate::fs::allow_external_file(p);
                 }
             }
-            return None;
+            let computed_duration = if duration.is_null() {
+                match (
+                    item["startedAtMs"].as_i64(),
+                    item["completedAtMs"].as_i64(),
+                ) {
+                    (Some(s_ms), Some(e_ms)) if e_ms >= s_ms => json!(e_ms - s_ms),
+                    _ => duration,
+                }
+            } else {
+                duration
+            };
+            let err_detail = if norm_status == "failed" {
+                item["failure"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| (!item["failure"].is_null()).then(|| item["failure"].to_string()))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            // 不透传 item["result"] 的 base64 大图，仅记录耗时与 savedPath 供前端按需读取。
+            let mut a = json!({
+                "id": item["id"],
+                "kind": "imageGeneration",
+                "label": "Image generation",
+                "detail": err_detail,
+                "duration": computed_duration,
+                "status": norm_status,
+            });
+            if let Some(p) = saved_path {
+                a["imagePath"] = json!(p);
+            }
+            return Some(json!({"activity": a}));
         }
         "mcpToolCall" | "dynamicToolCall" => {
             let tool = item["tool"].as_str().unwrap_or("");

@@ -177,6 +177,7 @@ export type Activity = {
   approval?: Approval;
   files?: ActivityFile[];
   subAgent?: SubAgentInfo;
+  imagePath?: string;
 };
 export type StepStatus =
   | "pending"

@@ -10,10 +10,12 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remend from "remend";
+import type { ChatImage } from "./attachments";
 import { displayMessages } from "./codexMessages";
 import {
   running,
@@ -22,7 +24,7 @@ import {
   type Approval,
   type Turn,
 } from "./chat";
-import { baseName } from "./fs";
+import { baseName, formatBytes, readImage } from "./fs";
 import {
   normalizeAbsoluteFilePath,
   normalizeProjectRelPath,
@@ -53,6 +55,12 @@ import type {
 
 type OpenFileFn = (path: string, line?: number) => void;
 type OpenUrlFn = (url: string) => void;
+type PreviewImageFn = (src: string, image: ChatImage) => void;
+type ImageContextMenuFn = (
+  image: ChatImage,
+  e: React.MouseEvent,
+  elevated?: boolean,
+) => void;
 export type OpenDiffFn = (input: {
   key: string;
   path: string;
@@ -576,12 +584,163 @@ function resolveActivityFiles(
 function activityIcon(kind?: string): string {
   if (kind === "reasoning") return "think";
   if (kind === "browserComplete") return "browser";
+  if (kind === "imageGeneration") return "image";
   if (kind && FILE_OP_KINDS.has(kind)) return "file";
   if (kind === "search" || kind === "webSearch") return "search";
   if (kind === "subAgent" || kind === "collabAgentToolCall") return "subagent";
   if (kind === "sleep") return "clock";
   return "term";
 }
+
+function isOuterActivity(b: string | Activity): b is Activity {
+  return (
+    typeof b !== "string" &&
+    (b.kind === "approval" ||
+      (b.kind === "imageGeneration" && !running(b) && Boolean(b.imagePath)))
+  );
+}
+
+const GeneratedImageCard = memo(function GeneratedImageCard({
+  item,
+  projectId,
+  onOpenFile,
+  onPreviewImage,
+  onImageContextMenu,
+}: {
+  item: Activity;
+  projectId?: number;
+  onOpenFile?: OpenFileFn;
+  onPreviewImage?: PreviewImageFn;
+  onImageContextMenu?: ImageContextMenuFn;
+}) {
+  const s = useStrings();
+  const imagePath = item.imagePath ?? "";
+  const fileName = baseName(imagePath) || s.activityKinds.imageGeneration;
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [meta, setMeta] = useState<{ mime: string; size: number } | null>(null);
+  const [tooLarge, setTooLarge] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  useEffect(() => {
+    if (!imagePath || projectId == null || !isTauri()) {
+      setDataUrl(null);
+      setMeta(null);
+      setTooLarge(null);
+      setError("");
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    setTooLarge(null);
+    void readImage(projectId, imagePath, true)
+      .then((res) => {
+        if (cancelled) return;
+        setMeta({ mime: res.mime, size: res.size });
+        if (res.truncated || !res.dataUrl) {
+          setDataUrl(null);
+          setTooLarge(res.size);
+        } else {
+          setDataUrl(res.dataUrl);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setDataUrl(null);
+        setError(formatError(err, s.errors));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [imagePath, projectId, reloadNonce, s.errors]);
+
+  const chatImage: ChatImage = useMemo(
+    () => ({
+      id: "",
+      path: imagePath,
+      mime: meta?.mime ?? "image/png",
+      size: meta?.size ?? 0,
+      name: fileName,
+    }),
+    [fileName, imagePath, meta],
+  );
+
+  const openInTab = () => {
+    if (onOpenFile && imagePath) onOpenFile(imagePath);
+  };
+
+  return (
+    <figure
+      className="genImgCard"
+      data-activity-id={item.id ?? undefined}
+      onContextMenu={
+        onImageContextMenu
+          ? (e) => onImageContextMenu(chatImage, e, false)
+          : undefined
+      }
+    >
+      {dataUrl ? (
+        <button
+          type="button"
+          className="genImgBtn"
+          title={s.main.clickZoom}
+          onClick={() => {
+            if (onPreviewImage) onPreviewImage(dataUrl, chatImage);
+            else openInTab();
+          }}
+        >
+          <img src={dataUrl} alt={fileName} />
+        </button>
+      ) : (
+        <div className={error ? "genImgFallback error" : "genImgFallback"}>
+          <Icon name={error ? "alert" : "image"} />
+          <span className="clip" title={error || imagePath}>
+            {tooLarge != null
+              ? s.fileTab.imageTooLarge(formatBytes(tooLarge))
+              : loading
+                ? s.reply.generatedImageLoading
+                : error
+                  ? `${s.reply.generatedImageLoadFailed}: ${error}`
+                  : fileName}
+          </span>
+          {error && projectId != null && (
+            <button
+              type="button"
+              className="genImgAction"
+              onClick={() => setReloadNonce((n) => n + 1)}
+            >
+              {s.fileTab.retry}
+            </button>
+          )}
+        </div>
+      )}
+      <figcaption className="genImgCaption">
+        <span className="genImgName clip" title={imagePath}>
+          <Icon name="image" />
+          {fileName}
+        </span>
+        {item.duration != null && (
+          <span className="genImgMeta">{elapsed(item.duration, s)}</span>
+        )}
+        {onOpenFile && imagePath && (
+          <button
+            type="button"
+            className="genImgAction"
+            onClick={openInTab}
+          >
+            {s.reply.generatedImageOpenTab}
+          </button>
+        )}
+      </figcaption>
+    </figure>
+  );
+});
 
 const FileOperation = memo(function FileOperation({
   item,
@@ -757,7 +916,8 @@ const Operation = memo(function Operation({
       knownKind === "fileChange" ||
       knownKind === "webSearch" ||
       knownKind === "approval_denied" ||
-      knownKind === "sleep")
+      knownKind === "sleep" ||
+      knownKind === "imageGeneration")
   ) {
     label = s.activityKinds[knownKind];
   } else if (knownKind === "reasoning") {
@@ -1053,11 +1213,14 @@ function renderGroups(
   s: ReturnType<typeof useStrings>,
   agent?: string,
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void,
+  projectId?: number,
   projectPath?: string,
   onOpenFile?: OpenFileFn,
   onOpenUrl?: OpenUrlFn,
   onOpenDiff?: OpenDiffFn,
   onOpenSubAgent?: (item: Activity) => void,
+  onPreviewImage?: PreviewImageFn,
+  onImageContextMenu?: ImageContextMenuFn,
 ) {
   return groups.map((g, i) => {
     if (typeof g === "string")
@@ -1071,14 +1234,33 @@ function renderGroups(
           onOpenUrl={onOpenUrl}
         />
       );
-    if (g.length === 1)
-      return g[0].kind === "approval" && g[0].approval ? (
-        <ApprovalCard
-          key={g[0].id ?? `${keyPrefix}-${i}`}
-          approval={g[0].approval}
-          onApprove={onApprove}
-        />
-      ) : (
+    if (g.length === 1) {
+      if (g[0].kind === "approval" && g[0].approval) {
+        return (
+          <ApprovalCard
+            key={g[0].id ?? `${keyPrefix}-${i}`}
+            approval={g[0].approval}
+            onApprove={onApprove}
+          />
+        );
+      }
+      if (
+        g[0].kind === "imageGeneration" &&
+        !running(g[0]) &&
+        g[0].imagePath
+      ) {
+        return (
+          <GeneratedImageCard
+            key={g[0].id ?? `${keyPrefix}-${i}`}
+            item={g[0]}
+            projectId={projectId}
+            onOpenFile={onOpenFile}
+            onPreviewImage={onPreviewImage}
+            onImageContextMenu={onImageContextMenu}
+          />
+        );
+      }
+      return (
         <Operation
           key={`${keyPrefix}-${i}`}
           item={g[0]}
@@ -1090,6 +1272,7 @@ function renderGroups(
           onOpenSubAgent={onOpenSubAgent}
         />
       );
+    }
     const count = g.filter(running).length;
     const failed = g.filter(
       (b) => b.status === "failed" || b.status === "declined",
@@ -1145,7 +1328,7 @@ export function partitionReplyBlocks(turn: Turn, agent?: string, live = false) {
   let lastVisibleProcessIdx = -1;
   for (let i = rawBlocks.length - 1; i >= 0; i--) {
     const b = rawBlocks[i];
-    if (typeof b !== "string" && b.kind !== "approval") {
+    if (typeof b !== "string" && !isOuterActivity(b)) {
       lastVisibleProcessIdx = i;
       break;
     }
@@ -1154,15 +1337,14 @@ export function partitionReplyBlocks(turn: Turn, agent?: string, live = false) {
   const processBlocks = hasProcessFold
     ? rawBlocks
         .slice(0, lastVisibleProcessIdx + 1)
-        .filter((b) => typeof b === "string" || b.kind !== "approval")
+        .filter((b) => typeof b === "string" || !isOuterActivity(b))
     : [];
-  const outerApprovals = hasProcessFold
+  const outerBlocks = hasProcessFold
     ? rawBlocks
         .slice(0, lastVisibleProcessIdx + 1)
-        .filter(
-          (b): b is Activity => typeof b !== "string" && b.kind === "approval",
-        )
+        .filter(isOuterActivity)
     : [];
+  const outerApprovals = outerBlocks.filter((b) => b.kind === "approval");
   const tailBlocks = hasProcessFold
     ? rawBlocks.slice(lastVisibleProcessIdx + 1)
     : rawBlocks;
@@ -1173,6 +1355,7 @@ export function partitionReplyBlocks(turn: Turn, agent?: string, live = false) {
     references,
     hasProcessFold,
     processBlocks,
+    outerBlocks,
     outerApprovals,
     tailBlocks,
     copyText,
@@ -1210,22 +1393,28 @@ export const Reply = memo(function Reply({
   turn,
   status = "",
   onApprove,
+  projectId,
   projectPath,
   onOpenFile,
   onOpenUrl,
   onOpenDiff,
   onOpenSubAgent,
+  onPreviewImage,
+  onImageContextMenu,
 }: {
   onFork?: () => void;
   agent?: string;
   turn: Turn;
   status?: string;
   onApprove?: (approvalId: string, optionId: string) => Promise<void> | void;
+  projectId?: number;
   projectPath?: string;
   onOpenFile?: OpenFileFn;
   onOpenUrl?: OpenUrlFn;
   onOpenDiff?: OpenDiffFn;
   onOpenSubAgent?: (item: Activity) => void;
+  onPreviewImage?: PreviewImageFn;
+  onImageContextMenu?: ImageContextMenuFn;
 }) {
   const s = useStrings();
   const isLive = !!status;
@@ -1242,7 +1431,7 @@ export const Reply = memo(function Reply({
     references,
     hasProcessFold,
     processBlocks,
-    outerApprovals,
+    outerBlocks,
     tailBlocks,
     copyText,
   } = partitionReplyBlocks(turn, agent, isLive);
@@ -1299,21 +1488,33 @@ export const Reply = memo(function Reply({
                 s,
                 agent,
                 onApprove,
+                projectId,
                 projectPath,
                 onOpenFile,
                 onOpenUrl,
                 onOpenDiff,
                 onOpenSubAgent,
+                onPreviewImage,
+                onImageContextMenu,
               )}
             </div>
           </details>
         )}
-        {outerApprovals.map((item, i) =>
-          item.approval ? (
+        {outerBlocks.map((item, i) =>
+          item.kind === "approval" && item.approval ? (
             <ApprovalCard
               key={item.id ?? `oa-${i}`}
               approval={item.approval}
               onApprove={onApprove}
+            />
+          ) : item.kind === "imageGeneration" && item.imagePath ? (
+            <GeneratedImageCard
+              key={item.id ?? `oi-${i}`}
+              item={item}
+              projectId={projectId}
+              onOpenFile={onOpenFile}
+              onPreviewImage={onPreviewImage}
+              onImageContextMenu={onImageContextMenu}
             />
           ) : null,
         )}
@@ -1332,11 +1533,14 @@ export const Reply = memo(function Reply({
           s,
           agent,
           onApprove,
+          projectId,
           projectPath,
           onOpenFile,
           onOpenUrl,
           onOpenDiff,
           onOpenSubAgent,
+          onPreviewImage,
+          onImageContextMenu,
         )}
         {references.length > 0 && <MemoryReferences references={references} />}
       </div>

@@ -91,20 +91,23 @@ export function useImageActions({
   const handleOpenImageInTab = useCallback(
     (img: ChatImage) => {
       setPreviewImg(null);
-      void resolveAttachmentPath(img.id)
-        .catch(() => img.path)
-        .then((resolvedPath) => {
-          if (!resolvedPath) return;
-          onOpenFilePreview(resolvedPath, undefined, img.name);
-        });
+      const pathPromise = img.id
+        ? resolveAttachmentPath(img.id).catch(() => img.path)
+        : Promise.resolve(img.path);
+      void pathPromise.then((resolvedPath) => {
+        if (!resolvedPath) return;
+        onOpenFilePreview(resolvedPath, undefined, img.name);
+      });
     },
     [onOpenFilePreview],
   );
 
   const handleRevealImage = useCallback(
     (img: ChatImage) => {
-      void resolveAttachmentPath(img.id)
-        .catch(() => img.path)
+      const pathPromise = img.id
+        ? resolveAttachmentPath(img.id).catch(() => img.path)
+        : Promise.resolve(img.path);
+      void pathPromise
         .then((resolvedPath) => revealFile(projectId, resolvedPath, true))
         .catch((err) => {
           showToast(

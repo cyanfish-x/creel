@@ -401,6 +401,58 @@ test("Reply 渲染项目外尖括号 file:// 图片链接和 https 链接，并�
   expect(htmlDefault).toContain('target="_blank"');
 });
 
+test("Reply 将已完成的 imageGeneration 卡片提升到折叠过程之外并保留运行态在过程内", () => {
+  const doneTurn = {
+    question: "画一张图",
+    reply: "画好了",
+    blocks: [
+      { id: "c1", kind: "commandExecution", label: "Command", status: "completed" },
+      {
+        id: "img-1",
+        kind: "imageGeneration",
+        label: "Image generation",
+        status: "completed",
+        duration: 43391,
+        imagePath: "C:\\Users\\demo\\.codex\\generated_images\\t1\\exec-1.png",
+      },
+      { id: "c2", kind: "commandExecution", label: "Command", status: "completed" },
+      "画好了",
+    ],
+  };
+  const part = partitionReplyBlocks(doneTurn, "codex");
+  expect(part.hasProcessFold).toBe(true);
+  expect(part.outerBlocks.map((b) => b.id)).toEqual(["img-1"]);
+  expect(part.processBlocks.every((b) => typeof b === "string" || b.id !== "img-1")).toBe(true);
+  expect(part.copyText).toBe("画好了");
+
+  const html = renderToStaticMarkup(
+    <Reply turn={doneTurn} agent="codex" onOpenFile={() => {}} />,
+  );
+  expect(html).toContain('class="genImgCard"');
+  expect(html).toContain("exec-1.png");
+  expect(html).toContain(en.reply.generatedImageOpenTab);
+
+  const runningTurn = {
+    question: "画一张图",
+    reply: "",
+    blocks: [
+      {
+        id: "img-run",
+        kind: "imageGeneration",
+        label: "Image generation",
+        status: "in_progress",
+      },
+    ],
+  };
+  const runPart = partitionReplyBlocks(runningTurn, "codex", true);
+  expect(runPart.outerBlocks).toEqual([]);
+  const runHtml = renderToStaticMarkup(
+    <Reply turn={runningTurn} agent="codex" status="generating" />,
+  );
+  expect(runHtml).toContain(en.activityKinds.imageGeneration);
+  expect(runHtml).not.toContain('class="genImgCard"');
+});
+
 test("ModelPicker 在模型名前渲染当前助手图标", () => {
   const html = renderToStaticMarkup(
     <ModelPicker
